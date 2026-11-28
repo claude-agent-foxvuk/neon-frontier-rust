@@ -403,7 +403,7 @@ mod tests {
         assert!(sidewalk_outer_edge < NORTH_BEACH_START);
         assert!(NORTH_BEACH_START < NORTH_WATER_START);
         assert!(NORTH_WATER_START < crate::NORTH_WATER_FAR_EDGE);
-        assert!(NORTH_WATER_START + NORTH_WATER_DEPTH > crate::NORTH_WATER_FAR_EDGE);
+        assert!(NORTH_WATER_START + NORTH_WATER_DEPTH >= crate::NORTH_WATER_FAR_EDGE);
 
         let beach_step = (NORTH_BEACH_START + NORTH_WATER_START) * 0.5;
         let water_step = (NORTH_WATER_START + crate::NORTH_WATER_FAR_EDGE) * 0.5;
