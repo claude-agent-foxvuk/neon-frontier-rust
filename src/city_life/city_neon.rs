@@ -396,21 +396,26 @@ mod tests {
     }
 
     #[test]
-    fn north_shore_has_walkable_sand_and_water_before_the_existing_world_limit() {
+    fn north_shore_has_walkable_sand_and_water_before_the_new_ocean_edge() {
         let building_edge = 120.0 + BUILDING_HALF;
         let sidewalk_outer_edge = 151.2;
         assert!(building_edge < NORTH_BEACH_START);
         assert!(sidewalk_outer_edge < NORTH_BEACH_START);
         assert!(NORTH_BEACH_START < NORTH_WATER_START);
-        assert!(NORTH_WATER_START < crate::WORLD_EDGE);
-        assert!(NORTH_WATER_START + NORTH_WATER_DEPTH > crate::WORLD_EDGE);
+        assert!(NORTH_WATER_START < crate::NORTH_WATER_FAR_EDGE);
+        assert!(NORTH_WATER_START + NORTH_WATER_DEPTH > crate::NORTH_WATER_FAR_EDGE);
 
         let beach_step = (NORTH_BEACH_START + NORTH_WATER_START) * 0.5;
-        let water_step = (NORTH_WATER_START + crate::WORLD_EDGE) * 0.5;
+        let water_step = (NORTH_WATER_START + crate::NORTH_WATER_FAR_EDGE) * 0.5;
         assert!(!crate::collides(Vec2::new(0.0, beach_step), 0.45, &[]));
         assert!(!crate::collides(Vec2::new(0.0, water_step), 0.45, &[]));
         assert!(crate::collides(
-            Vec2::new(0.0, crate::WORLD_EDGE),
+            Vec2::new(0.0, crate::NORTH_WATER_FAR_EDGE),
+            0.45,
+            &[],
+        ));
+        assert!(crate::collides(
+            Vec2::new(crate::WORLD_EDGE, water_step),
             0.45,
             &[],
         ));
