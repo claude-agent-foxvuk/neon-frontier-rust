@@ -15,6 +15,7 @@ use bevy::{
 use std::io;
 
 const WORLD_EDGE: f32 = 165.0;
+const NORTH_WATER_FAR_EDGE: f32 = 4_256.0;
 const ROAD_SPACING: f32 = 48.0;
 const BUILDING_HALF: f32 = 14.0;
 const MOUSE_SENSITIVITY: f32 = 0.0035;
@@ -633,7 +634,8 @@ fn collides(pos: Vec2, radius: f32, buildings: &[Vec2]) -> bool {
     if !pos.is_finite()
         || !radius.is_finite()
         || pos.x.abs() + radius > WORLD_EDGE
-        || pos.y.abs() + radius > WORLD_EDGE
+        || pos.y - radius < -WORLD_EDGE
+        || pos.y + radius > NORTH_WATER_FAR_EDGE
     {
         return true;
     }
@@ -657,7 +659,10 @@ fn collides_vehicle(pos: Vec2, yaw: f32, buildings: &[Vec2]) -> bool {
         + physics::VEHICLE_HALF_WIDTH * sin_yaw.abs();
     let extent_z = physics::VEHICLE_HALF_LENGTH * sin_yaw.abs()
         + physics::VEHICLE_HALF_WIDTH * cos_yaw.abs();
-    if pos.x.abs() + extent_x > WORLD_EDGE || pos.y.abs() + extent_z > WORLD_EDGE {
+    if pos.x.abs() + extent_x > WORLD_EDGE
+        || pos.y - extent_z < -WORLD_EDGE
+        || pos.y + extent_z > NORTH_WATER_FAR_EDGE
+    {
         return true;
     }
     buildings
@@ -1470,9 +1475,47 @@ mod tests {
     }
 
     #[test]
-    fn world_boundary_blocks_escape() {
+    fn world_boundary_blocks_escape_except_through_the_north_coast() {
         assert!(collides(Vec2::new(WORLD_EDGE, 0.0), 1.0, &[]));
+        assert!(collides(Vec2::new(0.0, -WORLD_EDGE), 1.0, &[]));
+        assert!(collides(Vec2::new(0.0, NORTH_WATER_FAR_EDGE), 1.0, &[]));
+        assert!(!collides(Vec2::new(0.0, WORLD_EDGE), 1.0, &[]));
         assert!(!collides(Vec2::new(0.0, 0.0), 1.0, &[]));
+    }
+
+    #[test]
+    fn walking_crosses_the_north_beach_and_water_then_stops_at_the_ocean_edge() {
+        let start = Vec2::new(0.0, 150.2);
+        let destination = Vec2::new(0.0, 192.0);
+        let crossed = physics::move_with_slide(start, destination - start, |point| {
+            collides(point, PLAYER_BODY_RADIUS, &[])
+        });
+        assert!(crossed.y > 191.0);
+        assert!(!collides(crossed, PLAYER_BODY_RADIUS, &[]));
+
+        let near_edge = Vec2::new(0.0, NORTH_WATER_FAR_EDGE - 5.0);
+        let stopped = physics::move_with_slide(near_edge, Vec2::new(0.0, 10.0), |point| {
+            collides(point, PLAYER_BODY_RADIUS, &[])
+        });
+        assert!(stopped.y > NORTH_WATER_FAR_EDGE - 1.0);
+        assert!(stopped.y <= NORTH_WATER_FAR_EDGE - PLAYER_BODY_RADIUS + 0.01);
+    }
+
+    #[test]
+    fn car_crosses_the_north_beach_and_water_then_stops_at_the_ocean_edge() {
+        let start = Vec2::new(0.0, 156.0);
+        let crossed = physics::move_with_slide(start, Vec2::new(0.0, 24.0), |point| {
+            collides_vehicle(point, 0.0, &[])
+        });
+        assert!(crossed.y > 170.0);
+        assert!(!collides_vehicle(crossed, 0.0, &[]));
+
+        let near_edge = Vec2::new(0.0, NORTH_WATER_FAR_EDGE - 5.0);
+        let stopped = physics::move_with_slide(near_edge, Vec2::new(0.0, 10.0), |point| {
+            collides_vehicle(point, 0.0, &[])
+        });
+        assert!(stopped.y > NORTH_WATER_FAR_EDGE - 3.0);
+        assert!(stopped.y <= NORTH_WATER_FAR_EDGE - physics::VEHICLE_HALF_LENGTH + 0.01);
     }
 
     #[test]
