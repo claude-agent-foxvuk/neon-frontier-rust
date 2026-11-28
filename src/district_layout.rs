@@ -1,0 +1,92 @@
+// Shared geometry for the planned central park and varied city blocks.
+// The existing game still uses its original grid until rendering and every
+// collision path are switched together to this layout.
+
+pub const ROAD_SPACING: f32 = 48.0;
+pub const PARK_GRID: (i32, i32) = (0, 0);
+pub const PARK_HALF_SIZE: f32 = 14.0;
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum LotKind {
+    Park,
+    Building { half_x: f32, half_z: f32 },
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Lot {
+    pub grid_x: i32,
+    pub grid_z: i32,
+    pub center_x: f32,
+    pub center_z: f32,
+    pub kind: LotKind,
+}
+
+pub fn city_lots() -> Vec<Lot> {
+    let mut lots = Vec::with_capacity(36);
+    for grid_x in -3_i32..=2 {
+        for grid_z in -3_i32..=2 {
+            let center_x = (grid_x as f32 + 0.5) * ROAD_SPACING;
+            let center_z = (grid_z as f32 + 0.5) * ROAD_SPACING;
+            let kind = if (grid_x, grid_z) == PARK_GRID {
+                LotKind::Park
+            } else {
+                let shape = ((grid_x + 3) * 7 + (grid_z + 3) * 11) % 4;
+                let (half_x, half_z) = match shape {
+                    0 => (14.0, 14.0),
+                    1 => (11.0, 14.0),
+                    2 => (14.0, 11.0),
+                    _ => (11.0, 11.0),
+                };
+                LotKind::Building { half_x, half_z }
+            };
+            lots.push(Lot { grid_x, grid_z, center_x, center_z, kind });
+        }
+    }
+    lots
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::collections::HashSet;
+
+    #[test]
+    fn one_central_lot_is_reserved_for_the_park() {
+        let lots = city_lots();
+        assert_eq!(lots.len(), 36);
+        let parks: Vec<_> = lots.iter().filter(|lot| lot.kind == LotKind::Park).collect();
+        assert_eq!(parks.len(), 1);
+        assert_eq!((parks[0].grid_x, parks[0].grid_z), PARK_GRID);
+        assert_eq!((parks[0].center_x, parks[0].center_z), (24.0, 24.0));
+        assert_eq!(lots.iter().filter(|lot| matches!(lot.kind, LotKind::Building { .. })).count(), 35);
+    }
+
+    #[test]
+    fn buildings_have_distinct_footprints_and_all_lots_keep_road_clearance() {
+        let lots = city_lots();
+        let mut shapes = HashSet::new();
+        for lot in lots {
+            let (half_x, half_z) = match lot.kind {
+                LotKind::Park => (PARK_HALF_SIZE, PARK_HALF_SIZE),
+                LotKind::Building { half_x, half_z } => {
+                    shapes.insert((half_x as i32, half_z as i32));
+                    (half_x, half_z)
+                }
+            };
+            assert!(half_x > 0.0 && half_z > 0.0);
+            assert!(ROAD_SPACING * 0.5 - half_x >= 10.0);
+            assert!(ROAD_SPACING * 0.5 - half_z >= 10.0);
+            assert!(lot.center_x.abs() + half_x < 165.0);
+            assert!(lot.center_z.abs() + half_z < 165.0);
+        }
+        assert_eq!(shapes.len(), 4);
+    }
+
+    #[test]
+    fn layout_is_deterministic_with_unique_grid_cells() {
+        let lots = city_lots();
+        assert_eq!(lots, city_lots());
+        let cells: HashSet<_> = lots.iter().map(|lot| (lot.grid_x, lot.grid_z)).collect();
+        assert_eq!(cells.len(), 36);
+    }
+}
