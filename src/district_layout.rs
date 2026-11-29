@@ -50,6 +50,13 @@ mod tests {
     use super::*;
     use std::collections::HashSet;
 
+    fn half_extents(lot: &Lot) -> (f32, f32) {
+        match lot.kind {
+            LotKind::Park => (PARK_HALF_SIZE, PARK_HALF_SIZE),
+            LotKind::Building { half_x, half_z } => (half_x, half_z),
+        }
+    }
+
     #[test]
     fn one_central_lot_is_reserved_for_the_park() {
         let lots = city_lots();
@@ -88,5 +95,30 @@ mod tests {
         assert_eq!(lots, city_lots());
         let cells: HashSet<_> = lots.iter().map(|lot| (lot.grid_x, lot.grid_z)).collect();
         assert_eq!(cells.len(), 36);
+    }
+
+    #[test]
+    fn park_and_building_footprints_never_overlap() {
+        let lots = city_lots();
+        for (index, first) in lots.iter().enumerate() {
+            let (first_half_x, first_half_z) = half_extents(first);
+            for second in lots.iter().skip(index + 1) {
+                let (second_half_x, second_half_z) = half_extents(second);
+                let gap_x = (first.center_x - second.center_x).abs()
+                    - first_half_x
+                    - second_half_x;
+                let gap_z = (first.center_z - second.center_z).abs()
+                    - first_half_z
+                    - second_half_z;
+                assert!(
+                    gap_x >= 0.0 || gap_z >= 0.0,
+                    "lots ({}, {}) and ({}, {}) overlap",
+                    first.grid_x,
+                    first.grid_z,
+                    second.grid_x,
+                    second.grid_z,
+                );
+            }
+        }
     }
 }
