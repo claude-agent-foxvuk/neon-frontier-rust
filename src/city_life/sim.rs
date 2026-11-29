@@ -1288,8 +1288,8 @@ mod tests {
     fn traffic_pair_separation_uses_the_free_side_when_building_blocks_a_split() {
         let yaw = std::f32::consts::FRAC_PI_2;
         let mut bodies = [
-            Body::vehicle(Vec2::new(7.5, 8.0), yaw),
-            Body::vehicle(Vec2::new(9.0, 8.0), yaw),
+            Body::vehicle(Vec2::new(58.5, 24.0), yaw),
+            Body::vehicle(Vec2::new(60.0, 24.0), yaw),
         ];
         assert!(bodies_overlap(&bodies[0], &bodies[1]));
         assert!(bodies
