@@ -1,6 +1,6 @@
 use super::*;
 
-const NORTH_SHORE_FAR_EDGE: f32 = 4_256.0;
+const NORTH_SHORE_FAR_EDGE: f32 = crate::NORTH_WATER_START;
 
 pub(super) fn resolve_knock(displacement: &mut Vec3, velocity: &mut Vec3, knocked: &mut f32, dt: f32) {
     if !dt.is_finite() || dt <= 0.0 {
@@ -52,16 +52,7 @@ pub(super) fn city_collision(position: Vec2, radius: f32) -> bool {
         return true;
     }
     let body = Body::new(position, radius, radius, 0.0);
-    (-3_i32..=2).any(|grid_x| {
-        (-3_i32..=2).any(|grid_z| {
-            let center = Vec2::new(
-                grid_x as f32 * ROAD_SPACING + ROAD_SPACING * 0.5,
-                grid_z as f32 * ROAD_SPACING + ROAD_SPACING * 0.5,
-            );
-            let building = Body::new(center, BUILDING_HALF, BUILDING_HALF, 0.0);
-            crate::physics::bodies_overlap(&body, &building)
-        })
-    })
+    district_obstacle_overlap(&body)
 }
 
 pub(super) fn vehicle_city_collision(position: Vec2, yaw: f32) -> bool {
@@ -81,29 +72,32 @@ pub(super) fn vehicle_city_collision(position: Vec2, yaw: f32) -> bool {
     }
 
     let vehicle = Body::vehicle(position, yaw);
-    (-3_i32..=2).any(|grid_x| {
-        (-3_i32..=2).any(|grid_z| {
-            let center = Vec2::new(
-                grid_x as f32 * ROAD_SPACING + ROAD_SPACING * 0.5,
-                grid_z as f32 * ROAD_SPACING + ROAD_SPACING * 0.5,
-            );
-            let building = Body::new(center, BUILDING_HALF, BUILDING_HALF, 0.0);
-            crate::physics::bodies_overlap(&vehicle, &building)
-        })
-    })
+    district_obstacle_overlap(&vehicle)
+}
+
+fn district_obstacle_overlap(body: &Body) -> bool {
+    (-3_i32..=2).any(|x| (-3_i32..=2).any(|z| {
+        let lot = crate::district_layout::lot_at_grid(x, z).expect("bounded city grid");
+        match lot.kind {
+            crate::district_layout::LotKind::Park => false,
+            crate::district_layout::LotKind::Building { half_x, half_z } => {
+                let building = Body::new(Vec2::new(lot.center_x, lot.center_z), half_x, half_z, 0.0);
+                bodies_overlap(body, &building)
+            }
+        }
+    })) || super::city_neon::central_park_collision_bodies().iter().any(|obstacle| bodies_overlap(body, obstacle))
 }
 
 fn building_contains(position: Vec2) -> bool {
-    (-3_i32..=2).any(|grid_x| {
-        (-3_i32..=2).any(|grid_z| {
-            let center = Vec2::new(
-                grid_x as f32 * ROAD_SPACING + ROAD_SPACING * 0.5,
-                grid_z as f32 * ROAD_SPACING + ROAD_SPACING * 0.5,
-            );
-            (position.x - center.x).abs() < BUILDING_HALF
-                && (position.y - center.y).abs() < BUILDING_HALF
-        })
-    })
+    (-3_i32..=2).any(|x| (-3_i32..=2).any(|z| {
+        let lot = crate::district_layout::lot_at_grid(x, z).expect("bounded city grid");
+        match lot.kind {
+            crate::district_layout::LotKind::Park => false,
+            crate::district_layout::LotKind::Building { half_x, half_z } => {
+                (position.x - lot.center_x).abs() < half_x && (position.y - lot.center_z).abs() < half_z
+            }
+        }
+    })) || super::city_neon::central_park_collision_bodies()[..8].iter().any(|tree| tree.contains_point(position, 0.0))
 }
 
 pub(super) fn police_line_of_sight_clear(start: Vec2, end: Vec2) -> bool {
@@ -406,7 +400,7 @@ mod oriented_traffic_tests {
 
     #[test]
     fn vehicle_building_collision_uses_the_oriented_footprint() {
-        let near_building_wall = Vec2::new(7.9, 24.0);
+        let near_building_wall = Vec2::new(-40.1, -24.0);
         assert!(city_collision(near_building_wall, CAR_BODY_RADIUS));
         assert!(vehicle_city_collision(near_building_wall, 0.0));
         assert!(!vehicle_city_collision(
@@ -417,7 +411,7 @@ mod oriented_traffic_tests {
 
     #[test]
     fn pedestrian_city_collision_uses_obb_footprint_at_building_corners() {
-        let corner_contact = Vec2::new(38.3, 38.3);
+        let corner_contact = Vec2::new(-9.7, -9.7);
         assert!(city_collision(corner_contact, 0.4));
         assert!(!city_collision(Vec2::ZERO, 0.4));
         assert!(city_collision(Vec2::new(f32::NAN, 0.0), 0.4));
@@ -426,9 +420,9 @@ mod oriented_traffic_tests {
     }
 
     #[test]
-    fn police_can_cross_the_north_beach_and_water_but_remain_bounded_at_the_ocean() {
-        assert!(!city_collision(Vec2::new(0.0, 192.0), 0.45));
-        assert!(!vehicle_city_collision(Vec2::new(0.0, 192.0), 0.0));
+    fn police_can_cross_the_full_beach_but_stop_before_water() {
+        assert!(!city_collision(Vec2::new(0.0, 340.0), 0.45));
+        assert!(!vehicle_city_collision(Vec2::new(0.0, 340.0), 0.0));
         assert!(city_collision(Vec2::new(0.0, NORTH_SHORE_FAR_EDGE), 0.45));
         assert!(vehicle_city_collision(Vec2::new(0.0, NORTH_SHORE_FAR_EDGE), 0.0));
         assert!(city_collision(Vec2::new(0.0, -CITY_LIMIT), 0.45));
@@ -463,9 +457,9 @@ mod oriented_traffic_tests {
 
     #[test]
     fn offset_planning_rejects_an_oriented_car_body_inside_a_building() {
-        let current = Vec2::new(8.5, 5.0);
+        let current = Vec2::new(-39.5, -43.0);
         let side = Vec2::Y;
-        let selected = choose_safe_traffic_offset(current, current, side, 0.0, 10.0, |_| false);
+        let selected = choose_safe_traffic_offset(current, current, side, -48.0, 10.0, |_| false);
         assert_eq!(selected, Some(-CAR_PASSING_OFFSET));
 
         let toward_building = current + side * CAR_PASSING_OFFSET;

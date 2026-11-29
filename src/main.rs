@@ -1,4 +1,5 @@
 mod city_life;
+mod district_layout;
 mod physics;
 mod procedural;
 mod save;
@@ -15,7 +16,12 @@ use bevy::{
 use std::io;
 
 const WORLD_EDGE: f32 = 165.0;
-const NORTH_WATER_FAR_EDGE: f32 = 4_256.0;
+const NORTH_BEACH_START: f32 = 170.0;
+const NORTH_WATER_START: f32 = 510.0;
+const NORTH_WATER_DEPTH: f32 = 120.0;
+const NORTH_WATER_FAR_EDGE: f32 = NORTH_WATER_START + NORTH_WATER_DEPTH;
+const PLAYER_HEADLIGHT_LOCAL_Z: f32 = -2.02;
+const PLAYER_TAILLIGHT_LOCAL_Z: f32 = 2.02;
 const ROAD_SPACING: f32 = 48.0;
 const BUILDING_HALF: f32 = 14.0;
 const MOUSE_SENSITIVITY: f32 = 0.0035;
@@ -303,6 +309,11 @@ fn setup(
         emissive: LinearRgba::rgb(6.0, 5.2, 3.6),
         ..default()
     });
+    let taillight = materials.add(StandardMaterial {
+        base_color: Color::srgb(0.88, 0.045, 0.035),
+        emissive: LinearRgba::rgb(2.4, 0.035, 0.02),
+        ..default()
+    });
     let player_mat = materials.add(Color::srgb(0.94, 0.61, 0.22));
     let skin_mat = materials.add(Color::srgb(0.96, 0.78, 0.62));
     let marker_mat = materials.add(StandardMaterial {
@@ -412,14 +423,19 @@ fn setup(
             let pz = z as f32 * ROAD_SPACING + ROAD_SPACING * 0.5;
             let height = 8.0 + (((x + 3) * 7 + (z + 3) * 11) % 6) as f32 * 4.0;
             let color_index = (((x + 3) + 2 * (z + 3)) % 4) as usize;
+            let lot = district_layout::lot_at_grid(x, z).expect("bounded city grid");
+            let (half_x, half_z) = match lot.kind {
+                district_layout::LotKind::Park => continue,
+                district_layout::LotKind::Building { half_x, half_z } => (half_x, half_z),
+            };
             game.buildings.push(Vec2::new(px, pz));
             commands.spawn((
                 Mesh3d(cube.clone()),
                 MeshMaterial3d(buildings[color_index].clone()),
                 Transform::from_xyz(px, height / 2.0, pz).with_scale(Vec3::new(
-                    BUILDING_HALF * 2.0,
+                    half_x * 2.0,
                     height,
-                    BUILDING_HALF * 2.0,
+                    half_z * 2.0,
                 )),
             ));
             for trim_x in [-1.0, 1.0] {
@@ -428,9 +444,9 @@ fn setup(
                         Mesh3d(building_trim_mesh.clone()),
                         MeshMaterial3d(building_trim_material.clone()),
                         Transform::from_xyz(
-                            px + trim_x * (BUILDING_HALF - 0.05),
+                            px + trim_x * (half_x - 0.05),
                             height / 2.0,
-                            pz + trim_z * (BUILDING_HALF - 0.05),
+                            pz + trim_z * (half_z - 0.05),
                         )
                         .with_scale(Vec3::new(1.0, height, 1.0)),
                     ));
@@ -533,13 +549,13 @@ fn setup(
                 parent.spawn((
                     Mesh3d(cube.clone()),
                     MeshMaterial3d(headlight.clone()),
-                    Transform::from_xyz(side * 0.62, 0.10, -2.02)
+                    Transform::from_xyz(side * 0.62, 0.10, PLAYER_HEADLIGHT_LOCAL_Z)
                         .with_scale(Vec3::new(0.34, 0.20, 0.10)),
                 ));
                 parent.spawn((
                     Mesh3d(cube.clone()),
-                    MeshMaterial3d(headlight.clone()),
-                    Transform::from_xyz(side * 0.62, 0.10, 2.02)
+                    MeshMaterial3d(taillight.clone()),
+                    Transform::from_xyz(side * 0.62, 0.10, PLAYER_TAILLIGHT_LOCAL_Z)
                         .with_scale(Vec3::new(0.34, 0.16, 0.10)),
                 ));
             }
@@ -623,7 +639,11 @@ fn setup(
 }
 
 fn building_body(center: Vec2) -> physics::Body {
-    physics::Body::new(center, BUILDING_HALF, BUILDING_HALF, 0.0)
+    let (half_x, half_z) = match district_layout::lot_at_center(center.x, center.y) {
+        Some(district_layout::Lot { kind: district_layout::LotKind::Building { half_x, half_z }, .. }) => (half_x, half_z),
+        _ => (BUILDING_HALF, BUILDING_HALF),
+    };
+    physics::Body::new(center, half_x, half_z, 0.0)
 }
 
 fn walking_player_body(position: Vec2, clearance: f32) -> physics::Body {
@@ -635,7 +655,7 @@ fn collides(pos: Vec2, radius: f32, buildings: &[Vec2]) -> bool {
         || !radius.is_finite()
         || pos.x.abs() + radius > WORLD_EDGE
         || pos.y - radius < -WORLD_EDGE
-        || pos.y + radius > NORTH_WATER_FAR_EDGE
+        || pos.y + radius > NORTH_WATER_START
     {
         return true;
     }
@@ -643,6 +663,7 @@ fn collides(pos: Vec2, radius: f32, buildings: &[Vec2]) -> bool {
     buildings
         .iter()
         .any(|center| physics::bodies_overlap(&player, &building_body(*center)))
+        || city_life::central_park_collision_bodies().iter().any(|obstacle| physics::bodies_overlap(&player, obstacle))
 }
 
 fn player_vehicle_body(position: Vec2, yaw: f32) -> physics::Body {
@@ -661,13 +682,14 @@ fn collides_vehicle(pos: Vec2, yaw: f32, buildings: &[Vec2]) -> bool {
         + physics::VEHICLE_HALF_WIDTH * cos_yaw.abs();
     if pos.x.abs() + extent_x > WORLD_EDGE
         || pos.y - extent_z < -WORLD_EDGE
-        || pos.y + extent_z > NORTH_WATER_FAR_EDGE
+        || pos.y + extent_z > NORTH_WATER_START
     {
         return true;
     }
     buildings
         .iter()
         .any(|center| physics::bodies_overlap(&body, &building_body(*center)))
+        || city_life::central_park_collision_bodies().iter().any(|obstacle| physics::bodies_overlap(&body, obstacle))
 }
 
 fn blocked_by_traffic(bodies: &[physics::Body], next: Vec3, clearance: f32) -> bool {
@@ -772,6 +794,10 @@ fn vehicle_speed_step(speed: f32, accelerating: bool, braking: bool, dt: f32) ->
     }
 }
 
+fn vehicle_steering_input(steer_left: bool, steer_right: bool) -> f32 {
+    (steer_right as i32 - steer_left as i32) as f32
+}
+
 fn vehicle_steering_step(steering: f32, input: f32, dt: f32) -> f32 {
     let input = input.clamp(-1.0, 1.0);
     let dt = dt.max(0.0);
@@ -783,7 +809,7 @@ fn vehicle_steering_step(steering: f32, input: f32, dt: f32) -> f32 {
 
 fn vehicle_yaw_step(yaw: f32, steering: f32, speed: f32, dt: f32) -> f32 {
     let yaw_rate = (speed / 3.2 * 0.50).clamp(-1.8, 1.8);
-    yaw - steering * yaw_rate * dt.max(0.0)
+    yaw + steering * yaw_rate * dt.max(0.0)
 }
 
 fn integrate_jump(
@@ -1049,7 +1075,7 @@ fn controls(
     if keys.just_pressed(KeyCode::KeyE) {
         if game.driving {
             if game.speed.abs() < 2.0 {
-                let side = Vec3::new(game.yaw.cos(), 0.0, -game.yaw.sin()) * 3.0;
+                let side = Vec3::new(-game.yaw.cos(), 0.0, game.yaw.sin()) * 3.0;
                 let candidates = [game.car + side, game.car - side];
                 if let Some(exit) = candidates.into_iter().find(|exit| {
                     !collides(
@@ -1089,14 +1115,16 @@ fn controls(
         game.player_moving = false;
         let accelerating = keys.pressed(KeyCode::KeyW);
         let braking = keys.pressed(KeyCode::KeyS);
-        let steer_input =
-            (keys.pressed(KeyCode::KeyA) as i32 - keys.pressed(KeyCode::KeyD) as i32) as f32;
+        let steer_input = vehicle_steering_input(
+            keys.pressed(KeyCode::KeyA),
+            keys.pressed(KeyCode::KeyD),
+        );
         game.speed = vehicle_speed_step(game.speed, accelerating, braking, dt);
         game.steering = vehicle_steering_step(game.steering, steer_input, dt);
         let speed_ratio = (game.speed.abs() / 24.0).clamp(0.0, 1.0);
         game.yaw = vehicle_yaw_step(game.yaw, game.steering, game.speed, dt);
         let direction = Vec3::new(game.yaw.sin(), 0.0, game.yaw.cos());
-        let right = Vec3::new(game.yaw.cos(), 0.0, -game.yaw.sin());
+        let right = Vec3::new(-game.yaw.cos(), 0.0, game.yaw.sin());
         let grip = 2.5 + 4.0 * (1.0 - speed_ratio);
         let slide_gain = 0.28 * speed_ratio;
         game.lateral_speed = (game.lateral_speed
@@ -1484,38 +1512,30 @@ mod tests {
     }
 
     #[test]
-    fn walking_crosses_the_north_beach_and_water_then_stops_at_the_ocean_edge() {
-        let start = Vec2::new(0.0, 150.2);
-        let destination = Vec2::new(0.0, 192.0);
+    fn walking_crosses_the_full_beach_but_stops_before_water() {
+        let start = Vec2::new(0.0, NORTH_BEACH_START - 1.0);
+        let destination = Vec2::new(0.0, NORTH_WATER_START + 20.0);
         let crossed = physics::move_with_slide(start, destination - start, |point| {
             collides(point, PLAYER_BODY_RADIUS, &[])
         });
-        assert!(crossed.y > 191.0);
+        assert!(crossed.y > NORTH_WATER_START - 1.0);
+        assert!(crossed.y <= NORTH_WATER_START - PLAYER_BODY_RADIUS + 0.01);
         assert!(!collides(crossed, PLAYER_BODY_RADIUS, &[]));
-
-        let near_edge = Vec2::new(0.0, NORTH_WATER_FAR_EDGE - 5.0);
-        let stopped = physics::move_with_slide(near_edge, Vec2::new(0.0, 10.0), |point| {
-            collides(point, PLAYER_BODY_RADIUS, &[])
-        });
-        assert!(stopped.y > NORTH_WATER_FAR_EDGE - 1.0);
-        assert!(stopped.y <= NORTH_WATER_FAR_EDGE - PLAYER_BODY_RADIUS + 0.01);
+        assert!(collides(Vec2::new(0.0, NORTH_WATER_START + 1.0), PLAYER_BODY_RADIUS, &[]));
     }
 
     #[test]
-    fn car_crosses_the_north_beach_and_water_then_stops_at_the_ocean_edge() {
-        let start = Vec2::new(0.0, 156.0);
-        let crossed = physics::move_with_slide(start, Vec2::new(0.0, 24.0), |point| {
-            collides_vehicle(point, 0.0, &[])
-        });
-        assert!(crossed.y > 170.0);
+    fn car_crosses_the_full_beach_but_stops_before_water() {
+        let start = Vec2::new(0.0, NORTH_BEACH_START - 1.0);
+        let crossed = physics::move_with_slide(
+            start,
+            Vec2::new(0.0, NORTH_WATER_START + 20.0 - start.y),
+            |point| collides_vehicle(point, 0.0, &[]),
+        );
+        assert!(crossed.y > NORTH_WATER_START - physics::VEHICLE_HALF_LENGTH - 1.0);
+        assert!(crossed.y <= NORTH_WATER_START - physics::VEHICLE_HALF_LENGTH + 0.01);
         assert!(!collides_vehicle(crossed, 0.0, &[]));
-
-        let near_edge = Vec2::new(0.0, NORTH_WATER_FAR_EDGE - 5.0);
-        let stopped = physics::move_with_slide(near_edge, Vec2::new(0.0, 10.0), |point| {
-            collides_vehicle(point, 0.0, &[])
-        });
-        assert!(stopped.y > NORTH_WATER_FAR_EDGE - 3.0);
-        assert!(stopped.y <= NORTH_WATER_FAR_EDGE - physics::VEHICLE_HALF_LENGTH + 0.01);
+        assert!(collides_vehicle(Vec2::new(0.0, NORTH_WATER_START + 1.0), 0.0, &[]));
     }
 
     #[test]
@@ -1801,9 +1821,30 @@ mod tests {
     }
 
     #[test]
+    fn a_and_d_bindings_turn_left_and_right_in_forward_motion() {
+        let a = vehicle_steering_input(true, false);
+        let d = vehicle_steering_input(false, true);
+        assert_eq!(a, -1.0);
+        assert_eq!(d, 1.0);
+        let left = vehicle_yaw_step(0.0, vehicle_steering_step(0.0, a, 0.1), 12.0, 0.1);
+        let right = vehicle_yaw_step(0.0, vehicle_steering_step(0.0, d, 0.1), 12.0, 0.1);
+        assert!(left < 0.0);
+        assert!(right > 0.0);
+        assert!(Vec3::new(left.sin(), 0.0, left.cos()).x < 0.0);
+        assert!(Vec3::new(right.sin(), 0.0, right.cos()).x > 0.0);
+    }
+
+    #[test]
+    fn front_and_rear_player_lights_are_on_opposite_ends_with_distinct_materials() {
+        assert!(PLAYER_HEADLIGHT_LOCAL_Z < -1.0);
+        assert!(PLAYER_TAILLIGHT_LOCAL_Z > 1.0);
+        assert_ne!(PLAYER_HEADLIGHT_LOCAL_Z, PLAYER_TAILLIGHT_LOCAL_Z);
+    }
+
+    #[test]
     fn steering_turns_left_in_forward_motion_and_reverses_in_reverse() {
-        let forward = vehicle_yaw_step(0.0, 1.0, 12.0, 0.1);
-        let reverse = vehicle_yaw_step(0.0, 1.0, -12.0, 0.1);
+        let forward = vehicle_yaw_step(0.0, -1.0, 12.0, 0.1);
+        let reverse = vehicle_yaw_step(0.0, -1.0, -12.0, 0.1);
         assert!(forward < 0.0);
         assert!(reverse > 0.0);
         assert_eq!(vehicle_yaw_step(0.7, 1.0, 12.0, 0.0), 0.7);

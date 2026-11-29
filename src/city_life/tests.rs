@@ -58,7 +58,7 @@ fn streets_keep_lights_and_windows_inside_the_city() {
     assert_eq!(streetlight_positions().len(), 36);
     assert_eq!(intersection_light_positions().len(), 9);
     let windows = facade_window_transforms();
-    assert_eq!(windows.len(), 1_008);
+    assert_eq!(windows.len(), 1_000);
     assert!(windows.iter().all(|(p, _)| {
         p.x.abs() < CITY_LIMIT && p.z.abs() < CITY_LIMIT && p.y > 0.0
     }));
@@ -66,7 +66,7 @@ fn streets_keep_lights_and_windows_inside_the_city() {
 
 #[test]
 fn traffic_and_police_cannot_drive_through_buildings() {
-    assert!(city_collision(Vec2::new(24.0, 24.0), CAR_BODY_RADIUS));
+    assert!(city_collision(Vec2::new(24.0, -24.0), CAR_BODY_RADIUS));
     assert!(!city_collision(Vec2::new(0.0, 0.0), CAR_BODY_RADIUS));
 }
 
@@ -157,7 +157,7 @@ fn player_health_starts_full_and_never_drops_below_zero() {
 
 #[test]
 fn building_blocks_police_line_of_sight() {
-    assert!(!police_line_of_sight_clear(Vec2::new(0.0, 24.0), Vec2::new(48.0, 24.0)));
+    assert!(!police_line_of_sight_clear(Vec2::new(0.0, -24.0), Vec2::new(48.0, -24.0)));
     assert!(police_line_of_sight_clear(Vec2::new(0.0, 0.0), Vec2::new(0.0, 20.0)));
 }
 

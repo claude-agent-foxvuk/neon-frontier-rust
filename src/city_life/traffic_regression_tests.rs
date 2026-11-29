@@ -529,7 +529,7 @@ fn live_traffic_pair_separation_uses_free_side_next_to_building() {
     world.init_resource::<WorldState>();
     world.init_resource::<WorldRestore>();
 
-    for x in [39.0, 40.5] {
+    for x in [58.5, 60.0] {
         world.spawn((
             Transform::from_xyz(x, 0.48, 24.0),
             TrafficCar {
@@ -543,7 +543,7 @@ fn live_traffic_pair_separation_uses_free_side_next_to_building() {
         ));
     }
 
-    let starts = [Vec2::new(39.0, 24.0), Vec2::new(40.5, 24.0)];
+    let starts = [Vec2::new(58.5, 24.0), Vec2::new(60.0, 24.0)];
     let mut previous: Option<[Vec2; 2]> = None;
     for _ in 0..6 {
         world

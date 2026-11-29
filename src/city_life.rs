@@ -2,6 +2,7 @@ use bevy::prelude::*;
 
 mod city_events;
 mod city_neon;
+pub(crate) use city_neon::central_park_collision_bodies;
 mod graphics_settings;
 mod menu_clock;
 mod police_reserve;
@@ -45,6 +46,28 @@ mod base {
         bodies
             .oriented
             .extend(super::city_neon::central_park_collision_bodies());
+    }
+
+    pub(super) fn constrain_citizens_to_land(
+        time: Res<Time>,
+        mut citizens: Query<(&mut Transform, &mut Citizen)>,
+    ) {
+        let shore_limit = crate::NORTH_WATER_START - CITIZEN_BODY_RADIUS;
+        let now = time.elapsed_secs();
+        for (mut transform, mut citizen) in &mut citizens {
+            if transform.translation.z <= shore_limit {
+                continue;
+            }
+
+            transform.translation.z = shore_limit;
+            let phase = now * citizen.speed + citizen.phase;
+            let offset = phase.sin() * citizen.range;
+            let path_z = citizen.origin.z + if citizen.along_x { 0.0 } else { offset };
+            citizen.displacement.z = shore_limit - path_z;
+            if citizen.knock_velocity.z > 0.0 {
+                citizen.knock_velocity.z = 0.0;
+            }
+        }
     }
 
     fn align_vehicle_visual_heading(
@@ -147,6 +170,10 @@ mod base {
             .add_systems(
                 Update,
                 publish_park_collision_bodies.after(simulate_city_life),
+            )
+            .add_systems(
+                Update,
+                constrain_citizens_to_land.after(simulate_city_life),
             )
             .add_systems(
                 Update,
@@ -356,14 +383,14 @@ mod player_car_heading_tests {
 
     #[test]
     fn a_turns_left_and_d_turns_right_with_the_car_visual_matching_motion() {
-        let left_steering = crate::vehicle_steering_step(0.0, 1.0, 0.05);
+        let left_steering = crate::vehicle_steering_step(0.0, -1.0, 0.05);
         let left_yaw = crate::vehicle_yaw_step(0.0, left_steering, 12.0, 0.1);
         let left_motion = Vec3::new(left_yaw.sin(), 0.0, left_yaw.cos());
         let left_visual = Quat::from_rotation_y(player_car_visual_yaw(left_yaw)) * Vec3::NEG_Z;
         assert!(left_motion.x < 0.0);
         assert!(left_visual.distance(left_motion) < 1.0e-5);
 
-        let right_steering = crate::vehicle_steering_step(0.0, -1.0, 0.05);
+        let right_steering = crate::vehicle_steering_step(0.0, 1.0, 0.05);
         let right_yaw = crate::vehicle_yaw_step(0.0, right_steering, 12.0, 0.1);
         let right_motion = Vec3::new(right_yaw.sin(), 0.0, right_yaw.cos());
         let right_visual = Quat::from_rotation_y(player_car_visual_yaw(right_yaw)) * Vec3::NEG_Z;
