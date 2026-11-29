@@ -21,28 +21,53 @@ pub struct Lot {
     pub kind: LotKind,
 }
 
+/// Returns one lot without allocating a whole city. Coordinates outside the grid
+/// are rejected so callers do not accidentally invent buildings at world edges.
+pub fn lot_at_grid(grid_x: i32, grid_z: i32) -> Option<Lot> {
+    if !(-3..=2).contains(&grid_x) || !(-3..=2).contains(&grid_z) {
+        return None;
+    }
+    let center_x = (grid_x as f32 + 0.5) * ROAD_SPACING;
+    let center_z = (grid_z as f32 + 0.5) * ROAD_SPACING;
+    let kind = if (grid_x, grid_z) == PARK_GRID {
+        LotKind::Park
+    } else {
+        let shape = ((grid_x + 3) * 7 + (grid_z + 3) * 11) % 4;
+        let (half_x, half_z) = match shape {
+            0 => (14.0, 14.0),
+            1 => (11.0, 14.0),
+            2 => (14.0, 11.0),
+            _ => (11.0, 11.0),
+        };
+        LotKind::Building { half_x, half_z }
+    };
+    Some(Lot { grid_x, grid_z, center_x, center_z, kind })
+}
+
 pub fn city_lots() -> Vec<Lot> {
     let mut lots = Vec::with_capacity(36);
     for grid_x in -3_i32..=2 {
         for grid_z in -3_i32..=2 {
-            let center_x = (grid_x as f32 + 0.5) * ROAD_SPACING;
-            let center_z = (grid_z as f32 + 0.5) * ROAD_SPACING;
-            let kind = if (grid_x, grid_z) == PARK_GRID {
-                LotKind::Park
-            } else {
-                let shape = ((grid_x + 3) * 7 + (grid_z + 3) * 11) % 4;
-                let (half_x, half_z) = match shape {
-                    0 => (14.0, 14.0),
-                    1 => (11.0, 14.0),
-                    2 => (14.0, 11.0),
-                    _ => (11.0, 11.0),
-                };
-                LotKind::Building { half_x, half_z }
-            };
-            lots.push(Lot { grid_x, grid_z, center_x, center_z, kind });
+            lots.push(lot_at_grid(grid_x, grid_z).expect("bounded city grid"));
         }
     }
     lots
+}
+
+/// Look up an exact generated lot center, rejecting non-finite and off-grid inputs.
+pub fn lot_at_center(center_x: f32, center_z: f32) -> Option<Lot> {
+    if !center_x.is_finite() || !center_z.is_finite() {
+        return None;
+    }
+    let grid_x = (center_x / ROAD_SPACING - 0.5).round() as i32;
+    let grid_z = (center_z / ROAD_SPACING - 0.5).round() as i32;
+    let lot = lot_at_grid(grid_x, grid_z)?;
+    if (center_x - lot.center_x).abs() > 1.0e-4
+        || (center_z - lot.center_z).abs() > 1.0e-4
+    {
+        return None;
+    }
+    Some(lot)
 }
 
 #[cfg(test)]
@@ -120,5 +145,25 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn single_lot_lookup_matches_the_complete_layout() {
+        for lot in city_lots() {
+            assert_eq!(lot_at_grid(lot.grid_x, lot.grid_z), Some(lot));
+            assert_eq!(lot_at_center(lot.center_x, lot.center_z), Some(lot));
+        }
+        assert_eq!(lot_at_grid(-4, 0), None);
+        assert_eq!(lot_at_grid(0, 3), None);
+    }
+
+    #[test]
+    fn center_lookup_rejects_invalid_or_non_lot_positions() {
+        assert_eq!(lot_at_center(f32::NAN, 24.0), None);
+        assert_eq!(lot_at_center(24.0, f32::INFINITY), None);
+        assert_eq!(lot_at_center(0.0, 0.0), None);
+        assert_eq!(lot_at_center(24.01, 24.0), None);
+        assert_eq!(lot_at_center(10000.0, 24.0), None);
+        assert_eq!(lot_at_center(24.0, 24.0).unwrap().kind, LotKind::Park);
     }
 }
