@@ -9,9 +9,9 @@ const PARK_BENCH_OFFSET: f32 = 0.68;
 const PARK_TREE_COLLISION_RADIUS: f32 = 0.45;
 const PARK_BENCH_HALF_LENGTH: f32 = 0.72;
 const PARK_BENCH_HALF_WIDTH: f32 = 0.23;
-const NORTH_BEACH_START: f32 = 152.2;
-const NORTH_WATER_START: f32 = 160.0;
-const NORTH_WATER_DEPTH: f32 = 4_096.0;
+const NORTH_BEACH_START: f32 = crate::NORTH_BEACH_START;
+const NORTH_WATER_START: f32 = crate::NORTH_WATER_START;
+const NORTH_WATER_DEPTH: f32 = crate::NORTH_WATER_DEPTH;
 
 #[derive(Clone, Copy)]
 struct NeonDetail {
@@ -19,34 +19,43 @@ struct NeonDetail {
     rotation: Quat,
     color: usize,
     sign: bool,
+    length: f32,
 }
 
 fn city_neon_details() -> Vec<NeonDetail> {
     let mut details = Vec::with_capacity(216);
     for grid_x in -3_i32..=2 {
         for grid_z in -3_i32..=2 {
-            let x = grid_x as f32 * ROAD_SPACING + ROAD_SPACING * 0.5;
-            let z = grid_z as f32 * ROAD_SPACING + ROAD_SPACING * 0.5;
+            let lot = crate::district_layout::lot_at_grid(grid_x, grid_z).expect("bounded city grid");
+            let (half_x, half_z) = match lot.kind {
+                crate::district_layout::LotKind::Park => continue,
+                crate::district_layout::LotKind::Building { half_x, half_z } => (half_x, half_z),
+            };
+            let x = lot.center_x;
+            let z = lot.center_z;
             let height = 8.0 + (((grid_x + 3) * 7 + (grid_z + 3) * 11) % 6) as f32 * 4.0;
             let color = ((grid_x + 3 + (grid_z + 3) * 2) % 3) as usize;
             for side in [-1.0_f32, 1.0] {
                 details.push(NeonDetail {
-                    position: Vec3::new(x, height + 0.18, z + side * BUILDING_HALF),
+                    position: Vec3::new(x, height + 0.18, z + side * half_z),
                     rotation: Quat::IDENTITY,
                     color,
                     sign: false,
+                    length: half_x * 2.0,
                 });
                 details.push(NeonDetail {
-                    position: Vec3::new(x + side * BUILDING_HALF, height + 0.18, z),
+                    position: Vec3::new(x + side * half_x, height + 0.18, z),
                     rotation: Quat::from_rotation_y(std::f32::consts::FRAC_PI_2),
                     color,
                     sign: false,
+                    length: half_z * 2.0,
                 });
                 details.push(NeonDetail {
-                    position: Vec3::new(x, 5.1, z + side * (BUILDING_HALF + 0.17)),
+                    position: Vec3::new(x, 5.1, z + side * (half_z + 0.17)),
                     rotation: Quat::IDENTITY,
                     color: (color + 1) % 3,
                     sign: true,
+                    length: 8.0,
                 });
             }
         }
@@ -54,16 +63,20 @@ fn city_neon_details() -> Vec<NeonDetail> {
     details
 }
 
-fn central_park_centers() -> [Vec2; 4] {
+fn central_park_centers() -> [Vec2; 8] {
     [
         Vec2::new(-PARK_CORNER_OFFSET, -PARK_CORNER_OFFSET),
         Vec2::new(-PARK_CORNER_OFFSET, PARK_CORNER_OFFSET),
         Vec2::new(PARK_CORNER_OFFSET, -PARK_CORNER_OFFSET),
         Vec2::new(PARK_CORNER_OFFSET, PARK_CORNER_OFFSET),
+        Vec2::new(17.0, 17.0),
+        Vec2::new(17.0, 31.0),
+        Vec2::new(31.0, 17.0),
+        Vec2::new(31.0, 31.0),
     ]
 }
 
-pub(super) fn central_park_collision_bodies() -> [crate::physics::Body; 12] {
+pub(crate) fn central_park_collision_bodies() -> [crate::physics::Body; 24] {
     std::array::from_fn(|index| {
         let centers = central_park_centers();
         if index < centers.len() {
@@ -142,6 +155,14 @@ fn spawn_central_park(
         materials.add(Color::srgb(0.55, 0.34, 0.82)),
     ];
 
+    // Keep the existing gardens and place the larger park in the reserved lot.
+    let broad_lawn = meshes.add(Cuboid::new(28.0, 0.08, 28.0));
+    let cross_x = meshes.add(Cuboid::new(28.0, 0.06, 2.0));
+    let cross_z = meshes.add(Cuboid::new(2.0, 0.06, 28.0));
+    commands.spawn((Mesh3d(broad_lawn), MeshMaterial3d(lawn_material.clone()), Transform::from_xyz(24.0, 0.06, 24.0)));
+    for path in [cross_x, cross_z] {
+        commands.spawn((Mesh3d(path), MeshMaterial3d(path_material.clone()), Transform::from_xyz(24.0, 0.12, 24.0)));
+    }
     for (park_index, center) in central_park_centers().into_iter().enumerate() {
         commands.spawn((
             Mesh3d(lawn_mesh.clone()),
@@ -290,7 +311,7 @@ pub(super) fn spawn_city_neon(
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
 ) {
-    let roof_strip = meshes.add(Cuboid::new(28.0, 0.22, 0.22));
+    let roof_strip = meshes.add(Cuboid::new(1.0, 0.22, 0.22));
     let sign_strip = meshes.add(Cuboid::new(8.0, 1.0, 0.18));
     let colors = [
         (Color::srgb(0.05, 0.72, 0.95), LinearRgba::rgb(0.0, 2.4, 4.2)),
@@ -314,7 +335,8 @@ pub(super) fn spawn_city_neon(
         commands.spawn((
             Mesh3d(mesh.clone()),
             MeshMaterial3d(neon_materials[detail.color].clone()),
-            Transform::from_translation(detail.position).with_rotation(detail.rotation),
+            Transform::from_translation(detail.position).with_rotation(detail.rotation)
+                .with_scale(Vec3::new(if detail.sign { 1.0 } else { detail.length }, 1.0, 1.0)),
         ));
     }
     spawn_central_park(&mut commands, &mut meshes, &mut materials);
@@ -329,9 +351,9 @@ mod tests {
     #[test]
     fn every_building_has_four_roof_strips_and_two_facade_signs() {
         let details = city_neon_details();
-        assert_eq!(details.len(), 36 * 6);
-        assert_eq!(details.iter().filter(|detail| detail.sign).count(), 36 * 2);
-        assert_eq!(details.iter().filter(|detail| !detail.sign).count(), 36 * 4);
+        assert_eq!(details.len(), 35 * 6);
+        assert_eq!(details.iter().filter(|detail| detail.sign).count(), 35 * 2);
+        assert_eq!(details.iter().filter(|detail| !detail.sign).count(), 35 * 4);
         assert!(details.iter().all(|detail| detail.color < 3));
         assert!(details.iter().all(|detail| detail.position.is_finite()));
     }
@@ -354,9 +376,9 @@ mod tests {
         let half_tile = PARK_TILE_SIZE * 0.5;
         let centers = central_park_centers();
 
-        assert_eq!(centers.len(), 4);
+        assert_eq!(centers.len(), 8);
         assert!(PARK_PATH_WIDTH > 0.0 && PARK_PATH_WIDTH < PARK_TILE_SIZE);
-        for center in centers {
+        for center in centers.into_iter().take(4) {
             assert!(center.x.abs() - half_tile > road_half_width);
             assert!(center.y.abs() - half_tile > road_half_width);
             assert!(center.x.abs() + half_tile < building_edge);
@@ -371,7 +393,7 @@ mod tests {
     fn park_trees_and_benches_block_walkers_while_cross_paths_stay_clear() {
         let centers = central_park_centers();
         let obstacles = central_park_collision_bodies();
-        assert_eq!(obstacles.len(), 12);
+        assert_eq!(obstacles.len(), 24);
 
         for (park_index, center) in centers.into_iter().enumerate() {
             let walker = |position: Vec2| Body::new(position, 0.45, 0.45, 0.0);
@@ -396,21 +418,22 @@ mod tests {
     }
 
     #[test]
-    fn north_shore_has_walkable_sand_and_water_before_the_new_ocean_edge() {
+    fn north_shore_has_a_map_sized_beach_and_non_traversable_reduced_water() {
         let building_edge = 120.0 + BUILDING_HALF;
         let sidewalk_outer_edge = 151.2;
         assert!(building_edge < NORTH_BEACH_START);
         assert!(sidewalk_outer_edge < NORTH_BEACH_START);
-        assert!(NORTH_BEACH_START < NORTH_WATER_START);
+        assert!((NORTH_WATER_START - NORTH_BEACH_START - 340.0).abs() < 1.0e-5);
+        assert_eq!(crate::NORTH_WATER_DEPTH, 120.0);
         assert!(NORTH_WATER_START < crate::NORTH_WATER_FAR_EDGE);
         assert!(NORTH_WATER_START + NORTH_WATER_DEPTH >= crate::NORTH_WATER_FAR_EDGE);
 
         let beach_step = (NORTH_BEACH_START + NORTH_WATER_START) * 0.5;
         let water_step = (NORTH_WATER_START + crate::NORTH_WATER_FAR_EDGE) * 0.5;
         assert!(!crate::collides(Vec2::new(0.0, beach_step), 0.45, &[]));
-        assert!(!crate::collides(Vec2::new(0.0, water_step), 0.45, &[]));
+        assert!(crate::collides(Vec2::new(0.0, water_step), 0.45, &[]));
         assert!(crate::collides(
-            Vec2::new(0.0, crate::NORTH_WATER_FAR_EDGE),
+            Vec2::new(0.0, crate::NORTH_WATER_START),
             0.45,
             &[],
         ));
@@ -419,5 +442,23 @@ mod tests {
             0.45,
             &[],
         ));
+    }
+}
+
+#[cfg(test)]
+mod district_neon_tests {
+    use super::*;
+    #[test]
+    fn roof_strips_match_the_actual_building_edges_and_skip_park() {
+        let details = city_neon_details();
+        for lot in crate::district_layout::city_lots() {
+            if let crate::district_layout::LotKind::Building { half_x, half_z } = lot.kind {
+                let roof: Vec<_> = details.iter().filter(|detail| !detail.sign && (detail.position.x - lot.center_x).abs() <= half_x + 0.01 && (detail.position.z - lot.center_z).abs() <= half_z + 0.01).collect();
+                assert_eq!(roof.len(), 4);
+                assert!(roof.iter().filter(|detail| (detail.position.x - lot.center_x).abs() < 0.01).all(|detail| (detail.length - 2.0 * half_x).abs() < 0.01));
+                assert!(roof.iter().filter(|detail| (detail.position.z - lot.center_z).abs() < 0.01).all(|detail| (detail.length - 2.0 * half_z).abs() < 0.01));
+            }
+        }
+        assert!(!details.iter().any(|detail| (detail.position.x - 24.0).abs() < 14.0 && (detail.position.z - 24.0).abs() < 14.0));
     }
 }
