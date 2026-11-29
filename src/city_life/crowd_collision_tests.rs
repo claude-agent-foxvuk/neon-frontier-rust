@@ -145,6 +145,9 @@ fn live_citizen_path_and_knockback_stop_before_water() {
     for _ in 0..8 {
         world.resource_mut::<Time<()>>().advance_by(Duration::from_millis(50));
         world.run_system_once(simulate_city_life).expect("citizens stay on the shore");
+        world
+            .run_system_once(constrain_citizens_to_land)
+            .expect("the live simulation keeps citizen paths and knockback on land");
         let mut query = world.query_filtered::<(&Transform, &Citizen), With<Citizen>>();
         let mut count = 0;
         for (transform, citizen) in query.iter(&world) {
@@ -156,4 +159,46 @@ fn live_citizen_path_and_knockback_stop_before_water() {
         }
         assert_eq!(count, 2);
     }
+}
+
+#[test]
+fn live_npc_traffic_stops_before_north_water() {
+    let mut world = World::new();
+    let mut time = Time::<()>::default();
+    time.advance_by(Duration::from_millis(50));
+    world.insert_resource(time);
+    world.insert_resource(PlayerProbe {
+        position: Vec3::new(120.0, 0.9, 120.0),
+        vehicle_position: Vec3::new(122.0, 0.65, 120.0),
+        forward: Vec3::NEG_Z,
+        in_vehicle: false,
+        punch: false,
+        health: 100.0,
+    });
+    world.init_resource::<TrafficBodies>();
+    world.init_resource::<WantedState>();
+    world.init_resource::<WorldState>();
+    world.init_resource::<WorldRestore>();
+
+    world.spawn((
+        Transform::from_xyz(0.0, 0.48, 507.5),
+        TrafficCar {
+            speed: 20.0,
+            direction: 1.0,
+            along_x: false,
+            stop_timer: 0.0,
+            lane_offset: 0.0,
+            avoid_offset: 0.0,
+        },
+    ));
+
+    world
+        .run_system_once(simulate_city_life)
+        .expect("live traffic cannot enter the north water");
+
+    let mut query = world.query_filtered::<(&Transform, &TrafficCar), With<TrafficCar>>();
+    let (transform, car) = query.single(&world).expect("one traffic car remains");
+    let body = traffic_vehicle_body(transform, car.along_x, car.direction);
+    assert!(!vehicle_city_collision(body.center, body.yaw));
+    assert!(body.center.y + crate::physics::VEHICLE_HALF_LENGTH <= crate::NORTH_WATER_START + 0.01);
 }
