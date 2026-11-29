@@ -48,6 +48,28 @@ mod base {
             .extend(super::city_neon::central_park_collision_bodies());
     }
 
+    pub(super) fn constrain_citizens_to_land(
+        time: Res<Time>,
+        mut citizens: Query<(&mut Transform, &mut Citizen)>,
+    ) {
+        let shore_limit = crate::NORTH_WATER_START - CITIZEN_BODY_RADIUS;
+        let now = time.elapsed_secs();
+        for (mut transform, mut citizen) in &mut citizens {
+            if transform.translation.z <= shore_limit {
+                continue;
+            }
+
+            transform.translation.z = shore_limit;
+            let phase = now * citizen.speed + citizen.phase;
+            let offset = phase.sin() * citizen.range;
+            let path_z = citizen.origin.z + if citizen.along_x { 0.0 } else { offset };
+            citizen.displacement.z = shore_limit - path_z;
+            if citizen.knock_velocity.z > 0.0 {
+                citizen.knock_velocity.z = 0.0;
+            }
+        }
+    }
+
     fn align_vehicle_visual_heading(
         game: Res<crate::Game>,
         mut cars: Query<&mut Transform, With<crate::CarVisual>>,
@@ -148,6 +170,10 @@ mod base {
             .add_systems(
                 Update,
                 publish_park_collision_bodies.after(simulate_city_life),
+            )
+            .add_systems(
+                Update,
+                constrain_citizens_to_land.after(simulate_city_life),
             )
             .add_systems(
                 Update,
