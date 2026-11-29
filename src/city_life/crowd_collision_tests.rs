@@ -80,7 +80,7 @@ fn live_traffic_car_stops_clear_of_building_obb() {
     world.init_resource::<WorldRestore>();
 
     world.spawn((
-        Transform::from_xyz(7.7, 0.48, 24.0),
+        Transform::from_xyz(10.7, 0.48, 72.0),
         TrafficCar {
             speed: 20.0,
             direction: 1.0,
@@ -98,8 +98,8 @@ fn live_traffic_car_stops_clear_of_building_obb() {
     let mut query = world.query_filtered::<(&Transform, &TrafficCar), With<TrafficCar>>();
     let (transform, car) = query.single(&world).expect("one traffic car remains");
     let body = traffic_vehicle_body(transform, car.along_x, car.direction);
-    let building = Body::new(Vec2::new(24.0, 24.0), BUILDING_HALF, BUILDING_HALF, 0.0);
+    let building = Body::new(Vec2::new(24.0, 72.0), 11.0, 14.0, 0.0);
     assert!(!bodies_overlap(&body, &building));
     assert!(!vehicle_city_collision(body.center, body.yaw));
-    assert!(transform.translation.x <= 7.7 + 1.0e-4);
+    assert!(transform.translation.x <= 10.7 + 1.0e-4);
 }
