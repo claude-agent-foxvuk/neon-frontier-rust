@@ -385,29 +385,37 @@ fn intersection_light_positions() -> Vec<Vec3> {
 }
 
 fn facade_window_transforms() -> Vec<(Vec3, Quat)> {
-    let mut windows = Vec::with_capacity(1_008);
+    let mut windows = Vec::with_capacity(35 * 6 * 8);
     for grid_x in -3_i32..=2 {
         for grid_z in -3_i32..=2 {
-            let center_x = grid_x as f32 * ROAD_SPACING + ROAD_SPACING * 0.5;
-            let center_z = grid_z as f32 * ROAD_SPACING + ROAD_SPACING * 0.5;
+            let lot = crate::district_layout::lot_at_grid(grid_x, grid_z)
+                .expect("bounded city grid");
+            let (half_x, half_z) = match lot.kind {
+                crate::district_layout::LotKind::Park => continue,
+                crate::district_layout::LotKind::Building { half_x, half_z } => (half_x, half_z),
+            };
+            let center_x = lot.center_x;
+            let center_z = lot.center_z;
             let height = 8.0 + (((grid_x + 3) * 7 + (grid_z + 3) * 11) % 6) as f32 * 4.0;
             let mut y = 3.4;
             while y < height - 1.0 {
-                for column in [-1.0_f32, 1.0] {
+                for column in [-0.5_f32, 0.5] {
+                    let window_x = center_x + column * half_x;
+                    let window_z = center_z + column * half_z;
                     windows.push((
-                        Vec3::new(center_x + column * 6.0, y, center_z - BUILDING_HALF - 0.08),
+                        Vec3::new(window_x, y, center_z - half_z - 0.08),
                         Quat::IDENTITY,
                     ));
                     windows.push((
-                        Vec3::new(center_x + column * 6.0, y, center_z + BUILDING_HALF + 0.08),
+                        Vec3::new(window_x, y, center_z + half_z + 0.08),
                         Quat::IDENTITY,
                     ));
                     windows.push((
-                        Vec3::new(center_x - BUILDING_HALF - 0.08, y, center_z + column * 6.0),
+                        Vec3::new(center_x - half_x - 0.08, y, window_z),
                         Quat::from_rotation_y(std::f32::consts::FRAC_PI_2),
                     ));
                     windows.push((
-                        Vec3::new(center_x + BUILDING_HALF + 0.08, y, center_z + column * 6.0),
+                        Vec3::new(center_x + half_x + 0.08, y, window_z),
                         Quat::from_rotation_y(std::f32::consts::FRAC_PI_2),
                     ));
                 }
@@ -416,6 +424,36 @@ fn facade_window_transforms() -> Vec<(Vec3, Quat)> {
         }
     }
     windows
+}
+
+#[cfg(test)]
+mod facade_window_tests {
+    use super::*;
+
+    #[test]
+    fn windows_follow_variable_building_footprints_and_skip_the_park() {
+        let lots = crate::district_layout::city_lots();
+        let windows = facade_window_transforms();
+        assert!(!windows.is_empty());
+
+        for (position, _) in &windows {
+            assert!(position.is_finite());
+            assert!(!((position.x - 24.0).abs() < 14.0 && (position.z - 24.0).abs() < 14.0));
+            let on_building = lots.iter().any(|lot| {
+                let crate::district_layout::LotKind::Building { half_x, half_z } = lot.kind else {
+                    return false;
+                };
+                let local_x = (position.x - lot.center_x).abs();
+                let local_z = (position.z - lot.center_z).abs();
+                let on_z_wall = (local_z - (half_z + 0.08)).abs() < 1.0e-4
+                    && local_x < half_x;
+                let on_x_wall = (local_x - (half_x + 0.08)).abs() < 1.0e-4
+                    && local_z < half_z;
+                on_z_wall || on_x_wall
+            });
+            assert!(on_building, "window at {:?} is detached from a building", position);
+        }
+    }
 }
 
 fn spawn_city_life(
