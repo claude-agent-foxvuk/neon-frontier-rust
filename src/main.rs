@@ -795,7 +795,7 @@ fn vehicle_speed_step(speed: f32, accelerating: bool, braking: bool, dt: f32) ->
 }
 
 fn vehicle_steering_input(steer_left: bool, steer_right: bool) -> f32 {
-    (steer_right as i32 - steer_left as i32) as f32
+    (steer_left as i32 - steer_right as i32) as f32
 }
 
 fn vehicle_steering_step(steering: f32, input: f32, dt: f32) -> f32 {
@@ -1824,14 +1824,20 @@ mod tests {
     fn a_and_d_bindings_turn_left_and_right_in_forward_motion() {
         let a = vehicle_steering_input(true, false);
         let d = vehicle_steering_input(false, true);
-        assert_eq!(a, -1.0);
-        assert_eq!(d, 1.0);
+        assert_eq!(a, 1.0);
+        assert_eq!(d, -1.0);
         let left = vehicle_yaw_step(0.0, vehicle_steering_step(0.0, a, 0.1), 12.0, 0.1);
         let right = vehicle_yaw_step(0.0, vehicle_steering_step(0.0, d, 0.1), 12.0, 0.1);
-        assert!(left < 0.0);
-        assert!(right > 0.0);
-        assert!(Vec3::new(left.sin(), 0.0, left.cos()).x < 0.0);
-        assert!(Vec3::new(right.sin(), 0.0, right.cos()).x > 0.0);
+        assert!(left > 0.0);
+        assert!(right < 0.0);
+        assert!(Vec3::new(left.sin(), 0.0, left.cos()).x > 0.0);
+        assert!(Vec3::new(right.sin(), 0.0, right.cos()).x < 0.0);
+        let start_forward = Vec3::Z;
+        let camera_right = Vec3::NEG_X;
+        let left_forward = Vec3::new(left.sin(), 0.0, left.cos());
+        let right_forward = Vec3::new(right.sin(), 0.0, right.cos());
+        assert!((left_forward - start_forward).dot(camera_right) < 0.0);
+        assert!((right_forward - start_forward).dot(camera_right) > 0.0);
     }
 
     #[test]
@@ -1843,10 +1849,10 @@ mod tests {
 
     #[test]
     fn steering_turns_left_in_forward_motion_and_reverses_in_reverse() {
-        let forward = vehicle_yaw_step(0.0, -1.0, 12.0, 0.1);
-        let reverse = vehicle_yaw_step(0.0, -1.0, -12.0, 0.1);
-        assert!(forward < 0.0);
-        assert!(reverse > 0.0);
+        let forward = vehicle_yaw_step(0.0, 1.0, 12.0, 0.1);
+        let reverse = vehicle_yaw_step(0.0, 1.0, -12.0, 0.1);
+        assert!(forward > 0.0);
+        assert!(reverse < 0.0);
         assert_eq!(vehicle_yaw_step(0.7, 1.0, 12.0, 0.0), 0.7);
     }
 
