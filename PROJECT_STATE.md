@@ -15,6 +15,7 @@
 - #274 на `e223d53cddbc81f66470b22ec684cf58ec442ae2` завершился успешно после повторного экспорта ресурса из `base::sim`.
 - #275 успешно завершил форматирование, тесты с ECS diagnostics, release-сборку, десятисекундный startup smoke и загрузку EXE на тогдашнем актуальном `main`, SHA `afa29d1321601c3dc8a2edb2f9140d7773d93c5c`. Артефакт `neon-frontier-windows-x64`: 29 980 214 байт, SHA-256 `1076947bdea5b8e0d4986f1e73f5fe19ad9d1d8b0fb563d205bf2d9beae957be`.
 - #276 успешно завершил форматирование, тесты с ECS diagnostics, release-сборку, десятисекундный startup smoke и загрузку EXE на `main` с SHA `bf9f5450b267809a0c3984050d29d9ebed8c93b7`. Артефакт `neon-frontier-windows-x64`: 29 980 214 байт, SHA-256 `b64a4d7cc655569338090ec7886be6f9e9606e013d1f8d4c3ec0f8afe5903748`.
+- #277 успешно завершил форматирование, тесты с ECS diagnostics, release-сборку, десятисекундный startup smoke и загрузку EXE на `main` с SHA `ab26252a28b403102fc4082ee6f7a00203db2824`. Артефакт `neon-frontier-windows-x64`: 29 980 214 байт, digest артефакта SHA-256 `c4e0ac47aea3885e8ad1646db3a936cfc0929ff0e170a473c7f322b17873047e`.
 - Автоматический software-rendering smoke подтверждает только запуск процесса, а не ручной игровой прогон, качество изображения или FPS на RTX 3050.
 ## Структура симуляции города
 - `src/city_life/sim.rs` (25 804 байта на SHA #276) оркестрирует тик, собирает тела и состояние мира и содержит регрессионные тесты.
