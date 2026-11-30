@@ -1,0 +1,80 @@
+name: One-time vehicle heading correction
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  correct-heading:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Apply the checked vehicle-heading correction through the GitHub Contents API
+        uses: actions/github-script@v7
+        with:
+          github-token: ${{ github.token }}
+          script: |
+            const owner = context.repo.owner;
+            const repo = context.repo.repo;
+            const expectedHead = '67055da797bd32c22504e3e1ad8febb06c5b2b47';
+            const ref = await github.rest.git.getRef({ owner, repo, ref: 'heads/main' });
+            if (ref.data.object.sha !== expectedHead) {
+              throw new Error(`main moved from ${expectedHead} to ${ref.data.object.sha}; refusing to patch stale source`);
+            }
+            const path = 'src/main.rs';
+            const result = await github.rest.repos.getContent({ owner, repo, path, ref: expectedHead });
+            if (Array.isArray(result.data) || result.data.type !== 'file') throw new Error('src/main.rs was not returned as a file');
+            let source = Buffer.from(result.data.content, 'base64').toString('utf8');
+            const replaceExact = (text, before, after, count) => {
+              const found = text.split(before).length - 1;
+              if (found !== count) throw new Error(`Expected ${count} match(es), found ${found}: ${before}`);
+              return text.split(before).join(after);
+            };
+            const helperAnchor = 'fn vehicle_steering_input(steer_left: bool, steer_right: bool) -> f32 {';
+            source = replaceExact(source, helperAnchor,
+              'fn vehicle_forward(yaw: f32) -> Vec3 {\n    Vec3::new(-yaw.sin(), 0.0, -yaw.cos())\n}\n\nfn vehicle_right(yaw: f32) -> Vec3 {\n    Vec3::new(yaw.cos(), 0.0, -yaw.sin())\n}\n\n' + helperAnchor, 1);
+            source = replaceExact(source, 'Vec3::new(game.yaw.sin(), 0.0, game.yaw.cos())', 'vehicle_forward(game.yaw)', 3);
+            source = replaceExact(source, 'Vec3::new(-game.yaw.cos(), 0.0, game.yaw.sin())', 'vehicle_right(game.yaw)', 1);
+            source = replaceExact(source, 'game.yaw + std::f32::consts::PI + game.camera_orbit', 'game.yaw + game.camera_orbit', 2);
+            source = replaceExact(source,
+              'let forward = Vec2::new(yaw.sin(), yaw.cos());\n        let side = Vec2::new(forward.y, -forward.x);',
+              'let forward = Vec2::new(-yaw.sin(), -yaw.cos());\n        let side = Vec2::new(yaw.cos(), -yaw.sin());', 1);
+            const testStart = source.indexOf('    #[test]\n    fn a_and_d_bindings_turn_left_and_right_in_forward_motion() {');
+            const nextTest = source.indexOf('\n    #[test]\n    fn front_and_rear_player_lights', testStart);
+            if (testStart < 0 || nextTest < 0) throw new Error('Could not locate the existing A/D regression test');
+            const correctedTest = `    #[test]
+    fn a_and_d_bindings_turn_left_and_right_in_forward_motion() {
+        let start_forward = vehicle_forward(0.0);
+        let camera_right = vehicle_right(0.0);
+        assert_eq!(start_forward, Vec3::NEG_Z);
+        assert_eq!(camera_right, Vec3::X);
+        assert!(start_forward.dot(camera_right).abs() < 1.0e-5);
+
+        let a = vehicle_steering_input(true, false);
+        let d = vehicle_steering_input(false, true);
+        assert_eq!(a, 1.0);
+        assert_eq!(d, -1.0);
+        let left = vehicle_yaw_step(0.0, vehicle_steering_step(0.0, a, 0.1), 12.0, 0.1);
+        let right = vehicle_yaw_step(0.0, vehicle_steering_step(0.0, d, 0.1), 12.0, 0.1);
+        assert!(left > 0.0);
+        assert!(right < 0.0);
+        let left_forward = vehicle_forward(left);
+        let right_forward = vehicle_forward(right);
+        assert!(left_forward.x < 0.0);
+        assert!(right_forward.x > 0.0);
+        assert!((left_forward - start_forward).dot(camera_right) < 0.0);
+        assert!((right_forward - start_forward).dot(camera_right) > 0.0);
+    }`;
+            source = source.slice(0, testStart) + correctedTest + source.slice(nextTest);
+            source = replaceExact(source,
+              'assert_ne!(PLAYER_HEADLIGHT_LOCAL_Z, PLAYER_TAILLIGHT_LOCAL_Z);\n    }',
+              'assert_ne!(PLAYER_HEADLIGHT_LOCAL_Z, PLAYER_TAILLIGHT_LOCAL_Z);\n        assert!(Vec3::new(0.0, 0.0, PLAYER_HEADLIGHT_LOCAL_Z).dot(vehicle_forward(0.0)) > 0.0);\n        assert!(Vec3::new(0.0, 0.0, PLAYER_TAILLIGHT_LOCAL_Z).dot(vehicle_forward(0.0)) < 0.0);\n    }', 1);
+            if (source.includes('Vec3::new(game.yaw.sin(), 0.0, game.yaw.cos())') || source.includes('game.yaw + std::f32::consts::PI + game.camera_orbit')) {
+              throw new Error('A stale vehicle-heading expression remains after transformation');
+            }
+            await github.rest.repos.createOrUpdateFileContents({
+              owner, repo, path,
+              branch: 'main',
+              sha: result.data.sha,
+              message: 'fix: align vehicle controls, visual heading, and camera',
+              content: Buffer.from(source, 'utf8').toString('base64')
+            });
+            core.info('Updated src/main.rs through the GitHub REST Contents API with exact-match assertions.');
