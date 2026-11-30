@@ -14,14 +14,11 @@ jobs:
           script: |
             const owner = context.repo.owner;
             const repo = context.repo.repo;
-            const expectedHead = 'eaefcebc4db3e99f42e1ad0a527cfcdb77d0d4b2';
-            const ref = await github.rest.git.getRef({ owner, repo, ref: 'heads/main' });
-            if (ref.data.object.sha !== expectedHead) {
-              throw new Error(`main moved from ${expectedHead} to ${ref.data.object.sha}; refusing stale patch`);
-            }
             const path = 'src/main.rs';
-            const current = await github.rest.repos.getContent({ owner, repo, path, ref: expectedHead });
+            const expectedBlob = '5496704f695dd8a05703011e4500d16eb5c28631';
+            const current = await github.rest.repos.getContent({ owner, repo, path, ref: 'heads/main' });
             if (Array.isArray(current.data) || current.data.type !== 'file') throw new Error('src/main.rs not returned as a file');
+            if (current.data.sha !== expectedBlob) throw new Error(`src/main.rs changed from expected blob ${expectedBlob} to ${current.data.sha}; refusing stale patch`);
             let source = Buffer.from(current.data.content, 'base64').toString('utf8');
             const replaceExact = (before, after, expected = 1) => {
               const found = source.split(before).length - 1;
@@ -38,10 +35,12 @@ jobs:
               'let forward = Vec2::new(-yaw.sin(), -yaw.cos());\n        let side = Vec2::new(yaw.cos(), -yaw.sin());');
             replaceExact('assert!(Vec3::new(left.sin(), 0.0, left.cos()).x > 0.0);\n        assert!(Vec3::new(right.sin(), 0.0, right.cos()).x < 0.0);',
               'assert_eq!(vehicle_forward(0.0), Vec3::NEG_Z);\n        assert_eq!(vehicle_right(0.0), Vec3::X);\n        assert!(vehicle_forward(left).x < 0.0);\n        assert!(vehicle_forward(right).x > 0.0);');
-            replaceExact('assert!(forward > 0.0);\n        assert!(reverse < 0.0);',
-              'assert!(forward > 0.0);\n        assert!(reverse < 0.0);\n        assert!(vehicle_forward(forward).x < 0.0);\n        assert!(vehicle_forward(reverse).x > 0.0);');
+            replaceExact('let start_forward = Vec3::Z;\n        let camera_right = Vec3::NEG_X;\n        let left_forward = Vec3::new(left.sin(), 0.0, left.cos());\n        let right_forward = Vec3::new(right.sin(), 0.0, right.cos());',
+              'let start_forward = Vec3::NEG_Z;\n        let camera_right = Vec3::X;\n        let left_forward = vehicle_forward(left);\n        let right_forward = vehicle_forward(right);');
             replaceExact('assert_ne!(PLAYER_HEADLIGHT_LOCAL_Z, PLAYER_TAILLIGHT_LOCAL_Z);',
               'assert_ne!(PLAYER_HEADLIGHT_LOCAL_Z, PLAYER_TAILLIGHT_LOCAL_Z);\n        assert!(Vec3::new(0.0, 0.0, PLAYER_HEADLIGHT_LOCAL_Z).dot(vehicle_forward(0.0)) > 0.0);\n        assert!(Vec3::new(0.0, 0.0, PLAYER_TAILLIGHT_LOCAL_Z).dot(vehicle_forward(0.0)) < 0.0);');
+            replaceExact('assert!(forward > 0.0);\n        assert!(reverse < 0.0);',
+              'assert!(forward > 0.0);\n        assert!(reverse < 0.0);\n        assert!(vehicle_forward(forward).x < 0.0);\n        assert!(vehicle_forward(reverse).x > 0.0);');
             if (source.includes('Vec3::new(game.yaw.sin(), 0.0, game.yaw.cos())') || source.includes('game.yaw + std::f32::consts::PI + game.camera_orbit')) {
               throw new Error('A stale vehicle-heading expression remains');
             }
