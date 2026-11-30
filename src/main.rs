@@ -794,6 +794,14 @@ fn vehicle_speed_step(speed: f32, accelerating: bool, braking: bool, dt: f32) ->
     }
 }
 
+fn vehicle_forward(yaw: f32) -> Vec3 {
+    Vec3::new(-yaw.sin(), 0.0, -yaw.cos())
+}
+
+fn vehicle_right(yaw: f32) -> Vec3 {
+    Vec3::new(yaw.cos(), 0.0, -yaw.sin())
+}
+
 fn vehicle_steering_input(steer_left: bool, steer_right: bool) -> f32 {
     (steer_left as i32 - steer_right as i32) as f32
 }
@@ -934,7 +942,7 @@ fn load_game(
     probe.in_vehicle = game.driving;
     probe.vehicle_position = game.car;
     probe.forward = if game.driving {
-        Vec3::new(game.yaw.sin(), 0.0, game.yaw.cos())
+        vehicle_forward(game.yaw)
     } else {
         walk_direction(0.0, 1.0, game.camera_yaw)
     };
@@ -1091,7 +1099,7 @@ fn controls(
                         )
                 }) {
                     game.player = Vec3::new(exit.x, PLAYER_GROUND_Y, exit.z);
-                    game.camera_yaw = game.yaw + std::f32::consts::PI + game.camera_orbit;
+                    game.camera_yaw = game.yaw + game.camera_orbit;
                     game.driving = false;
                     game.speed = 0.0;
                     game.lateral_speed = 0.0;
@@ -1123,8 +1131,8 @@ fn controls(
         game.steering = vehicle_steering_step(game.steering, steer_input, dt);
         let speed_ratio = (game.speed.abs() / 24.0).clamp(0.0, 1.0);
         game.yaw = vehicle_yaw_step(game.yaw, game.steering, game.speed, dt);
-        let direction = Vec3::new(game.yaw.sin(), 0.0, game.yaw.cos());
-        let right = Vec3::new(-game.yaw.cos(), 0.0, game.yaw.sin());
+        let direction = vehicle_forward(game.yaw);
+        let right = vehicle_right(game.yaw);
         let grip = 2.5 + 4.0 * (1.0 - speed_ratio);
         let slide_gain = 0.28 * speed_ratio;
         game.lateral_speed = (game.lateral_speed
@@ -1216,7 +1224,7 @@ fn controls(
 
     probe.position = if game.driving { game.car } else { game.player };
     probe.forward = if game.driving {
-        Vec3::new(game.yaw.sin(), 0.0, game.yaw.cos())
+        vehicle_forward(game.yaw)
     } else {
         walk_direction(0.0, 1.0, game.camera_yaw)
     };
@@ -1395,7 +1403,7 @@ fn update_world(
     }
     let target = if game.driving { game.car } else { game.player };
     let camera_yaw = if game.driving {
-        game.yaw + std::f32::consts::PI + game.camera_orbit
+        game.yaw + game.camera_orbit
     } else {
         game.camera_yaw
     };
@@ -1664,8 +1672,8 @@ mod tests {
     #[test]
     fn player_vehicle_obb_matches_visual_heading_at_diagonal_yaw() {
         let yaw = std::f32::consts::FRAC_PI_4;
-        let forward = Vec2::new(yaw.sin(), yaw.cos());
-        let side = Vec2::new(forward.y, -forward.x);
+        let forward = Vec2::new(-yaw.sin(), -yaw.cos());
+        let side = Vec2::new(yaw.cos(), -yaw.sin());
         let body = player_vehicle_body(Vec2::ZERO, yaw);
 
         assert!(body.contains_point(forward * 1.8, 0.0));
@@ -1830,12 +1838,14 @@ mod tests {
         let right = vehicle_yaw_step(0.0, vehicle_steering_step(0.0, d, 0.1), 12.0, 0.1);
         assert!(left > 0.0);
         assert!(right < 0.0);
-        assert!(Vec3::new(left.sin(), 0.0, left.cos()).x > 0.0);
-        assert!(Vec3::new(right.sin(), 0.0, right.cos()).x < 0.0);
-        let start_forward = Vec3::Z;
-        let camera_right = Vec3::NEG_X;
-        let left_forward = Vec3::new(left.sin(), 0.0, left.cos());
-        let right_forward = Vec3::new(right.sin(), 0.0, right.cos());
+        assert_eq!(vehicle_forward(0.0), Vec3::NEG_Z);
+        assert_eq!(vehicle_right(0.0), Vec3::X);
+        assert!(vehicle_forward(left).x < 0.0);
+        assert!(vehicle_forward(right).x > 0.0);
+        let start_forward = Vec3::NEG_Z;
+        let camera_right = Vec3::X;
+        let left_forward = vehicle_forward(left);
+        let right_forward = vehicle_forward(right);
         assert!((left_forward - start_forward).dot(camera_right) < 0.0);
         assert!((right_forward - start_forward).dot(camera_right) > 0.0);
     }
@@ -1845,6 +1855,8 @@ mod tests {
         assert!(PLAYER_HEADLIGHT_LOCAL_Z < -1.0);
         assert!(PLAYER_TAILLIGHT_LOCAL_Z > 1.0);
         assert_ne!(PLAYER_HEADLIGHT_LOCAL_Z, PLAYER_TAILLIGHT_LOCAL_Z);
+        assert!(Vec3::new(0.0, 0.0, PLAYER_HEADLIGHT_LOCAL_Z).dot(vehicle_forward(0.0)) > 0.0);
+        assert!(Vec3::new(0.0, 0.0, PLAYER_TAILLIGHT_LOCAL_Z).dot(vehicle_forward(0.0)) < 0.0);
     }
 
     #[test]
@@ -1853,6 +1865,8 @@ mod tests {
         let reverse = vehicle_yaw_step(0.0, 1.0, -12.0, 0.1);
         assert!(forward > 0.0);
         assert!(reverse < 0.0);
+        assert!(vehicle_forward(forward).x < 0.0);
+        assert!(vehicle_forward(reverse).x > 0.0);
         assert_eq!(vehicle_yaw_step(0.7, 1.0, 12.0, 0.0), 0.7);
     }
 
