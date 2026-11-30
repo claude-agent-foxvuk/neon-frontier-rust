@@ -8,7 +8,7 @@ mod menu_clock;
 mod police_reserve;
 
 fn player_car_visual_yaw(yaw: f32) -> f32 {
-    yaw + std::f32::consts::PI
+    yaw
 }
 
 mod base {
@@ -385,16 +385,16 @@ mod player_car_heading_tests {
     fn a_turns_left_and_d_turns_right_with_the_car_visual_matching_motion() {
         let left_steering = crate::vehicle_steering_step(0.0, 1.0, 0.05);
         let left_yaw = crate::vehicle_yaw_step(0.0, left_steering, 12.0, 0.1);
-        let left_motion = Vec3::new(left_yaw.sin(), 0.0, left_yaw.cos());
+        let left_motion = Vec3::new(-left_yaw.sin(), 0.0, -left_yaw.cos());
         let left_visual = Quat::from_rotation_y(player_car_visual_yaw(left_yaw)) * Vec3::NEG_Z;
-        assert!(left_motion.x > 0.0);
+        assert!(left_motion.x < 0.0);
         assert!(left_visual.distance(left_motion) < 1.0e-5);
 
         let right_steering = crate::vehicle_steering_step(0.0, -1.0, 0.05);
         let right_yaw = crate::vehicle_yaw_step(0.0, right_steering, 12.0, 0.1);
-        let right_motion = Vec3::new(right_yaw.sin(), 0.0, right_yaw.cos());
+        let right_motion = Vec3::new(-right_yaw.sin(), 0.0, -right_yaw.cos());
         let right_visual = Quat::from_rotation_y(player_car_visual_yaw(right_yaw)) * Vec3::NEG_Z;
-        assert!(right_motion.x < 0.0);
+        assert!(right_motion.x > 0.0);
         assert!(right_visual.distance(right_motion) < 1.0e-5);
     }
 }
