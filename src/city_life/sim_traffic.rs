@@ -1,5 +1,92 @@
 use super::*;
 
+use crate::physics::bodies_overlap;
+
+fn traffic_vehicle_body_at(position: Vec2, along_x: bool, direction: f32) -> Body {
+    traffic_vehicle_body(
+        &Transform::from_xyz(position.x, 0.48, position.y),
+        along_x,
+        direction,
+    )
+}
+
+#[cfg(test)]
+pub(super) fn traffic_car_overlaps_body(
+    position: Vec2,
+    along_x: bool,
+    direction: f32,
+    obstacle: &Body,
+) -> bool {
+    bodies_overlap(
+        &traffic_vehicle_body_at(position, along_x, direction),
+        obstacle,
+    )
+}
+
+fn traffic_pair_candidate_clear(body: &Body, static_obstacles: &[Body]) -> bool {
+    !vehicle_city_collision(body.center, body.yaw)
+        && static_obstacles
+            .iter()
+            .all(|obstacle| !bodies_overlap(body, obstacle))
+}
+
+pub(super) fn resolve_traffic_body_pairs(
+    bodies: &mut [Body],
+    static_obstacles: &[Body],
+) -> Vec<bool> {
+    let original_centers: Vec<_> = bodies.iter().map(|body| body.center).collect();
+    for _ in 0..16 {
+        let mut moved = false;
+        for first_index in 0..bodies.len() {
+            for second_index in (first_index + 1)..bodies.len() {
+                let first = bodies[first_index];
+                let second = bodies[second_index];
+                let Some(translation) = crate::physics::body_separation_vector(&first, &second)
+                else {
+                    continue;
+                };
+
+                let mut first_split = first;
+                first_split.center += translation * 0.5;
+                let mut second_split = second;
+                second_split.center -= translation * 0.5;
+                if traffic_pair_candidate_clear(&first_split, static_obstacles)
+                    && traffic_pair_candidate_clear(&second_split, static_obstacles)
+                {
+                    bodies[first_index] = first_split;
+                    bodies[second_index] = second_split;
+                    moved = true;
+                    continue;
+                }
+
+                let mut first_only = first;
+                first_only.center += translation;
+                if traffic_pair_candidate_clear(&first_only, static_obstacles) {
+                    bodies[first_index] = first_only;
+                    moved = true;
+                    continue;
+                }
+
+                let mut second_only = second;
+                second_only.center -= translation;
+                if traffic_pair_candidate_clear(&second_only, static_obstacles) {
+                    bodies[second_index] = second_only;
+                    moved = true;
+                }
+            }
+        }
+        if !moved {
+            break;
+        }
+    }
+
+    bodies
+        .iter()
+        .zip(original_centers)
+        .map(|(body, original)| body.center.distance_squared(original) > 1.0e-6)
+        .collect()
+}
+
 pub(super) fn simulate_traffic(
     dt: f32,
     player_flat: Vec2,

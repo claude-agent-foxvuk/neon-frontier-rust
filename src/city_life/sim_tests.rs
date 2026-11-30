@@ -1,5 +1,8 @@
 use super::*;
 
+use super::sim_traffic::{resolve_traffic_body_pairs, traffic_car_overlaps_body};
+use crate::physics::bodies_overlap;
+
 #[test]
 fn foot_officers_deploy_only_after_a_patrol_closes_to_standoff_range() {
     assert!(!foot_officer_can_deploy(1, Vec2::ZERO, Vec2::ZERO));
