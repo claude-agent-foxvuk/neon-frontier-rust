@@ -3,7 +3,7 @@ use super::*;
 pub(super) const POLICE_SEARCH_MEMORY_SECONDS: f32 = 12.0;
 
 #[derive(Clone, Copy, Default, Resource)]
-pub(super) struct PoliceSearchMemory {
+pub(in crate::city_life::base) struct PoliceSearchMemory {
     pub(super) last_seen: Option<Vec2>,
     pub(super) remaining: f32,
 }
