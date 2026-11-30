@@ -19,6 +19,5 @@ Windows #281 успешно завершил форматирование, ECS-�
 Windows #282 успешно прошёл форматирование, ECS-тесты, release-сборку, десятисекундный startup smoke и загрузку EXE на текущем `main`, SHA `0d3b1ca8998962c77b2cbc316a17c94051a30075`. Артефакт `neon-frontier-windows-x64`: 29 976 687 байт, digest артефакта SHA-256 `8c2850d931b774b575adac755a905573b01d1d58a479fde1239ed26f8bb71ae2`.
 Windows #283 успешно прошёл форматирование, ECS-тесты, release-сборку, десятисекундный startup smoke и загрузку EXE на `main`, SHA `1d627f6d4a4c41dd4c457dcfad310729c933f70d`. Артефакт `neon-frontier-windows-x64`: 29 976 687 байт, SHA-256 `3a7677be85486ec1dc19e0209ceee8b276fe0ebce14dace0edbd212d06b03c42`.
 Windows #284 успешно прошёл форматирование, ECS-тесты, release-сборку, десятисекундный startup smoke и загрузку EXE на `main`, SHA `f84604b51b7443daecd669e272894dff76cb1cc1`. Артефакт `neon-frontier-windows-x64`: 29 976 688 байт, SHA-256 `0097a39d1dcb49189cf6c53319d0069a49b570e7bcff38cb0dbde410acd0b37d`.
-Автоматический software-rendering smoke подтверждает только запуск процесса, а не ручной игровой прогон. `CHECKS.md` в этом проходе не изменялся.
-
-После Windows #284 вынос traffic helpers подтверждён автоматическими проверками и запуском процесса; ручной игровой прогон, качество изображения и FPS на RTX 3050 не подтверждены.
+Windows #285 успешно завершил форматирование, ECS-тесты, release-сборку, десятисекундный startup smoke и загрузку EXE на `main`, SHA `11f67098201903885534a6874e6f67d14552be9b`. Артефакт `neon-frontier-windows-x64`: 29 976 687 байт, SHA-256 `8eaab8dbcac24a46d72805e8ebb7ae3b03af3b16fade3f748cbceae1d291946e`.
+Автоматический software-rendering smoke подтверждает запуск процесса, но не ручной игровой прогон. `CHECKS.md` в этом проходе не изменялся.
