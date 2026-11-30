@@ -1,0 +1,56 @@
+name: One-time vehicle heading alignment
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  align-heading:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Restore motion and visual heading alignment through GitHub REST API
+        uses: actions/github-script@v7
+        with:
+          github-token: ${{ github.token }}
+          script: |
+            const owner = context.repo.owner;
+            const repo = context.repo.repo;
+            const path = 'src/main.rs';
+            const expectedBlob = '7043beaf748f1dfad7a0406baf40585991e69181';
+            const current = await github.rest.repos.getContent({ owner, repo, path, ref: 'heads/main' });
+            if (Array.isArray(current.data) || current.data.type !== 'file') throw new Error('src/main.rs not returned as a file');
+            if (current.data.sha !== expectedBlob) throw new Error(`src/main.rs changed from expected blob ${expectedBlob} to ${current.data.sha}; refusing stale patch`);
+            let source = Buffer.from(current.data.content, 'base64').toString('utf8');
+            const replaceExact = (before, after, expected = 1) => {
+              const found = source.split(before).length - 1;
+              if (found !== expected) throw new Error(`Expected ${expected} source match(es), found ${found}: ${before}`);
+              source = source.split(before).join(after);
+            };
+            replaceExact('Vec3::new(-yaw.sin(), 0.0, -yaw.cos())', 'Vec3::new(yaw.sin(), 0.0, yaw.cos())');
+            replaceExact('Vec3::new(yaw.cos(), 0.0, -yaw.sin())', 'Vec3::new(-yaw.cos(), 0.0, yaw.sin())');
+            replaceExact('game.yaw + game.camera_orbit', 'game.yaw + std::f32::consts::PI + game.camera_orbit', 2);
+            replaceExact('let forward = Vec2::new(-yaw.sin(), -yaw.cos());\n        let side = Vec2::new(yaw.cos(), -yaw.sin());',
+              'let forward = Vec2::new(yaw.sin(), yaw.cos());\n        let side = Vec2::new(forward.y, -forward.x);');
+            replaceExact('assert_eq!(vehicle_forward(0.0), Vec3::NEG_Z);\n        assert_eq!(vehicle_right(0.0), Vec3::X);\n        assert!(vehicle_forward(left).x < 0.0);\n        assert!(vehicle_forward(right).x > 0.0);',
+              'assert_eq!(vehicle_forward(0.0), Vec3::Z);\n        assert_eq!(vehicle_right(0.0), Vec3::NEG_X);\n        assert!(vehicle_forward(left).x > 0.0);\n        assert!(vehicle_forward(right).x < 0.0);');
+            replaceExact('let start_forward = Vec3::NEG_Z;\n        let camera_right = Vec3::X;\n        let left_forward = vehicle_forward(left);\n        let right_forward = vehicle_forward(right);',
+              'let start_forward = Vec3::Z;\n        let camera_right = Vec3::NEG_X;\n        let left_forward = vehicle_forward(left);\n        let right_forward = vehicle_forward(right);');
+            replaceExact('assert_ne!(PLAYER_HEADLIGHT_LOCAL_Z, PLAYER_TAILLIGHT_LOCAL_Z);\n        assert!(Vec3::new(0.0, 0.0, PLAYER_HEADLIGHT_LOCAL_Z).dot(vehicle_forward(0.0)) > 0.0);\n        assert!(Vec3::new(0.0, 0.0, PLAYER_TAILLIGHT_LOCAL_Z).dot(vehicle_forward(0.0)) < 0.0);',
+              'assert_ne!(PLAYER_HEADLIGHT_LOCAL_Z, PLAYER_TAILLIGHT_LOCAL_Z);\n        let visual_rotation = Quat::from_rotation_y(std::f32::consts::PI);\n        let forward = vehicle_forward(0.0);\n        let headlight = visual_rotation * Vec3::new(0.0, 0.0, PLAYER_HEADLIGHT_LOCAL_Z);\n        let taillight = visual_rotation * Vec3::new(0.0, 0.0, PLAYER_TAILLIGHT_LOCAL_Z);\n        assert!(headlight.dot(forward) > 0.0);\n        assert!(taillight.dot(forward) < 0.0);');
+            replaceExact('assert!(vehicle_forward(forward).x < 0.0);\n        assert!(vehicle_forward(reverse).x > 0.0);',
+              'assert!(vehicle_forward(forward).x > 0.0);\n        assert!(vehicle_forward(reverse).x < 0.0);');
+            if (!source.includes('Vec3::new(yaw.sin(), 0.0, yaw.cos())') || !source.includes('game.yaw + std::f32::consts::PI + game.camera_orbit')) {
+              throw new Error('The vehicle heading no longer matches the existing visual-heading system');
+            }
+            const updated = await github.rest.repos.createOrUpdateFileContents({
+              owner, repo, path, branch: 'main', sha: current.data.sha,
+              message: 'fix: keep vehicle motion aligned with rendered heading',
+              content: Buffer.from(source, 'utf8').toString('base64')
+            });
+            const workflowPath = '.github/workflows/vehicle-heading-alignment.yml';
+            const self = await github.rest.repos.getContent({ owner, repo, path: workflowPath, ref: updated.data.commit.sha });
+            if (Array.isArray(self.data) || self.data.type !== 'file') throw new Error('one-time workflow missing before cleanup');
+            await github.rest.repos.deleteFile({
+              owner, repo, path: workflowPath, branch: 'main', sha: self.data.sha,
+              message: 'chore: remove one-time vehicle-heading workflow'
+            });
+            core.info(`Aligned src/main.rs with the city-life visual-heading system at ${updated.data.commit.sha}, then removed this workflow.`);
