@@ -3,6 +3,7 @@ mod city_life;
 mod district_layout;
 mod i18n;
 mod menu;
+mod missions;
 mod models;
 mod physics;
 mod procedural;
@@ -137,6 +138,7 @@ struct Game {
     wheel_spin: f32,
     braking: bool,
     shake: f32,
+    mission_timer: f32,
     weapon: ui::Weapon,
     mag: u32,
     reload: f32,
@@ -180,6 +182,7 @@ impl Default for Game {
             wheel_spin: 0.0,
             braking: false,
             shake: 0.0,
+            mission_timer: 180.0,
             weapon: ui::Weapon::Fists,
             mag: ui::WEAPON_MAG_SIZE,
             reload: 0.0,
@@ -206,6 +209,7 @@ fn reset_run(game: &mut Game) {
     game.settings = settings;
     game.bloom = settings.bloom;
     game.world_time = settings.time_of_day.world_time();
+    game.mission_timer = missions::mission_timer(0);
     game.started = true;
 }
 
@@ -220,15 +224,6 @@ const ALTERNATE_OBJECTIVES: [Vec3; 3] = [
     Vec3::new(-96.0, 1.3, 144.0),
     Vec3::new(144.0, 1.3, 144.0),
 ];
-
-pub(crate) fn mission_target(stage: usize, credits: u32) -> Vec3 {
-    let objectives = if (credits / 300) % 2 == 0 {
-        &OBJECTIVES
-    } else {
-        &ALTERNATE_OBJECTIVES
-    };
-    objectives[stage]
-}
 
 fn day_phase(world_time: f32) -> f32 {
     world_time.rem_euclid(1.0)
@@ -335,13 +330,11 @@ fn log_render_stats(
 }
 
 fn main() {
-    let persisted = save::load_settings();
     let saved_language = save::load_language();
-    // Тихое самообновление — до создания окна и загрузки ресурсов.
-    updater::startup_update(persisted.auto_update);
+    // Тихое самообновление — всегда, до создания окна и загрузки ресурсов.
+    updater::startup_update();
     let mut game = Game::default();
     game.settings.language = saved_language.unwrap_or_default();
-    game.settings.auto_update = persisted.auto_update;
     game.menu_screen = ui::initial_menu_screen(saved_language);
     App::new()
         .insert_resource(game)
@@ -846,6 +839,7 @@ fn setup(
                 headlight.clone(),
                 taillight.clone(),
                 true,
+                1.0,
             );
             for side in [-1.0_f32, 1.0] {
                 parent.spawn((
@@ -1621,23 +1615,16 @@ fn load_game(
     restore: &mut city_life::WorldRestore,
 ) -> io::Result<()> {
     let snapshot = save::load_snapshot()?;
-    let stage = if snapshot.stage == OBJECTIVES.len() {
-        0
-    } else {
-        snapshot.stage
-    };
-    if stage > OBJECTIVES.len()
-        || collides(
-            Vec2::new(snapshot.player.x, snapshot.player.z),
-            PLAYER_BODY_RADIUS,
-            &game.buildings,
-        )
-        || collides_vehicle(
-            Vec2::new(snapshot.car.x, snapshot.car.z),
-            snapshot.yaw,
-            &game.buildings,
-        )
-    {
+    let stage = snapshot.stage;
+    if collides(
+        Vec2::new(snapshot.player.x, snapshot.player.z),
+        PLAYER_BODY_RADIUS,
+        &game.buildings,
+    ) || collides_vehicle(
+        Vec2::new(snapshot.car.x, snapshot.car.z),
+        snapshot.yaw,
+        &game.buildings,
+    ) {
         return Err(io::Error::new(
             io::ErrorKind::InvalidData,
             "Save position or progress is outside the supported game state",
@@ -1656,6 +1643,7 @@ fn load_game(
     game.player_grounded = snapshot.player_grounded;
     game.punch_cooldown = snapshot.punch_cooldown;
     game.stage = stage;
+    game.mission_timer = missions::mission_timer(stage);
     game.credits = snapshot.credits;
     game.driving = snapshot.driving;
     game.paused = false;
@@ -1945,17 +1933,44 @@ fn controls(
         game.player_vertical_speed = vertical_speed;
         game.player_grounded = grounded;
     }
-    if game.stage < OBJECTIVES.len() {
+    // Миссии: цепочка из двух заданий, затем бесконечный режим фарма.
+    {
         let position = if game.driving { game.car } else { game.player };
-        let target = mission_target(game.stage, game.credits);
+        let target = missions::current_target(game.stage);
         if Vec2::new(position.x - target.x, position.z - target.z).length() < 4.0 {
-            game.credits += 100;
+            let (next_stage, reward, event) = missions::advance_stage(game.stage);
+            game.stage = next_stage;
+            game.credits += reward;
+            game.mission_timer = missions::mission_timer(game.stage);
             audio_cues.reward = true;
-            if game.stage + 1 == OBJECTIVES.len() {
-                game.stage = 0;
-            } else {
-                game.stage += 1;
-            }
+            game.shake = (game.shake + 0.5).min(1.2);
+            let lang = game.settings.language;
+            game.notice = match event {
+                missions::StageEvent::Waypoint => {
+                    i18n::t(lang, i18n::Message::MissionCompleteNotice)
+                        .replace("{}", &reward.to_string())
+                }
+                missions::StageEvent::MissionComplete => {
+                    i18n::t(lang, i18n::Message::MissionCompleteNotice)
+                        .replace("{}", &reward.to_string())
+                }
+                missions::StageEvent::EndlessStarted => {
+                    i18n::t(lang, i18n::Message::EndlessStartedNotice).to_string()
+                }
+                missions::StageEvent::ContractComplete => {
+                    i18n::t(lang, i18n::Message::ContractCompleteNotice)
+                        .replace("{}", &reward.to_string())
+                }
+            };
+            game.notice_timer = 4.5;
+        }
+        game.mission_timer -= dt;
+        if game.mission_timer <= 0.0 {
+            game.stage = missions::restart_stage(game.stage);
+            game.mission_timer = missions::mission_timer(game.stage);
+            game.notice =
+                i18n::t(game.settings.language, i18n::Message::MissionExpiredNotice).to_string();
+            game.notice_timer = 4.0;
         }
     }
 
@@ -2152,14 +2167,10 @@ fn update_world(
         transform.rotation = Quat::from_rotation_y(game.yaw);
     }
     for (mut transform, mut visibility, mut light) in &mut markers {
-        if game.stage < OBJECTIVES.len() {
-            transform.translation = mission_target(game.stage, game.credits);
-            transform.scale = mission_marker_scale(elapsed_secs);
-            light.intensity = mission_marker_light_intensity(elapsed_secs);
-            *visibility = Visibility::Visible;
-        } else {
-            *visibility = Visibility::Hidden;
-        }
+        transform.translation = missions::current_target(game.stage);
+        transform.scale = mission_marker_scale(elapsed_secs);
+        light.intensity = mission_marker_light_intensity(elapsed_secs);
+        *visibility = Visibility::Visible;
     }
     let menu_view = !game.started;
     let target = if menu_view {
@@ -2632,16 +2643,6 @@ mod tests {
             assert!(scale.y <= 2.6 * (1.0 + MISSION_MARKER_PULSE));
             assert!((340.0..=1_100.0).contains(&intensity));
         }
-    }
-
-    #[test]
-    fn missions_alternate_routes_every_300_credits() {
-        assert_eq!(mission_target(0, 0), OBJECTIVES[0]);
-        assert_eq!(mission_target(1, 299), OBJECTIVES[1]);
-        assert_eq!(mission_target(0, 300), ALTERNATE_OBJECTIVES[0]);
-        assert_eq!(mission_target(0, 600), OBJECTIVES[0]);
-        let ru = i18n::Language::Russian;
-        assert_ne!(ui::mission_name(0, ru), ui::mission_name(300, ru));
     }
 
     #[test]

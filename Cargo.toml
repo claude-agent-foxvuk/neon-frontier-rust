@@ -10,7 +10,7 @@ bevy = { version = "=0.20.1", features = ["system_font_discovery", "wav"] }
 
 # Лёгкий HTTP-клиент только для Windows: тихое самообновление при запуске.
 [target.'cfg(windows)'.dependencies]
-ureq = { version = "3", default-features = false, features = ["native-tls", "gzip"] }
+ureq = { version = "3", default-features = false, features = ["rustls", "native-tls", "gzip"] }
 
 [profile.dev]
 opt-level = 1

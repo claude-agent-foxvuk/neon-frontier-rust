@@ -174,9 +174,6 @@ impl Language {
             (Language::Russian, Message::RowSound) => "Звук",
             (Language::English, Message::RowSound) => "Sound",
             (Language::Persian, Message::RowSound) => "صدا",
-            (Language::Russian, Message::RowAutoUpdate) => "Автообновление",
-            (Language::English, Message::RowAutoUpdate) => "Auto-update",
-            (Language::Persian, Message::RowAutoUpdate) => "به‌روزرسانی خودکار",
             (Language::Russian, Message::RowLanguage) => "Язык",
             (Language::Persian, Message::RowLanguage) => "زبان",
             (Language::English, Message::RowLanguage) => "Language",
@@ -211,15 +208,6 @@ impl Language {
             (Language::Russian, Message::HintRowSound) => "Музыка и звуковые эффекты",
             (Language::English, Message::HintRowSound) => "Music and sound effects",
             (Language::Persian, Message::HintRowSound) => "موسیقی و جلوه‌های صوتی",
-            (Language::Russian, Message::HintRowAutoUpdate) => {
-                "Игра сама тихо обновляется при запуске"
-            }
-            (Language::English, Message::HintRowAutoUpdate) => {
-                "The game silently updates itself on launch"
-            }
-            (Language::Persian, Message::HintRowAutoUpdate) => {
-                "بزی هنگام اجرا خودش را بی‌صدا به‌روز می‌کند"
-            }
             (Language::Russian, Message::HintRowLanguage) => "Русский или فارسی",
             (Language::Persian, Message::HintRowLanguage) => "فارسی یا Русский",
             (Language::English, Message::HintRowLanguage) => "English, русский или فارسی",
@@ -264,6 +252,62 @@ impl Language {
             (Language::Russian, Message::WeaponPistolHint) => "F — выстрел • R — перезарядка",
             (Language::English, Message::WeaponPistolHint) => "F — fire • R — reload",
             (Language::Persian, Message::WeaponPistolHint) => "F — شلیک • R — بارگذاری",
+            (Language::Russian, Message::MissionDeliveryName) => "Доставка груза",
+            (Language::English, Message::MissionDeliveryName) => "Cargo Delivery",
+            (Language::Persian, Message::MissionDeliveryName) => "تحمیل بار",
+            (Language::Russian, Message::MissionDeliveryBrief) => {
+                "Развези груз по трём точкам города"
+            }
+            (Language::English, Message::MissionDeliveryBrief) => {
+                "Deliver the cargo to three city drop points"
+            }
+            (Language::Persian, Message::MissionDeliveryBrief) => "بار را به سه نقطه شهر برسان",
+            (Language::Russian, Message::MissionNightName) => "Ночной рейс",
+            (Language::English, Message::MissionNightName) => "Night Run",
+            (Language::Persian, Message::MissionNightName) => "سفر شبانه",
+            (Language::Russian, Message::MissionNightBrief) => "Пройди ночной маршрут до конца",
+            (Language::English, Message::MissionNightBrief) => "Complete the night route",
+            (Language::Persian, Message::MissionNightBrief) => "مسیر شب را کامل کن",
+            (Language::Russian, Message::MissionContractName) => "Контракт #{}",
+            (Language::English, Message::MissionContractName) => "Contract #{}",
+            (Language::Persian, Message::MissionContractName) => "قرارداد #{}",
+            (Language::Russian, Message::MissionContractBrief) => {
+                "Бесконечные контракты: фарм кредитов"
+            }
+            (Language::English, Message::MissionContractBrief) => "Endless contracts: farm credits",
+            (Language::Persian, Message::MissionContractBrief) => "قراردادهای بی‌پایان: کسب اعتبار",
+            (Language::Russian, Message::MissionChainStatus) => "Цепочка миссий • {}/2",
+            (Language::English, Message::MissionChainStatus) => "Mission chain • {}/2",
+            (Language::Persian, Message::MissionChainStatus) => "زنجیره مأموریت • {}/2",
+            (Language::Russian, Message::MissionEndlessStatus) => "РЕЖИМ ФАРМА",
+            (Language::English, Message::MissionEndlessStatus) => "FREE FARM MODE",
+            (Language::Persian, Message::MissionEndlessStatus) => "حالت کسب اعتبار",
+            (Language::Russian, Message::MissionCompleteNotice) => "Миссия выполнена: +{} кредитов",
+            (Language::English, Message::MissionCompleteNotice) => "Mission complete: +{} credits",
+            (Language::Persian, Message::MissionCompleteNotice) => "مأموریت کامل شد: +{} اعتبار",
+            (Language::Russian, Message::ContractCompleteNotice) => {
+                "Контракт выполнен: +{} кредитов"
+            }
+            (Language::English, Message::ContractCompleteNotice) => {
+                "Contract complete: +{} credits"
+            }
+            (Language::Persian, Message::ContractCompleteNotice) => "قرارداد کامل شد: +{} اعتبار",
+            (Language::Russian, Message::EndlessStartedNotice) => {
+                "Все миссии пройдены! Открыт режим фарма"
+            }
+            (Language::English, Message::EndlessStartedNotice) => {
+                "All missions done! Free farm mode unlocked"
+            }
+            (Language::Persian, Message::EndlessStartedNotice) => {
+                "همه مأموریت‌ها تمام شد! حالت کسب اعتبار باز شد"
+            }
+            (Language::Russian, Message::MissionExpiredNotice) => {
+                "Время вышло: миссия начата заново"
+            }
+            (Language::English, Message::MissionExpiredNotice) => "Time is up: mission restarted",
+            (Language::Persian, Message::MissionExpiredNotice) => {
+                "وقت تمام شد: مأموریت از نو شروع شد"
+            }
             (Language::Russian, Message::HudHealth) => "Здоровье",
             (Language::Persian, Message::HudHealth) => "سلامتی",
             (Language::English, Message::HudHealth) => "Health",
@@ -548,7 +592,6 @@ pub enum Message {
     RowTimeOfDay,
     RowShiftLock,
     RowSound,
-    RowAutoUpdate,
     RowLanguage,
     HintRowQuality,
     HintRowPerformance,
@@ -557,7 +600,6 @@ pub enum Message {
     HintRowTimeOfDay,
     HintRowShiftLock,
     HintRowSound,
-    HintRowAutoUpdate,
     HintRowLanguage,
     ValueOn,
     ValueOff,
@@ -587,6 +629,18 @@ pub enum Message {
     PromptPaused,
     HelpLine,
     ShiftLockHudOn,
+    MissionDeliveryName,
+    MissionDeliveryBrief,
+    MissionNightName,
+    MissionNightBrief,
+    MissionContractName,
+    MissionContractBrief,
+    MissionChainStatus,
+    MissionEndlessStatus,
+    MissionCompleteNotice,
+    ContractCompleteNotice,
+    EndlessStartedNotice,
+    MissionExpiredNotice,
     WeaponFists,
     WeaponPistol,
     WeaponReloading,
@@ -622,7 +676,7 @@ pub enum Message {
 
 impl Message {
     /// Полный список ключей — для тестов покрытия перевода.
-    pub const ALL: [Message; 107] = [
+    pub const ALL: [Message; 117] = [
         Message::MenuNewGame,
         Message::MenuLoadGame,
         Message::MenuSettings,
@@ -660,7 +714,6 @@ impl Message {
         Message::RowTimeOfDay,
         Message::RowShiftLock,
         Message::RowSound,
-        Message::RowAutoUpdate,
         Message::RowLanguage,
         Message::HintRowQuality,
         Message::HintRowPerformance,
@@ -669,7 +722,6 @@ impl Message {
         Message::HintRowTimeOfDay,
         Message::HintRowShiftLock,
         Message::HintRowSound,
-        Message::HintRowAutoUpdate,
         Message::HintRowLanguage,
         Message::ValueOn,
         Message::ValueOff,
@@ -699,6 +751,18 @@ impl Message {
         Message::PromptPaused,
         Message::HelpLine,
         Message::ShiftLockHudOn,
+        Message::MissionDeliveryName,
+        Message::MissionDeliveryBrief,
+        Message::MissionNightName,
+        Message::MissionNightBrief,
+        Message::MissionContractName,
+        Message::MissionContractBrief,
+        Message::MissionChainStatus,
+        Message::MissionEndlessStatus,
+        Message::MissionCompleteNotice,
+        Message::ContractCompleteNotice,
+        Message::EndlessStartedNotice,
+        Message::MissionExpiredNotice,
         Message::WeaponFists,
         Message::WeaponPistol,
         Message::WeaponReloading,

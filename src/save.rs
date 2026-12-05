@@ -6,60 +6,7 @@ use crate::city_life::{CitizenSave, OfficerSave, PatrolSave, TrafficSave, WorldS
 
 pub const SAVE_FILE_NAME: &str = "neon_frontier_save.txt";
 pub const LANGUAGE_FILE_NAME: &str = "neon_frontier_language.txt";
-pub const SETTINGS_FILE_NAME: &str = "neon_frontier_settings.txt";
-
-/// Настройки, которые переживают перезапуск игры.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct PersistedSettings {
-    pub auto_update: bool,
-}
-
-impl Default for PersistedSettings {
-    fn default() -> Self {
-        Self { auto_update: true }
-    }
-}
-
-pub fn encode_settings(settings: &PersistedSettings) -> String {
-    format!(
-        "auto_update = {}\n",
-        if settings.auto_update { "on" } else { "off" }
-    )
-}
-
-pub fn decode_settings(text: &str) -> PersistedSettings {
-    let mut settings = PersistedSettings::default();
-    for line in text.lines() {
-        let Some((key, value)) = line.split_once('=') else {
-            continue;
-        };
-        if key.trim() == "auto_update" {
-            let value = value.trim().to_ascii_lowercase();
-            settings.auto_update = matches!(value.as_str(), "on" | "true" | "1" | "yes");
-        }
-    }
-    settings
-}
-
-pub fn save_settings_at(path: &str, settings: &PersistedSettings) -> io::Result<()> {
-    std::fs::write(path, encode_settings(settings))
-}
-
-pub fn load_settings_at(path: &str) -> Option<PersistedSettings> {
-    std::fs::read_to_string(path)
-        .ok()
-        .map(|text| decode_settings(&text))
-}
-
-pub fn save_settings(settings: &PersistedSettings) -> io::Result<()> {
-    save_settings_at(SETTINGS_FILE_NAME, settings)
-}
-
-pub fn load_settings() -> PersistedSettings {
-    load_settings_at(SETTINGS_FILE_NAME).unwrap_or_default()
-}
 const DEFAULT_WORLD_TIME: f32 = 0.32;
-
 /// Язык хранится отдельным файлом рядом с сохранением, чтобы существующий
 /// формат `NEON_FRONTIER_SAVE_V1` не менялся.
 pub fn encode_language(language: crate::i18n::Language) -> String {
@@ -712,30 +659,6 @@ mod tests {
             },
         ];
         snapshot
-    }
-
-    #[test]
-    fn settings_file_round_trips_and_defaults_to_auto_update() {
-        let off = PersistedSettings { auto_update: false };
-        assert_eq!(decode_settings(&encode_settings(&off)), off);
-        let on = PersistedSettings { auto_update: true };
-        assert_eq!(decode_settings(&encode_settings(&on)), on);
-        assert_eq!(decode_settings("garbage"), PersistedSettings::default());
-        assert_eq!(decode_settings("auto_update = off\n").auto_update, false);
-        assert_eq!(decode_settings("auto_update = 0\n").auto_update, false);
-        assert_eq!(decode_settings("auto_update = weird\n").auto_update, false);
-        assert_ne!(SETTINGS_FILE_NAME, LANGUAGE_FILE_NAME);
-    }
-
-    #[test]
-    fn settings_file_round_trips_on_disk() {
-        let path = std::env::temp_dir().join("neon_frontier_settings_test.txt");
-        let path = path.to_str().expect("temp path is utf-8");
-        let off = PersistedSettings { auto_update: false };
-        save_settings_at(path, &off).expect("settings save");
-        assert_eq!(load_settings_at(path), Some(off));
-        let _ = std::fs::remove_file(path);
-        assert_eq!(load_settings_at(path), None);
     }
 
     #[test]

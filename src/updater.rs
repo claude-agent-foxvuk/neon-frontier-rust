@@ -162,19 +162,28 @@ fn save_state(remote: &RemoteBuild) {
     let _ = std::fs::write(STATE_FILE_NAME, encode_state(remote));
 }
 
-/// Точка входа: вызывается до создания окна. Может завершить процесс при
-/// успешной подмене — тогда игра стартует уже новым билдом.
+/// Точка входа: вызывается до создания окна, всегда безусловно. Может завершить
+/// процесс при успешной подмене — тогда игра стартует уже новым билдом.
+///
+/// Ни одна ошибка и ни одна паника внутри не должна ронять игру: сеть, TLS и
+/// файловые операции рассматриваются как «не получилось — запускаемся как есть».
 #[cfg(windows)]
-pub fn startup_update(enabled: bool) {
+pub fn startup_update() {
+    if let Err(_panic) =
+        std::panic::catch_unwind(std::panic::AssertUnwindSafe(startup_update_inner))
+    {
+        // Паника в обновлении не должна ронять игру.
+    }
+}
+
+#[cfg(windows)]
+fn startup_update_inner() {
     let Ok(exe) = std::env::current_exe() else {
         return;
     };
     let (downloaded, backup) = update_paths(&exe);
     // Подчистка прошлой подмены — делается всегда.
     let _ = std::fs::remove_file(&backup);
-    if !enabled {
-        return;
-    }
     let dev_folder = std::path::Path::new(".git").exists();
     if update_is_suppressed(std::env::var(SKIP_ENV_VAR).ok().as_deref(), dev_folder) {
         return;
@@ -214,7 +223,7 @@ pub fn startup_update(enabled: bool) {
 }
 
 #[cfg(not(windows))]
-pub fn startup_update(_enabled: bool) {}
+pub fn startup_update() {}
 
 #[cfg(test)]
 mod tests {

@@ -8,7 +8,6 @@ pub const GAME_TITLE: &str = "NEON FRONTIER";
 pub const FONT_STACK: &str = "'Segoe UI', 'Segoe UI Emoji', Arial, sans-serif";
 
 const WANTED_LEVELS: usize = 6;
-const MISSION_CYCLE_CREDITS: u32 = 300;
 
 pub const ACCENT_CYAN: Color = Color::srgb(0.29, 0.86, 1.0);
 pub const ACCENT_MAGENTA: Color = Color::srgb(1.0, 0.32, 0.72);
@@ -398,7 +397,6 @@ pub struct GameSettings {
     pub time_of_day: TimeOfDay,
     pub shift_lock: bool,
     pub sound: bool,
-    pub auto_update: bool,
     pub language: Language,
 }
 
@@ -411,7 +409,6 @@ impl Default for GameSettings {
             time_of_day: TimeOfDay::Day,
             shift_lock: false,
             sound: true,
-            auto_update: true,
             language: Language::Russian,
         }
     }
@@ -448,11 +445,10 @@ pub enum SettingsRow {
     TimeOfDay,
     ShiftLock,
     Sound,
-    AutoUpdate,
     Language,
 }
 
-pub fn settings_rows() -> [SettingsRow; 8] {
+pub fn settings_rows() -> [SettingsRow; 7] {
     [
         SettingsRow::Quality,
         SettingsRow::Bloom,
@@ -460,7 +456,6 @@ pub fn settings_rows() -> [SettingsRow; 8] {
         SettingsRow::TimeOfDay,
         SettingsRow::ShiftLock,
         SettingsRow::Sound,
-        SettingsRow::AutoUpdate,
         SettingsRow::Language,
     ]
 }
@@ -473,7 +468,6 @@ pub fn settings_row_label(row: SettingsRow, lang: Language) -> &'static str {
         SettingsRow::TimeOfDay => t(lang, Message::RowTimeOfDay),
         SettingsRow::ShiftLock => t(lang, Message::RowShiftLock),
         SettingsRow::Sound => t(lang, Message::RowSound),
-        SettingsRow::AutoUpdate => t(lang, Message::RowAutoUpdate),
         SettingsRow::Language => t(lang, Message::RowLanguage),
     }
 }
@@ -494,7 +488,6 @@ pub fn settings_row_value(row: SettingsRow, settings: &GameSettings, lang: Langu
         SettingsRow::TimeOfDay => settings.time_of_day.label(lang).to_string(),
         SettingsRow::ShiftLock => on_off(settings.shift_lock, lang).to_string(),
         SettingsRow::Sound => on_off(settings.sound, lang).to_string(),
-        SettingsRow::AutoUpdate => on_off(settings.auto_update, lang).to_string(),
         SettingsRow::Language => settings.language.native_name().to_string(),
     }
 }
@@ -507,7 +500,6 @@ pub fn settings_row_hint(row: SettingsRow, settings: &GameSettings, lang: Langua
         SettingsRow::TimeOfDay => t(lang, Message::HintRowTimeOfDay).to_string(),
         SettingsRow::ShiftLock => t(lang, Message::HintRowShiftLock).to_string(),
         SettingsRow::Sound => t(lang, Message::HintRowSound).to_string(),
-        SettingsRow::AutoUpdate => t(lang, Message::HintRowAutoUpdate).to_string(),
         SettingsRow::Language => t(lang, Message::HintRowLanguage).to_string(),
     }
 }
@@ -522,7 +514,6 @@ pub fn adjust_settings(settings: &mut GameSettings, row: SettingsRow, direction:
         }
         SettingsRow::ShiftLock => settings.shift_lock = !settings.shift_lock,
         SettingsRow::Sound => settings.sound = !settings.sound,
-        SettingsRow::AutoUpdate => settings.auto_update = !settings.auto_update,
         SettingsRow::Language => settings.language = settings.language.toggled(),
     }
 }
@@ -532,14 +523,6 @@ pub fn font(size: f32) -> TextFont {
         font: FontSource::families(FONT_STACK),
         font_size: FontSize::Px(size),
         ..Default::default()
-    }
-}
-
-pub fn objective_title(lang: Language, mission: &str, stage: usize, total: usize) -> String {
-    match lang {
-        Language::Russian => format!("Маршрут «{mission}» • точка {}/{total}", stage + 1),
-        Language::English => format!("Route «{mission}» • point {}/{total}", stage + 1),
-        Language::Persian => format!("مسیر «{mission}» • نقطه {}/{total}", stage + 1),
     }
 }
 
@@ -553,16 +536,6 @@ pub fn credits_value(lang: Language, credits: u32) -> String {
         Language::English => format!("{credits} credits"),
         Language::Persian => format!("{credits} اعتبار"),
     }
-}
-
-pub fn mission_progress_fill(credits: u32) -> f32 {
-    let progress = credits % MISSION_CYCLE_CREDITS;
-    progress as f32 / MISSION_CYCLE_CREDITS as f32
-}
-
-pub fn mission_progress_text(lang: Language, credits: u32) -> String {
-    let remaining = MISSION_CYCLE_CREDITS - credits % MISSION_CYCLE_CREDITS;
-    t(lang, Message::HudRouteProgress).replace("{}", &remaining.to_string())
 }
 
 pub fn health_fill(health: f32) -> f32 {
@@ -679,24 +652,6 @@ pub fn notice_saved(lang: Language, file: &str) -> String {
 
 pub fn notice_load_failed(lang: Language, file: &str) -> String {
     t(lang, Message::NoticeLoadFailed).replace("{}", file)
-}
-
-pub fn mission_name(credits: u32, lang: Language) -> &'static str {
-    let beacon = match lang {
-        Language::Russian => "Три маяка",
-        Language::English => "Three Beacons",
-        Language::Persian => "سه فانوس",
-    };
-    let night_route = match lang {
-        Language::Russian => "Ночной маршрут",
-        Language::English => "Night Route",
-        Language::Persian => "مسیر شب",
-    };
-    if (credits / 300) % 2 == 0 {
-        beacon
-    } else {
-        night_route
-    }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
@@ -1034,9 +989,6 @@ mod tests {
         assert!(settings.shift_lock);
         adjust_settings(&mut settings, SettingsRow::ShiftLock, 1);
         assert!(!settings.shift_lock);
-        assert!(settings.auto_update);
-        adjust_settings(&mut settings, SettingsRow::AutoUpdate, 1);
-        assert!(!settings.auto_update);
         adjust_settings(&mut settings, SettingsRow::Language, 1);
         assert_eq!(settings.language, Language::English);
         adjust_settings(&mut settings, SettingsRow::Language, 1);
@@ -1057,17 +1009,6 @@ mod tests {
         assert!(health_caption(ru(), 20.0).contains("тяжело ранен"));
         assert!(health_caption(ru(), 0.0).contains("нужен новый заезд"));
         assert!(health_caption(Language::Persian, 20.0).contains("زخمی"));
-    }
-
-    #[test]
-    fn mission_progress_cycles_every_three_hundred_credits() {
-        assert_eq!(mission_progress_fill(0), 0.0);
-        assert!((mission_progress_fill(150) - 0.5).abs() < 1.0e-5);
-        assert_eq!(mission_progress_fill(300), 0.0);
-        assert_eq!(
-            mission_progress_text(ru(), 100),
-            "до нового маршрута: 200 кр."
-        );
     }
 
     #[test]

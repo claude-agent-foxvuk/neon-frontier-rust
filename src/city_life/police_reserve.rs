@@ -173,6 +173,7 @@ pub(super) fn spawn_reserve_cruisers(
                 red_material.clone(),
                 blue_material.clone(),
                 false,
+                -1.0,
             );
             parent.spawn((
                 Mesh3d(lightbar_mesh.clone()),

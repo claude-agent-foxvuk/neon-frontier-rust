@@ -10,7 +10,7 @@ use crate::ui::{
     TEXT_PRIMARY, TEXT_SECONDARY, back_target, entry_hint, entry_label, menu_subtitle, menu_title,
     minimap_point, minimap_rect_color, minimap_rects, move_selection,
 };
-use crate::{Game, OBJECTIVES, load_game, mission_target, reset_run, save_game};
+use crate::{Game, load_game, reset_run, save_game};
 
 const MENU_PANEL_WIDTH: f32 = 440.0;
 const MENU_BUTTON_HEIGHT: f32 = 46.0;
@@ -818,11 +818,6 @@ fn apply_settings_change(game: &mut Game, row: SettingsRow, direction: i32) {
             game.notice = t(language, Message::NoticeLanguageChanged).to_string();
             game.notice_timer = 3.0;
         }
-        SettingsRow::AutoUpdate => {
-            let _ = crate::save::save_settings(&crate::save::PersistedSettings {
-                auto_update: game.settings.auto_update,
-            });
-        }
         _ => {}
     }
 }
@@ -1105,19 +1100,14 @@ fn update_hud_panels(
     state.last_health = probe.health;
     let lang = game.settings.language;
     let position = if game.driving { game.car } else { game.player };
-    let target = mission_target(game.stage, game.credits);
+    let target = crate::missions::current_target(game.stage);
     let distance = Vec2::new(position.x - target.x, position.z - target.z).length();
     for (slot, mut text) in &mut slots {
         if !refresh_dynamic && matches!(slot, HudSlot::Distance | HudSlot::Speed) {
             continue;
         }
         let value = match slot {
-            HudSlot::Objective => ui::objective_title(
-                lang,
-                ui::mission_name(game.credits, lang),
-                game.stage,
-                OBJECTIVES.len(),
-            ),
+            HudSlot::Objective => crate::missions::mission_title(lang, game.stage),
             HudSlot::Distance => ui::objective_distance(lang, distance),
             HudSlot::Credits => ui::credits_value(lang, game.credits),
             HudSlot::Health => ui::health_caption(lang, probe.health),
@@ -1142,7 +1132,17 @@ fn update_hud_panels(
                 }
             }
             HudSlot::Notice => game.notice.clone(),
-            HudSlot::Help => ui::mission_progress_text(lang, game.credits),
+            HudSlot::Help => {
+                let plan = crate::missions::stage_plan(game.stage);
+                let def = crate::missions::mission_def(plan.mission_index);
+                format!(
+                    "{} • {} • {}",
+                    crate::missions::status_line(lang, game.stage),
+                    t(lang, def.brief),
+                    t(lang, Message::EventTimeLeft)
+                        .replace("{}", &format!("{:.0}", game.mission_timer.max(0.0)))
+                )
+            }
             HudSlot::ShiftLock => {
                 if game.settings.shift_lock {
                     t(lang, Message::ShiftLockHudOn).to_string()
@@ -1157,7 +1157,7 @@ fn update_hud_panels(
     for (fill, mut node) in &mut fills {
         let percent = match fill {
             HudFill::Health => ui::health_fill(probe.health) * 100.0,
-            HudFill::Mission => ui::mission_progress_fill(game.credits) * 100.0,
+            HudFill::Mission => crate::missions::waypoint_progress(game.stage) * 100.0,
             HudFill::Speed => ui::speed_fill(game.speed) * 100.0,
         };
         write_width(&mut node, Val::Percent(percent));

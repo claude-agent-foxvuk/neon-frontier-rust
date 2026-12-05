@@ -677,6 +677,7 @@ fn spawn_city_life(
                     traffic_headlight.clone(),
                     traffic_taillight.clone(),
                     false,
+                    -1.0,
                 );
             });
             let direction_z = -direction;
@@ -711,6 +712,7 @@ fn spawn_city_life(
                     traffic_headlight.clone(),
                     traffic_taillight.clone(),
                     false,
+                    -1.0,
                 );
             });
         }
@@ -805,9 +807,6 @@ fn spawn_city_life(
     let muzzle_flash_mesh = meshes.add(Sphere::new(0.17));
     let bar_mesh = meshes.add(Cuboid::new(0.45, 0.14, 0.32));
     let badge_mesh = meshes.add(Cuboid::new(0.08, 0.28, 0.68));
-    let bar_base_mesh = meshes.add(Cuboid::new(1.16, 0.12, 0.38));
-    let push_bar_mesh = meshes.add(Cuboid::new(1.7, 0.5, 0.12));
-    let push_bar_post_mesh = meshes.add(Cuboid::new(0.12, 0.55, 0.12));
     let police_stripe_mesh = meshes.add(Cuboid::new(0.06, 0.16, 2.6));
     let police_spotlight_mesh = meshes.add(Cuboid::new(0.16, 0.16, 0.16));
     let police_white = materials.add(StandardMaterial {
@@ -854,44 +853,34 @@ fn spawn_city_life(
                 traffic_headlight.clone(),
                 red_light.clone(),
                 false,
+                -1.0,
             );
             crate::models::spawn_police_extras(
                 parent,
                 &car_meshes,
                 police_chrome.clone(),
                 police_white.clone(),
-                red_light.clone(),
-                blue_light.clone(),
+                police_body.clone(),
                 police_spotlight.clone(),
+                -1.0,
             );
-            parent.spawn((
-                Mesh3d(bar_mesh.clone()),
-                MeshMaterial3d(red_light.clone()),
-                Transform::from_translation(Vec3::new(-0.30, 1.30, -0.10))
-                    .with_scale(Vec3::new(1.2, 1.0, 1.0)),
-                Visibility::Hidden,
-                PoliceSirenLight { phase: 0.0 },
-            ));
-            parent.spawn((
-                Mesh3d(bar_mesh.clone()),
-                MeshMaterial3d(blue_light.clone()),
-                Transform::from_translation(Vec3::new(0.30, 1.30, -0.10))
-                    .with_scale(Vec3::new(1.2, 1.0, 1.0)),
-                Visibility::Hidden,
-                PoliceSirenLight {
-                    phase: std::f32::consts::PI,
-                },
-            ));
-            parent.spawn((
-                Mesh3d(push_bar_mesh.clone()),
-                MeshMaterial3d(police_chrome.clone()),
-                Transform::from_xyz(0.0, -0.02, 1.92),
-            ));
-            for post in [-0.6_f32, 0.6] {
+            for (lamp_offset, phase) in [
+                (-0.48, 0.0),
+                (-0.16, std::f32::consts::PI),
+                (0.16, 0.0),
+                (0.48, std::f32::consts::PI),
+            ] {
                 parent.spawn((
-                    Mesh3d(push_bar_post_mesh.clone()),
-                    MeshMaterial3d(police_chrome.clone()),
-                    Transform::from_xyz(post, -0.16, 1.86),
+                    Mesh3d(bar_mesh.clone()),
+                    MeshMaterial3d(if phase == 0.0 {
+                        red_light.clone()
+                    } else {
+                        blue_light.clone()
+                    }),
+                    Transform::from_translation(Vec3::new(lamp_offset, 1.22, 0.05))
+                        .with_scale(Vec3::new(0.9, 1.0, 1.0)),
+                    Visibility::Hidden,
+                    PoliceSirenLight { phase },
                 ));
             }
         });
