@@ -11,11 +11,8 @@ const CITY_LIMIT: f32 = 208.0;
 const NORTH_LIMIT: f32 = crate::NORTH_BEACH_START;
 const BUILDING_HALF: f32 = 14.0;
 const RESPONSE_LEVEL: u8 = 4;
-const RESPONSE_TRIGGER_DISTANCE: f32 = 80.0;
-const RESPONSE_MIN_SPAWN_DISTANCE: f32 = 26.0;
-const RESPONSE_MAX_SPAWN_DISTANCE: f32 = 56.0;
 const RESPONSE_STOP_DISTANCE: f32 = 12.0;
-const RESPONSE_SPEED: f32 = 16.0;
+const RESPONSE_SPEED: f32 = 20.0;
 
 #[derive(Component)]
 pub(super) struct ReserveCruiser {
@@ -63,50 +60,6 @@ fn reserve_vehicle_city_collision(position: Vec2, yaw: f32) -> bool {
         || super::city_neon::central_park_collision_bodies()
             .iter()
             .any(|obstacle| bodies_overlap(&vehicle, obstacle))
-}
-
-fn reserve_response_spawn(player: Vec2, occupied: &[Body]) -> Option<(Vec2, f32)> {
-    if !player.is_finite() {
-        return None;
-    }
-    let approach_offsets = [-44.0_f32, -36.0, -28.0, 28.0, 36.0, 44.0];
-    let lane_offsets = [-ROAD_LANE_OFFSET, ROAD_LANE_OFFSET];
-    let mut best: Option<(f32, Vec2, f32)> = None;
-
-    for road_index in -4_i32..=4 {
-        let road = road_index as f32 * ROAD_SPACING;
-        for lane in lane_offsets {
-            for offset in approach_offsets {
-                let candidates = [
-                    (Vec2::new(player.x + offset, road + lane), true),
-                    (Vec2::new(road + lane, player.y + offset), false),
-                ];
-                for (position, along_x) in candidates {
-                    let distance = position.distance(player);
-                    if !(RESPONSE_MIN_SPAWN_DISTANCE..=RESPONSE_MAX_SPAWN_DISTANCE)
-                        .contains(&distance)
-                    {
-                        continue;
-                    }
-                    let to_player = player - position;
-                    let yaw = to_player.y.atan2(to_player.x);
-                    let body = reserve_vehicle_body(position, yaw);
-                    let on_road = (along_x && (position.y - road).abs() <= ROAD_HALF_WIDTH)
-                        || (!along_x && (position.x - road).abs() <= ROAD_HALF_WIDTH);
-                    if !on_road
-                        || reserve_vehicle_city_collision(position, yaw)
-                        || occupied.iter().any(|other| bodies_overlap(&body, other))
-                    {
-                        continue;
-                    }
-                    if best.is_none_or(|(best_distance, _, _)| distance < best_distance) {
-                        best = Some((distance, position, yaw));
-                    }
-                }
-            }
-        }
-    }
-    best.map(|(_, position, yaw)| (position, yaw))
 }
 
 fn reserve_vehicle_center_stays_on_road(position: Vec2) -> bool {
@@ -301,15 +254,8 @@ pub(super) fn update_reserve_cruiser_visibility(
             .atan2((transform.rotation * Vec3::X).x);
         if response_active {
             if let Some(player) = player_position {
-                let distance = position.distance(player);
-                if distance > RESPONSE_TRIGGER_DISTANCE {
-                    if let Some((spawn, spawn_yaw)) = reserve_response_spawn(player, &occupied) {
-                        position = spawn;
-                        yaw = spawn_yaw;
-                        transform.translation.x = spawn.x;
-                        transform.translation.z = spawn.y;
-                    }
-                }
+                // Резервные крейсеры выезжают со своих постов и едут к игроку
+                // сами: телепортация к игроку убрана как нереалистичная.
                 let (next, next_yaw) =
                     reserve_response_step(position, player, dt, &occupied, player_body.as_ref());
                 position = next;
@@ -359,16 +305,16 @@ mod tests {
     }
 
     #[test]
-    fn high_wanted_reserve_response_spawns_on_city_roads_near_the_player() {
-        let player = Vec2::new(0.0, 120.0);
-        let (spawn, yaw) = reserve_response_spawn(player, &[])
-            .expect("a clear approach road reaches the player inside the city");
-        assert!(spawn.distance(player) <= 56.0);
-        assert!(!reserve_vehicle_city_collision(spawn, yaw));
-
-        let (next, next_yaw) = reserve_response_step(spawn, player, 0.05, &[], None);
-        assert!(next.distance(player) < spawn.distance(player));
-        assert!(!reserve_vehicle_city_collision(next, next_yaw));
+    fn high_wanted_reserve_response_drives_from_the_post_toward_the_player() {
+        let player = Vec2::new(48.0, 0.0);
+        let post = Vec2::new(96.0, -8.8);
+        let mut position = post;
+        for _ in 0..12 {
+            let (next, next_yaw) = reserve_response_step(position, player, 0.1, &[], None);
+            assert!(!reserve_vehicle_city_collision(next, next_yaw));
+            position = next;
+        }
+        assert!(position.distance(player) < post.distance(player) - 12.0);
     }
 
     #[test]
@@ -377,7 +323,15 @@ mod tests {
             0.0,
             (crate::NORTH_BEACH_START + crate::NORTH_WATER_START) * 0.5,
         );
-        assert!(reserve_response_spawn(player_on_beach, &[]).is_none());
+        let mut position = Vec2::new(0.0, 150.0);
+        for _ in 0..20 {
+            let (next, next_yaw) = reserve_response_step(position, player_on_beach, 0.1, &[], None);
+            assert!(!reserve_vehicle_city_collision(next, next_yaw));
+            assert!(
+                next.y + crate::physics::VEHICLE_HALF_LENGTH <= crate::NORTH_BEACH_START + 0.01
+            );
+            position = next;
+        }
     }
 
     #[test]
@@ -417,7 +371,7 @@ mod tests {
     }
 
     #[test]
-    fn high_wanted_response_cruisers_spawn_on_clear_roads_and_approach_the_player() {
+    fn high_wanted_response_cruisers_leave_posts_and_approach_the_player() {
         let mut world = World::new();
         let mut game = crate::Game::default();
         game.started = true;
@@ -465,16 +419,19 @@ mod tests {
             .collect();
         let player = Vec2::new(100.0, 100.0);
         assert_eq!(active.len(), 2);
-        for (position, body) in &active {
-            assert!(position.distance(player) < RESPONSE_MAX_SPAWN_DISTANCE);
-            assert!(position.distance(player) > RESPONSE_STOP_DISTANCE);
+        let posts = [Vec2::new(-96.0, 8.8), Vec2::new(96.0, -8.8)];
+        for (index, (position, body)) in active.iter().enumerate() {
+            assert!(
+                position.distance(player) < posts[index].distance(player),
+                "cruiser {index} drives toward the player without teleporting"
+            );
             assert!(!reserve_vehicle_city_collision(*position, body.yaw));
         }
         assert!(!bodies_overlap(&active[0].1, &active[1].1));
     }
 
     #[test]
-    fn high_wanted_response_finds_clear_roads_near_all_four_world_edges() {
+    fn high_wanted_response_drives_toward_players_at_all_four_world_edges() {
         let edge_players = [
             Vec2::new(CITY_LIMIT - 4.0, 0.0),
             Vec2::new(-CITY_LIMIT + 4.0, 0.0),
@@ -483,15 +440,14 @@ mod tests {
         ];
 
         for player in edge_players {
-            let (spawn, yaw) = reserve_response_spawn(player, &[])
-                .expect("a clear road remains close to a high-wanted player at the map edge");
-            let body = reserve_vehicle_body(spawn, yaw);
+            let start = Vec2::new(0.0, 0.0);
+            let (next, yaw) = reserve_response_step(start, player, 0.25, &[], None);
+            let body = reserve_vehicle_body(next, yaw);
 
-            assert!(reserve_vehicle_center_stays_on_road(spawn));
-            assert!(spawn.distance(player) >= RESPONSE_MIN_SPAWN_DISTANCE);
-            assert!(spawn.distance(player) <= RESPONSE_MAX_SPAWN_DISTANCE);
-            assert!(!reserve_vehicle_city_collision(spawn, yaw));
-            assert!(spawn.is_finite() && yaw.is_finite());
+            assert!(next.distance(player) < start.distance(player));
+            assert!(reserve_vehicle_center_stays_on_road(next));
+            assert!(!reserve_vehicle_city_collision(next, yaw));
+            assert!(next.is_finite() && yaw.is_finite());
         }
     }
 

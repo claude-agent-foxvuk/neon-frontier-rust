@@ -208,8 +208,8 @@ fn police_remembers_and_searches_the_last_visible_player_position() {
 #[test]
 fn higher_wanted_levels_deploy_and_strengthen_foot_officers() {
     assert_eq!(foot_officer_count(1), 0);
-    assert_eq!(foot_officer_count(2), 1);
-    assert_eq!(foot_officer_count(3), 1);
+    assert_eq!(foot_officer_count(2), 2);
+    assert_eq!(foot_officer_count(3), 2);
     assert_eq!(foot_officer_count(4), 2);
     assert_eq!(foot_officer_count(6), 2);
 

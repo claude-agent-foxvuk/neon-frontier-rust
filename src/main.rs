@@ -1,3 +1,4 @@
+mod audio;
 mod city_life;
 mod district_layout;
 mod i18n;
@@ -8,6 +9,7 @@ mod save;
 mod ui;
 
 use bevy::{
+    anti_alias::fxaa::Fxaa,
     camera::Hdr,
     core_pipeline::tonemapping::Tonemapping,
     input::mouse::MouseMotion,
@@ -16,6 +18,7 @@ use bevy::{
     pbr::AtmosphereSettings,
     post_process::bloom::Bloom,
     prelude::*,
+    render::view::Msaa,
     window::{CursorGrabMode, CursorOptions},
 };
 use std::io;
@@ -77,6 +80,9 @@ struct WheelSpin {
 
 #[derive(Component)]
 struct CarBrakeLight;
+
+#[derive(Component)]
+struct CarBodyShell;
 
 #[derive(Component)]
 struct HeadlightFlare;
@@ -278,6 +284,40 @@ fn game_atmosphere_settings() -> AtmosphereSettings {
     }
 }
 
+/// Ошибки рендера (включая нехватку VRAM) не должны убивать игру:
+/// логируем проблему и продолжаем работу вместо мгновенного выхода.
+fn survive_render_errors(
+    error: &bevy::render::error_handler::RenderError,
+    _main_world: &mut World,
+    _render_world: &mut World,
+) -> bevy::render::error_handler::RenderErrorPolicy {
+    error!("neon-diag: rendering error survived instead of quitting: {error:?}");
+    bevy::render::error_handler::RenderErrorPolicy::Ignore
+}
+
+/// Периодический снимок счётчиков ресурсов — помогает локализовать утечки памяти.
+fn log_render_stats(
+    time: Res<Time<Real>>,
+    images: Res<Assets<Image>>,
+    materials: Res<Assets<StandardMaterial>>,
+    meshes: Res<Assets<Mesh>>,
+    entities: Query<Entity>,
+    mut accumulator: Local<f32>,
+) {
+    *accumulator += time.delta_secs();
+    if *accumulator < 15.0 {
+        return;
+    }
+    *accumulator = 0.0;
+    info!(
+        "neon-diag: images={} materials={} meshes={} entities={}",
+        images.len(),
+        materials.len(),
+        meshes.len(),
+        entities.iter().count()
+    );
+}
+
 fn main() {
     let saved_language = save::load_language();
     let mut game = Game::default();
@@ -285,8 +325,12 @@ fn main() {
     game.menu_screen = ui::initial_menu_screen(saved_language);
     App::new()
         .insert_resource(game)
+        .insert_resource(bevy::render::error_handler::RenderErrorHandler(
+            survive_render_errors,
+        ))
         .add_plugins(DefaultPlugins)
         .add_plugins(city_life::CityLifePlugin)
+        .add_plugins(audio::GameAudioPlugin)
         .add_plugins(menu::InterfacePlugin)
         .add_systems(Startup, setup)
         .add_systems(
@@ -730,6 +774,7 @@ fn setup(
                 Mesh3d(cube.clone()),
                 MeshMaterial3d(body.clone()),
                 Transform::from_xyz(0.0, -0.08, 0.0).with_scale(Vec3::new(1.94, 0.56, 4.1)),
+                CarBodyShell,
             ));
             parent.spawn((
                 Mesh3d(cube.clone()),
@@ -912,6 +957,8 @@ fn setup(
     }
     commands.spawn((
         Camera3d::default(),
+        Msaa::Off,
+        Fxaa::default(),
         Hdr,
         game_atmosphere_settings(),
         Tonemapping::TonyMcMapface,
@@ -1421,6 +1468,8 @@ fn controls(
     world: Res<city_life::WorldState>,
     mut probe: ResMut<city_life::PlayerProbe>,
     mut restore: ResMut<city_life::WorldRestore>,
+    mut hijack_request: ResMut<city_life::HijackRequest>,
+    mut audio_cues: ResMut<audio::AudioCue>,
     mut game: ResMut<Game>,
 ) {
     if !game.started {
@@ -1491,10 +1540,14 @@ fn controls(
     if !game.driving && game.punch_cooldown <= 0.0 && keys.just_pressed(KeyCode::KeyF) {
         game.punch_cooldown = PUNCH_COOLDOWN;
         game.shake = 0.9;
+        audio_cues.punch = true;
         probe.punch = true;
     }
 
     if keys.just_pressed(KeyCode::KeyE) {
+        if !game.driving && game.player_grounded && game.player.distance(game.car) >= 4.5 {
+            hijack_request.0 = true;
+        }
         if game.driving {
             if game.speed.abs() < 2.0 {
                 let side = Vec3::new(-game.yaw.cos(), 0.0, game.yaw.sin()) * 3.0;
@@ -1566,6 +1619,9 @@ fn controls(
             Vec2::new(moved.x - separated.x, moved.y - separated.y),
             intended,
         );
+        if game.speed.abs() > 1.0 && speed.abs() < game.speed.abs() * 0.5 {
+            audio_cues.impact = true;
+        }
         game.speed = speed;
         game.lateral_speed = lateral;
         game.car.x = moved.x;
@@ -1625,6 +1681,7 @@ fn controls(
         let target = mission_target(game.stage, game.credits);
         if Vec2::new(position.x - target.x, position.z - target.z).length() < 4.0 {
             game.credits += 100;
+            audio_cues.reward = true;
             if game.stage + 1 == OBJECTIVES.len() {
                 game.stage = 0;
             } else {

@@ -12,10 +12,18 @@ pub(super) fn animate_city_glow(
     real: Res<Time<Real>>,
     fx: Option<Res<CityGlowFx>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
+    mut tick: bevy::prelude::Local<f32>,
 ) {
     let Some(fx) = fx else {
         return;
     };
+    // 10 Гц достаточно для «дыхания» неона и воды, и материалы не пересоздают
+    // GPU-состояние каждый кадр.
+    *tick += real.delta_secs();
+    if *tick < 0.1 {
+        return;
+    }
+    *tick = 0.0;
     let t = real.elapsed_secs();
     if let Some(water) = &fx.water {
         if let Some(mut material) = materials.get_mut(water) {

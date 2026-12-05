@@ -56,7 +56,7 @@ pub(super) fn police_search_target(
     }
 }
 
-pub(super) const POLICE_OFFICER_DISEMBARK_DISTANCE: f32 = 24.0;
+pub(super) const POLICE_OFFICER_DISEMBARK_DISTANCE: f32 = 30.0;
 
 pub(super) fn foot_officer_can_deploy(wanted_level: u8, patrol_position: Vec2, player_position: Vec2) -> bool {
     wanted_level >= 2
@@ -69,7 +69,6 @@ pub(super) fn foot_officer_can_deploy(wanted_level: u8, patrol_position: Vec2, p
 pub(super) fn foot_officer_count(level: u8) -> usize {
     match level {
         0..=1 => 0,
-        2..=3 => 1,
         _ => 2,
     }
 }

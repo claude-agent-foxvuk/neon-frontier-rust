@@ -2,6 +2,14 @@
 
 Игровые функции — в `TODO.md`, реализованные возможности — в `FEATURES.md`, исходная структура — в `ENGINEERING.md`.
 
+## Локальная проверка четвёртой волны (2026-12-05)
+- Вылет `Out of Memory` (сборка `b4d20e2`, падение через ~44 с) разобран: исчерпание VRAM убивает текстуру шрифтового атласа, за чем следует лавина ошибок UI. Приняты меры: MSAA 4× заменён на FXAA (главный эконом VRAM), ошибки рендера переживаются через кастомный `RenderErrorHandler` (игра не выходит), в лог каждые 15 с пишется `neon-diag: images=… materials=… meshes=… entities=…`, тексты обновляются только при изменениях, дистанция/скорость — 4 Гц, анимация материалов — 10 Гц. Если вылет повторится — лог с `neon-diag` покажет растущий счётчик.
+- Полиция без телепортации: резервные крейсеры едут с постов (`high_wanted_response_cruisers_leave_posts_and_approach_the_player`, `high_wanted_reserve_response_drives_from_the_post_toward_the_player`, `high_wanted_response_drives_toward_players_at_all_four_world_edges`, `reserve_response_never_follows_the_player_onto_the_sand`); офицеры выходят из двух патрулей с дистанции 30 м и возвращаются автоматически.
+- Угон машин (`hijack_nearest_vehicle`) с обменом позиций и раскраски; угон полицейской поднимает розыск.
+- Три языка (русский/English/فارسی) с полным переводом 100 ключей; процедурное аудио (музыка, двигатель, сирена, эффекты) с тестами WAV-кодирования и бесшовности петель.
+- Население: 36 машин и 30 жителей, радиус присутствия 220 м (было 96) — дальний город больше не пустой; пешеходы блуждают с меняющейся скоростью.
+- `cargo fmt --all -- --check` проходит; `cargo test --release --features bevy/debug` — все 257 тестов (251 + 6 в tests/district_layout.rs) зелёные, включая новые тесты аудио (WAV-заголовок, детерминизм, бесшовность петель, аккорды музыки). Windows-ручная проверка обязательна.
+
 ## Локальная проверка третьей волны (2026-12-05)
 - Исправлена физика автомобиля: застревания на границах/в зданиях и «скачки» скорости у стен закрыты моделью удара `impact_response` (скольжение сохраняет скорость, лобовой удар гасит её ступенчато до чистого нуля), выталкиванием из зданий/транспорта/парка (`vehicle_solid_obstacles`) и запретом проворота в стены (`vehicle_rotation_allowed`); границы мира получили видимые ограждения. Тесты: `head_on_impact_stops_cleanly_without_speed_jitter`, `wall_slides_keep_momentum_and_grazes_only_damp_softly`, `turning_in_place_is_blocked_only_by_real_obstacles`, `impact_response_tolerates_zero_and_invalid_inputs`.
 - Добавлены Shift Lock (`facing_yaw_with_shift_lock`, настройка по умолчанию выключена) и два языка — русский и فارسی (`src/i18n.rs`, выбор при первом запуске, файл `neon_frontier_language.txt`, переключение в настройках). Тесты: полнота перевода всех 97 ключей на оба языка, round-trip кодов языка, запись/чтение файла языка, `first_launch_asks_for_language_and_later_launches_go_straight_to_menu`.

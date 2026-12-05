@@ -3,6 +3,14 @@ use super::*;
 const NORTH_SHORE_FAR_EDGE: f32 = crate::NORTH_WATER_START;
 const VEHICLE_SAND_LIMIT: f32 = crate::NORTH_BEACH_START;
 
+/// Плавное «блуждание» пешехода: две медленные синусоиды с неравномерной
+/// скоростью дают естественные остановки и смену направления вместо
+/// механического маятника. Детерминировано — тесты воспроизводимы.
+pub(super) fn citizen_offset(now: f32, phase: f32, speed: f32, range: f32) -> f32 {
+    let t = now * speed * 0.62 + phase;
+    range * (0.58 * (t * 0.83).sin() + 0.42 * (t * 0.29 + phase * 1.7).sin())
+}
+
 pub(super) fn resolve_knock(displacement: &mut Vec3, velocity: &mut Vec3, knocked: &mut f32, dt: f32) {
     if !dt.is_finite() || dt <= 0.0 {
         return;

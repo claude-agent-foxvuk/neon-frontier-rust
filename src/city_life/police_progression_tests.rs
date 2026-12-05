@@ -65,15 +65,17 @@ fn reserve_cruiser_keeps_closing_on_player_after_high_wanted_spawn() {
         .expect("the live city simulation publishes its current collision bodies");
     world
         .run_system_once(super::super::police_reserve::update_reserve_cruiser_visibility)
-        .expect("a high-wanted cruiser spawns on a clear road near the player");
+        .expect("a high-wanted cruiser starts pursuing from its post");
     assert_eq!(
         *world.get::<Visibility>(cruiser).unwrap(),
         Visibility::Visible
     );
     let spawn_position = world.get::<Transform>(cruiser).unwrap().translation;
     let spawn_distance = Vec2::new(spawn_position.x, spawn_position.z).distance(player);
-    assert!(spawn_distance <= 56.0);
-    assert!(spawn_distance > 12.0);
+    assert!(
+        spawn_distance > 190.0 && spawn_distance < 220.0,
+        "cruiser must leave its city post without teleporting, got {spawn_distance}"
+    );
 
     for _ in 0..20 {
         world

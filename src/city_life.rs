@@ -60,8 +60,7 @@ mod base {
             }
 
             transform.translation.z = shore_limit;
-            let phase = now * citizen.speed + citizen.phase;
-            let offset = phase.sin() * citizen.range;
+            let offset = citizen_offset(now, citizen.phase, citizen.speed, citizen.range);
             let path_z = citizen.origin.z + if citizen.along_x { 0.0 } else { offset };
             citizen.displacement.z = shore_limit - path_z;
             if citizen.knock_velocity.z > 0.0 {
@@ -345,8 +344,8 @@ mod base {
 }
 
 pub use base::{
-    CitizenSave, OfficerSave, PatrolSave, PlayerProbe, TrafficBodies, TrafficSave, WantedState,
-    WorldRestore, WorldSnapshot, WorldState,
+    CitizenSave, HijackRequest, OfficerSave, PatrolSave, PlayerProbe, TrafficBodies, TrafficSave,
+    WantedState, WorldRestore, WorldSnapshot, WorldState,
 };
 
 pub struct CityLifePlugin;

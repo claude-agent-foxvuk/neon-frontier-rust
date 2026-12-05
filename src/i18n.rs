@@ -5,15 +5,17 @@
 pub enum Language {
     #[default]
     Russian,
+    English,
     Persian,
 }
 
 impl Language {
-    pub const ALL: [Language; 2] = [Language::Russian, Language::Persian];
+    pub const ALL: [Language; 3] = [Language::Russian, Language::English, Language::Persian];
 
     pub fn code(self) -> &'static str {
         match self {
             Language::Russian => "ru",
+            Language::English => "en",
             Language::Persian => "fa",
         }
     }
@@ -21,6 +23,7 @@ impl Language {
     pub fn from_code(code: &str) -> Option<Self> {
         match code.trim().to_ascii_lowercase().as_str() {
             "ru" | "rus" | "русский" | "рус" => Some(Language::Russian),
+            "en" | "eng" | "english" | "английский" => Some(Language::English),
             "fa" | "fas" | "per" | "persian" | "فارسی" => Some(Language::Persian),
             _ => None,
         }
@@ -30,6 +33,7 @@ impl Language {
     pub fn native_name(self) -> &'static str {
         match self {
             Language::Russian => "Русский",
+            Language::English => "English",
             Language::Persian => "فارسی",
         }
     }
@@ -39,10 +43,11 @@ impl Language {
     }
 
     pub fn toggled(self) -> Self {
-        match self {
-            Language::Russian => Language::Persian,
-            Language::Persian => Language::Russian,
-        }
+        let index = Self::ALL
+            .iter()
+            .position(|value| *value == self)
+            .unwrap_or(0);
+        Self::ALL[(index + 1) % Self::ALL.len()]
     }
 
     pub fn t(self, key: Message) -> &'static str {
@@ -50,166 +55,248 @@ impl Language {
             // ── Главное меню и пауза ─────────────────────────────────────
             (Language::Russian, Message::MenuNewGame) => "Новая игра",
             (Language::Persian, Message::MenuNewGame) => "بازی جدید",
+            (Language::English, Message::MenuNewGame) => "New Game",
             (Language::Russian, Message::MenuLoadGame) => "Загрузить игру",
             (Language::Persian, Message::MenuLoadGame) => "بارگذاری بازی",
+            (Language::English, Message::MenuLoadGame) => "Load Game",
             (Language::Russian, Message::MenuSettings) => "Настройки",
             (Language::Persian, Message::MenuSettings) => "تنظیمات",
+            (Language::English, Message::MenuSettings) => "Settings",
             (Language::Russian, Message::MenuControls) => "Управление",
             (Language::Persian, Message::MenuControls) => "کنترل‌ها",
+            (Language::English, Message::MenuControls) => "Controls",
             (Language::Russian, Message::MenuCredits) => "Титры",
             (Language::Persian, Message::MenuCredits) => "عوامل ساخت",
+            (Language::English, Message::MenuCredits) => "Credits",
             (Language::Russian, Message::MenuQuit) => "Выход",
             (Language::Persian, Message::MenuQuit) => "خروج",
+            (Language::English, Message::MenuQuit) => "Quit",
             (Language::Russian, Message::MenuContinue) => "Продолжить",
             (Language::Persian, Message::MenuContinue) => "ادامه",
+            (Language::English, Message::MenuContinue) => "Continue",
             (Language::Russian, Message::MenuSaveGame) => "Сохранить игру",
             (Language::Persian, Message::MenuSaveGame) => "ذخیره بازی",
+            (Language::English, Message::MenuSaveGame) => "Save Game",
             (Language::Russian, Message::MenuMainMenu) => "В главное меню",
             (Language::Persian, Message::MenuMainMenu) => "بازگشت به منوی اصلی",
+            (Language::English, Message::MenuMainMenu) => "Main Menu",
             (Language::Russian, Message::MenuBack) => "Назад",
             (Language::Persian, Message::MenuBack) => "بازگشت",
+            (Language::English, Message::MenuBack) => "Back",
             (Language::Russian, Message::HintNewGame) => "Начать заезд с самого начала",
             (Language::Persian, Message::HintNewGame) => "شروع یک سفر تازه از ابتدا",
+            (Language::English, Message::HintNewGame) => "Start a fresh run from the beginning",
             (Language::Russian, Message::HintLoadGame) => "Продолжить с последнего сохранения",
             (Language::Persian, Message::HintLoadGame) => "ادامه از آخرین ذخیره",
+            (Language::English, Message::HintLoadGame) => "Continue from the latest save",
             (Language::Russian, Message::HintSettings) => {
                 "Качество графики, bloom, чувствительность"
             }
             (Language::Persian, Message::HintSettings) => "کیفیت گرافیک، درخشش، حساسیت",
+            (Language::English, Message::HintSettings) => "Graphics quality, bloom, sensitivity",
             (Language::Russian, Message::HintControls) => "Список клавиш и действий",
             (Language::Persian, Message::HintControls) => "فهرست کلیدها و کارها",
+            (Language::English, Message::HintControls) => "List of keys and actions",
             (Language::Russian, Message::HintCredits) => "Об игре и авторах",
             (Language::Persian, Message::HintCredits) => "درباره بازی و سازندگان",
+            (Language::English, Message::HintCredits) => "About the game and its authors",
             (Language::Russian, Message::HintQuit) => "Закрыть игру",
             (Language::Persian, Message::HintQuit) => "بستن بازی",
+            (Language::English, Message::HintQuit) => "Close the game",
             (Language::Russian, Message::HintContinue) => "Вернуться в игру",
             (Language::Persian, Message::HintContinue) => "بازگشت به بازی",
+            (Language::English, Message::HintContinue) => "Return to the game",
             (Language::Russian, Message::HintSaveGame) => "Записать текущий прогресс в файл",
             (Language::Persian, Message::HintSaveGame) => "ذخیره پیشرفت فعلی در فایل",
+            (Language::English, Message::HintSaveGame) => "Write current progress to a file",
             (Language::Russian, Message::HintMainMenu) => "Завершить заезд и вернуться в меню",
             (Language::Persian, Message::HintMainMenu) => "پایان سفر و بازگشت به منو",
+            (Language::English, Message::HintMainMenu) => "End the run and return to the menu",
             (Language::Russian, Message::HintBack) => "Вернуться к предыдущему экрану",
             (Language::Persian, Message::HintBack) => "بازگشت به صفحه قبلی",
+            (Language::English, Message::HintBack) => "Return to the previous screen",
             (Language::Russian, Message::TitlePause) => "ПАУЗА",
             (Language::Persian, Message::TitlePause) => "مکث",
+            (Language::English, Message::TitlePause) => "PAUSE",
             (Language::Russian, Message::TitleSettings) => "НАСТРОЙКИ",
             (Language::Persian, Message::TitleSettings) => "تنظیمات",
+            (Language::English, Message::TitleSettings) => "SETTINGS",
             (Language::Russian, Message::TitleControls) => "УПРАВЛЕНИЕ",
             (Language::Persian, Message::TitleControls) => "کنترل‌ها",
+            (Language::English, Message::TitleControls) => "CONTROLS",
             (Language::Russian, Message::TitleCredits) => "ТИТРЫ",
             (Language::Persian, Message::TitleCredits) => "عوامل ساخت",
+            (Language::English, Message::TitleCredits) => "CREDITS",
             (Language::Russian, Message::TitleLanguage) => "ВЫБОР ЯЗЫКА",
             (Language::Persian, Message::TitleLanguage) => "انتخاب زبان",
+            (Language::English, Message::TitleLanguage) => "LANGUAGE",
             (Language::Russian, Message::SubtitleMain) => "ОТКРЫТЫЙ МИР • ДРАЙВИНГ • НОЧНОЙ ГОРОД",
             (Language::Persian, Message::SubtitleMain) => "جهان باز • رانندگی • شهر شبانه",
+            (Language::English, Message::SubtitleMain) => "OPEN WORLD • DRIVING • NIGHT CITY",
             (Language::Russian, Message::SubtitlePause) => "Город ждёт — выбери действие",
             (Language::Persian, Message::SubtitlePause) => "شهر منتظر است — یک گزینه انتخاب کن",
+            (Language::English, Message::SubtitlePause) => "The city waits — pick an action",
             (Language::Russian, Message::SubtitleSettings) => "Настройки применяются сразу",
             (Language::Persian, Message::SubtitleSettings) => "تنظیمات بلافاصله اعمال می‌شوند",
+            (Language::English, Message::SubtitleSettings) => "Settings apply instantly",
             (Language::Russian, Message::SubtitleLanguage) => "Выберите язык игры",
             (Language::Persian, Message::SubtitleLanguage) => "زبان بازی را انتخاب کنید",
+            (Language::English, Message::SubtitleLanguage) => "Choose the game language",
             (Language::Russian, Message::MenuNavHint) => {
                 "↑ ↓ — выбор • Enter — подтвердить • Esc — назад"
             }
             (Language::Persian, Message::MenuNavHint) => {
                 "↑ ↓ — انتخاب • Enter — تأیید • Esc — بازگشت"
             }
+            (Language::English, Message::MenuNavHint) => {
+                "↑ ↓ — select • Enter — confirm • Esc — back"
+            }
             (Language::Russian, Message::CreditsLine) => "Сделано FoxVuk и Claude Opus 5.5",
             (Language::Persian, Message::CreditsLine) => "ساخته‌شده توسط FoxVuk و Claude Opus 5.5",
+            (Language::English, Message::CreditsLine) => "Made by FoxVuk and Claude Opus 5.5",
 
             // ── Настройки ────────────────────────────────────────────────
             (Language::Russian, Message::RowQuality) => "Качество графики",
             (Language::Persian, Message::RowQuality) => "کیفیت گرافیک",
+            (Language::English, Message::RowQuality) => "Graphics quality",
             (Language::Russian, Message::RowBloom) => "Свечение (bloom)",
             (Language::Persian, Message::RowBloom) => "درخشش (بالم)",
+            (Language::English, Message::RowBloom) => "Bloom",
             (Language::Russian, Message::RowSensitivity) => "Чувствительность мыши",
             (Language::Persian, Message::RowSensitivity) => "حساسیت ماوس",
+            (Language::English, Message::RowSensitivity) => "Mouse sensitivity",
             (Language::Russian, Message::RowTimeOfDay) => "Время суток",
             (Language::Persian, Message::RowTimeOfDay) => "وقت روز",
+            (Language::English, Message::RowTimeOfDay) => "Time of day",
             (Language::Russian, Message::RowShiftLock) => "Shift Lock",
             (Language::Persian, Message::RowShiftLock) => "قفل شیفت",
+            (Language::English, Message::RowShiftLock) => "Shift Lock",
+            (Language::Russian, Message::RowSound) => "Звук",
+            (Language::English, Message::RowSound) => "Sound",
+            (Language::Persian, Message::RowSound) => "صدا",
             (Language::Russian, Message::RowLanguage) => "Язык",
             (Language::Persian, Message::RowLanguage) => "زبان",
+            (Language::English, Message::RowLanguage) => "Language",
             (Language::Russian, Message::HintRowQuality) => {
                 "Тени, атмосфера и полноценное освещение"
             }
             (Language::Persian, Message::HintRowQuality) => "سایه‌ها، اتمسفر و نورپردازی کامل",
+            (Language::English, Message::HintRowQuality) => "Shadows, atmosphere and full lighting",
             (Language::Russian, Message::HintRowPerformance) => {
                 "Облегчённое освещение для слабых видеокарт"
             }
             (Language::Persian, Message::HintRowPerformance) => {
                 "نورپردازی سبک برای کارت‌های گرافیک ضعیف"
             }
+            (Language::English, Message::HintRowPerformance) => "Lighter lighting for weak GPUs",
             (Language::Russian, Message::HintRowBloom) => "Неоновое свечение фонарей и вывесок",
             (Language::Persian, Message::HintRowBloom) => "درخشش نئونی چراغ‌ها و تابلوها",
+            (Language::English, Message::HintRowBloom) => "Neon glow of lamps and signs",
             (Language::Russian, Message::HintRowSensitivity) => "Скорость поворота камеры мышью",
             (Language::Persian, Message::HintRowSensitivity) => "سرعت چرخش دوربین با ماوس",
+            (Language::English, Message::HintRowSensitivity) => "Camera turn speed with the mouse",
             (Language::Russian, Message::HintRowTimeOfDay) => "Сразу переключить время суток",
             (Language::Persian, Message::HintRowTimeOfDay) => "تغییر فوری وقت روز",
+            (Language::English, Message::HintRowTimeOfDay) => "Instantly switch the time of day",
             (Language::Russian, Message::HintRowShiftLock) => {
                 "Камера жёстко следует за направлением движения"
             }
             (Language::Persian, Message::HintRowShiftLock) => "دوربین دقیقاً در جهت حرکت می‌چرخد",
-            (Language::Russian, Message::HintRowLanguage) => "Русский или فارسی",
+            (Language::English, Message::HintRowShiftLock) => {
+                "The camera strictly follows the movement direction"
+            }
+            (Language::Russian, Message::HintRowSound) => "Музыка и звуковые эффекты",
+            (Language::English, Message::HintRowSound) => "Music and sound effects",
+            (Language::Persian, Message::HintRowSound) => "موسیقی و جلوه‌های صوتی",
+            (Language::Russian, Message::HintRowLanguage) => "Русский أو فارسی",
             (Language::Persian, Message::HintRowLanguage) => "فارسی یا Русский",
+            (Language::English, Message::HintRowLanguage) => "English, русский или فارسی",
             (Language::Russian, Message::ValueOn) => "Вкл",
             (Language::Persian, Message::ValueOn) => "روشن",
+            (Language::English, Message::ValueOn) => "On",
             (Language::Russian, Message::ValueOff) => "Выкл",
             (Language::Persian, Message::ValueOff) => "خاموش",
+            (Language::English, Message::ValueOff) => "Off",
             (Language::Russian, Message::ValueQuality) => "Качество",
             (Language::Persian, Message::ValueQuality) => "کیفیت بالا",
+            (Language::English, Message::ValueQuality) => "High quality",
             (Language::Russian, Message::ValuePerformance) => "Производительность",
             (Language::Persian, Message::ValuePerformance) => "عملکرد",
+            (Language::English, Message::ValuePerformance) => "Performance",
             (Language::Russian, Message::ValueDawn) => "Рассвет",
             (Language::Persian, Message::ValueDawn) => "سحر",
+            (Language::English, Message::ValueDawn) => "Dawn",
             (Language::Russian, Message::ValueDay) => "День",
             (Language::Persian, Message::ValueDay) => "روز",
+            (Language::English, Message::ValueDay) => "Day",
             (Language::Russian, Message::ValueEvening) => "Закат",
             (Language::Persian, Message::ValueEvening) => "غروب",
+            (Language::English, Message::ValueEvening) => "Sunset",
             (Language::Russian, Message::ValueNight) => "Ночь",
             (Language::Persian, Message::ValueNight) => "شب",
+            (Language::English, Message::ValueNight) => "Night",
 
             // ── HUD ──────────────────────────────────────────────────────
             (Language::Russian, Message::HudHealth) => "Здоровье",
             (Language::Persian, Message::HudHealth) => "سلامتی",
+            (Language::English, Message::HudHealth) => "Health",
             (Language::Russian, Message::HudCredits) => "кредитов",
             (Language::Persian, Message::HudCredits) => "اعتبار",
+            (Language::English, Message::HudCredits) => "credits",
             (Language::Russian, Message::HudWounded) => " • тяжело ранен",
             (Language::Persian, Message::HudWounded) => " • به شدت زخمی",
+            (Language::English, Message::HudWounded) => " • badly wounded",
             (Language::Russian, Message::HudDead) => " • нужен новый заезд",
             (Language::Persian, Message::HudDead) => " • شروع دوباره لازم است",
+            (Language::English, Message::HudDead) => " • new run needed",
             (Language::Russian, Message::HudRouteProgress) => "до нового маршрута: {} кр.",
             (Language::Persian, Message::HudRouteProgress) => "تا مسیر جدید: {} واحد",
+            (Language::English, Message::HudRouteProgress) => "{} credits to a new route",
             (Language::Russian, Message::HudMetersToGoal) => "{:.0} м до цели",
             (Language::Persian, Message::HudMetersToGoal) => "{:.0} متر تا هدف",
+            (Language::English, Message::HudMetersToGoal) => "{:.0} m to the goal",
             (Language::Russian, Message::HudSpeedUnit) => "{:.0} км/ч",
             (Language::Persian, Message::HudSpeedUnit) => "{:.0} کیلومتر بر ساعت",
+            (Language::English, Message::HudSpeedUnit) => "{:.0} km/h",
             (Language::Russian, Message::HudModeOnFoot) => "ПЕШКОМ",
             (Language::Persian, Message::HudModeOnFoot) => "پیاده",
+            (Language::English, Message::HudModeOnFoot) => "ON FOOT",
             (Language::Russian, Message::HudModeDriving) => "ЗА РУЛЁМ",
             (Language::Persian, Message::HudModeDriving) => "پشت فرمان",
+            (Language::English, Message::HudModeDriving) => "DRIVING",
             (Language::Russian, Message::HudPeriodDawn) => "РАССВЕТ",
             (Language::Persian, Message::HudPeriodDawn) => "سحر",
+            (Language::English, Message::HudPeriodDawn) => "DAWN",
             (Language::Russian, Message::HudPeriodDay) => "ДЕНЬ",
             (Language::Persian, Message::HudPeriodDay) => "روز",
+            (Language::English, Message::HudPeriodDay) => "DAY",
             (Language::Russian, Message::HudPeriodEvening) => "ЗАКАТ",
             (Language::Persian, Message::HudPeriodEvening) => "غروب",
+            (Language::English, Message::HudPeriodEvening) => "SUNSET",
             (Language::Russian, Message::HudPeriodNight) => "НОЧЬ",
             (Language::Persian, Message::HudPeriodNight) => "شب",
+            (Language::English, Message::HudPeriodNight) => "NIGHT",
             (Language::Russian, Message::PromptEnterCar) => "E — сесть в машину",
             (Language::Persian, Message::PromptEnterCar) => "E — سوار شدن در ماشین",
+            (Language::English, Message::PromptEnterCar) => "E — get into the car",
             (Language::Russian, Message::PromptExitCar) => "E — выйти из машины",
             (Language::Persian, Message::PromptExitCar) => "E — پیاده شدن از ماشین",
+            (Language::English, Message::PromptExitCar) => "E — get out of the car",
             (Language::Russian, Message::PromptSlowDown) => "Сбавь скорость, чтобы выйти",
             (Language::Persian, Message::PromptSlowDown) => "برای پیاده شدن سرعت را کم کن",
+            (Language::English, Message::PromptSlowDown) => "Slow down to step out",
             (Language::Russian, Message::PromptWalkToCar) => {
                 "Подойди к бирюзовой машине, чтобы сесть"
             }
             (Language::Persian, Message::PromptWalkToCar) => {
                 "برای سوار شدن به ماشین فیروزه‌ای نزدیک شو"
             }
+            (Language::English, Message::PromptWalkToCar) => {
+                "Walk up to the turquoise car to get in"
+            }
             (Language::Russian, Message::PromptPaused) => "Пауза — Esc или «Продолжить»",
             (Language::Persian, Message::PromptPaused) => "مکث — Esc یا «ادامه»",
+            (Language::English, Message::PromptPaused) => "Paused — Esc or \"Continue\"",
             (Language::Russian, Message::HelpLine) => {
                 "WASD — движение • Shift — бег • Space — прыжок\n\
                  F — удар • E — машина • F5/F9 — сохранение • Esc — пауза"
@@ -218,8 +305,12 @@ impl Language {
                 "WASD — حرکت • Shift — دویدن • Space — پرش\n\
                  F — ضربه • E — ماشین • F5/F9 — ذخیره • Esc — مکث"
             }
+            (Language::English, Message::HelpLine) => {
+                "WASD — move • Shift — run • Space — jump\n                 F — punch • E — car • F5/F9 — save/load • Esc — pause"
+            }
             (Language::Russian, Message::ShiftLockHudOn) => "SHIFT LOCK",
             (Language::Persian, Message::ShiftLockHudOn) => "SHIFT LOCK",
+            (Language::English, Message::ShiftLockHudOn) => "SHIFT LOCK",
 
             // ── Экран управления ─────────────────────────────────────────
             (Language::Russian, Message::ControlsBody) => {
@@ -252,6 +343,9 @@ impl Language {
                  Esc — مکث و منو • کلیک چپ — قفل ماوس\n\
                  F2 — پروفایل گرافیک • F5 — ذخیره • F9 — بارگذاری"
             }
+            (Language::English, Message::ControlsBody) => {
+                "ON FOOT\n                 W A S D — move relative to the camera\n                 Shift — run • Space — jump • F — punch\n                 E — get into a nearby car\n                 \n                 VEHICLE\n                 W — gas • S — brake and reverse • A D — steer\n                 E — get out (below 2 m/s)\n                 Mouse — look around while driving\n                 \n                 GENERAL\n                 Esc — pause and menu • LMB — capture mouse\n                 F2 — graphics profile • F5 — save • F9 — load"
+            }
 
             // ── Титры ────────────────────────────────────────────────────
             (Language::Russian, Message::CreditsBody) => {
@@ -270,21 +364,31 @@ impl Language {
                  \n\
                  ممنون که Neon Frontier بازی می‌کنید!"
             }
+            (Language::English, Message::CreditsBody) => {
+                "An open world built with Rust and Bevy for Windows 11.\n                 Procedural city, pedestrians, traffic and police.\n                 \n                 Idea, design and code — FoxVuk and Claude Opus 5.5.\n                 \n                 Thanks for playing Neon Frontier!"
+            }
 
             // ── Уведомления ──────────────────────────────────────────────
             (Language::Russian, Message::NoticeSaved) => "Сохранение записано: {}",
             (Language::Persian, Message::NoticeSaved) => "ذخیره شد: {}",
+            (Language::English, Message::NoticeSaved) => "Saved: {}",
             (Language::Russian, Message::NoticeSaveFailed) => "Не удалось записать сохранение",
             (Language::Persian, Message::NoticeSaveFailed) => "ذخیره‌سازی انجام نشد",
+            (Language::English, Message::NoticeSaveFailed) => "Could not write the save",
             (Language::Russian, Message::NoticeLoadFailed) => "Не удалось загрузить {}",
             (Language::Persian, Message::NoticeLoadFailed) => "بارگذاری {} ممکن نشد",
+            (Language::English, Message::NoticeLoadFailed) => "Could not load {}",
             (Language::Russian, Message::NoticeLoaded) => "Сохранение загружено",
             (Language::Persian, Message::NoticeLoaded) => "بازی بارگذاری شد",
+            (Language::English, Message::NoticeLoaded) => "Save loaded",
             (Language::Russian, Message::NoticeRespawn) => {
                 "Здоровье на нуле: игрок вернулся на старт"
             }
             (Language::Persian, Message::NoticeRespawn) => {
                 "سلامتی صفر شد: بازیکن به نقطه شروع بازگشت"
+            }
+            (Language::English, Message::NoticeRespawn) => {
+                "Health at zero: player returned to the start"
             }
             (Language::Russian, Message::NoticeGraphicsQuality) => {
                 "Графика: качество, тени и атмосфера включены"
@@ -292,54 +396,83 @@ impl Language {
             (Language::Persian, Message::NoticeGraphicsQuality) => {
                 "گرافیک: کیفیت بالا — سایه‌ها و اتمسفر روشن"
             }
+            (Language::English, Message::NoticeGraphicsQuality) => {
+                "Graphics: quality — shadows and atmosphere on"
+            }
             (Language::Russian, Message::NoticeGraphicsPerformance) => {
                 "Графика: производительность, тени и атмосфера выключены"
             }
             (Language::Persian, Message::NoticeGraphicsPerformance) => {
                 "گرافیک: عملکرد — سایه‌ها و اتمسفر خاموش"
             }
+            (Language::English, Message::NoticeGraphicsPerformance) => {
+                "Graphics: performance — shadows and atmosphere off"
+            }
             (Language::Russian, Message::NoticeLanguageChanged) => "Язык интерфейса: русский",
             (Language::Persian, Message::NoticeLanguageChanged) => "زبان رابط: فارسی",
+            (Language::English, Message::NoticeLanguageChanged) => "Interface language: English",
+            (Language::Russian, Message::NoticeCarStolen) => "Машина угнана",
+            (Language::Persian, Message::NoticeCarStolen) => "ماشین دزدیده شد",
+            (Language::English, Message::NoticeCarStolen) => "Car stolen",
 
             // ── Розыск ───────────────────────────────────────────────────
             (Language::Russian, Message::Wanted0) => "патрули не разыскивают игрока",
             (Language::Persian, Message::Wanted0) => "گشت‌ها شما را تعقیب نمی‌کنند",
+            (Language::English, Message::Wanted0) => "patrols are not looking for you",
             (Language::Russian, Message::Wanted1) => "автомобильный патруль начал погоню",
             (Language::Persian, Message::Wanted1) => "گشت خودرویی تعقیب را شروع کرد",
+            (Language::English, Message::Wanted1) => "a car patrol started the chase",
             (Language::Russian, Message::Wanted2) => "к погоне подключился пеший офицер",
             (Language::Persian, Message::Wanted2) => "افسر پیاده به تعقیب پیوست",
+            (Language::English, Message::Wanted2) => "a foot officer joined the chase",
             (Language::Russian, Message::Wanted3) => "офицер ускорился, патрули меняют тактику",
             (Language::Persian, Message::Wanted3) => "افسر سرعت گرفت؛ گشت‌ها تاکتیک را عوض کردند",
+            (Language::English, Message::Wanted3) => "the officer sped up, patrols switch tactics",
             (Language::Russian, Message::Wanted4) => "два офицера и усиленный автомобильный ответ",
             (Language::Persian, Message::Wanted4) => "دو افسر و پاسخ خودرویی تقویت‌شده",
+            (Language::English, Message::Wanted4) => "two officers and a stronger car response",
             (Language::Russian, Message::Wanted5) => {
                 "офицеры ведут частую стрельбу по прямой видимости"
             }
             (Language::Persian, Message::Wanted5) => "افسران مکرراً در دید مستقیم شلیک می‌کنند",
+            (Language::English, Message::Wanted5) => {
+                "officers fire often with direct line of sight"
+            }
             (Language::Russian, Message::Wanted6) => "максимальная скорость и огневая мощь полиции",
             (Language::Persian, Message::Wanted6) => "حداکثر سرعت و آتش پلیس",
+            (Language::English, Message::Wanted6) => "maximum police speed and firepower",
 
             // ── Городские события ────────────────────────────────────────
             (Language::Russian, Message::EventEscape) => "Событие: скройся от полиции",
             (Language::Persian, Message::EventEscape) => "رویداد: از پلیس پنهان شو",
+            (Language::English, Message::EventEscape) => "Event: escape the police",
             (Language::Russian, Message::EventClean) => "Событие: чистая езда",
             (Language::Persian, Message::EventClean) => "رویداد: رانندگی بدون حادثه",
+            (Language::English, Message::EventClean) => "Event: clean driving",
             (Language::Russian, Message::EventSpeed) => "Событие: скоростная езда у трафика",
             (Language::Persian, Message::EventSpeed) => "رویداد: رانندگی سریع کنار ترافیک",
+            (Language::English, Message::EventSpeed) => "Event: fast driving near traffic",
             (Language::Russian, Message::EventDoneCredits) => "Событие выполнено: +{} кредитов",
             (Language::Persian, Message::EventDoneCredits) => "رویداد کامل شد: +{} اعتبار",
+            (Language::English, Message::EventDoneCredits) => "Event complete: +{} credits",
             (Language::Russian, Message::EventDoneHealth) => "Событие выполнено: здоровье +{:.1}",
             (Language::Persian, Message::EventDoneHealth) => "رویداد کامل شد: سلامتی +{:.1}",
+            (Language::English, Message::EventDoneHealth) => "Event complete: health +{:.1}",
             (Language::Russian, Message::EventDoneHealthFull) => {
                 "Событие выполнено: здоровье уже полное"
             }
             (Language::Persian, Message::EventDoneHealthFull) => {
                 "رویداد کامل شد: سلامتی از قبل کامل است"
             }
+            (Language::English, Message::EventDoneHealthFull) => {
+                "Event complete: health already full"
+            }
             (Language::Russian, Message::EventFailed) => "Событие не выполнено",
             (Language::Persian, Message::EventFailed) => "رویداد ناتمام ماند",
+            (Language::English, Message::EventFailed) => "Event failed",
             (Language::Russian, Message::EventTimeLeft) => "осталось {} с",
             (Language::Persian, Message::EventTimeLeft) => "{} ثانیه مانده",
+            (Language::English, Message::EventTimeLeft) => "{} s left",
         }
     }
 }
@@ -387,6 +520,7 @@ pub enum Message {
     RowSensitivity,
     RowTimeOfDay,
     RowShiftLock,
+    RowSound,
     RowLanguage,
     HintRowQuality,
     HintRowPerformance,
@@ -394,6 +528,7 @@ pub enum Message {
     HintRowSensitivity,
     HintRowTimeOfDay,
     HintRowShiftLock,
+    HintRowSound,
     HintRowLanguage,
     ValueOn,
     ValueOff,
@@ -433,6 +568,7 @@ pub enum Message {
     NoticeGraphicsQuality,
     NoticeGraphicsPerformance,
     NoticeLanguageChanged,
+    NoticeCarStolen,
     Wanted0,
     Wanted1,
     Wanted2,
@@ -452,7 +588,7 @@ pub enum Message {
 
 impl Message {
     /// Полный список ключей — для тестов покрытия перевода.
-    pub const ALL: [Message; 97] = [
+    pub const ALL: [Message; 100] = [
         Message::MenuNewGame,
         Message::MenuLoadGame,
         Message::MenuSettings,
@@ -489,6 +625,7 @@ impl Message {
         Message::RowSensitivity,
         Message::RowTimeOfDay,
         Message::RowShiftLock,
+        Message::RowSound,
         Message::RowLanguage,
         Message::HintRowQuality,
         Message::HintRowPerformance,
@@ -496,6 +633,7 @@ impl Message {
         Message::HintRowSensitivity,
         Message::HintRowTimeOfDay,
         Message::HintRowShiftLock,
+        Message::HintRowSound,
         Message::HintRowLanguage,
         Message::ValueOn,
         Message::ValueOff,
@@ -535,6 +673,7 @@ impl Message {
         Message::NoticeGraphicsQuality,
         Message::NoticeGraphicsPerformance,
         Message::NoticeLanguageChanged,
+        Message::NoticeCarStolen,
         Message::Wanted0,
         Message::Wanted1,
         Message::Wanted2,
@@ -592,6 +731,7 @@ mod tests {
     #[test]
     fn native_names_are_stable() {
         assert_eq!(Language::Russian.native_name(), "Русский");
+        assert_eq!(Language::English.native_name(), "English");
         assert_eq!(Language::Persian.native_name(), "فارسی");
         assert!(Language::Persian.is_rtl());
         assert!(!Language::Russian.is_rtl());

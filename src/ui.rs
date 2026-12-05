@@ -397,6 +397,7 @@ pub struct GameSettings {
     pub sensitivity: f32,
     pub time_of_day: TimeOfDay,
     pub shift_lock: bool,
+    pub sound: bool,
     pub language: Language,
 }
 
@@ -408,6 +409,7 @@ impl Default for GameSettings {
             sensitivity: 1.0,
             time_of_day: TimeOfDay::Day,
             shift_lock: false,
+            sound: true,
             language: Language::Russian,
         }
     }
@@ -443,16 +445,18 @@ pub enum SettingsRow {
     Sensitivity,
     TimeOfDay,
     ShiftLock,
+    Sound,
     Language,
 }
 
-pub fn settings_rows() -> [SettingsRow; 6] {
+pub fn settings_rows() -> [SettingsRow; 7] {
     [
         SettingsRow::Quality,
         SettingsRow::Bloom,
         SettingsRow::Sensitivity,
         SettingsRow::TimeOfDay,
         SettingsRow::ShiftLock,
+        SettingsRow::Sound,
         SettingsRow::Language,
     ]
 }
@@ -464,6 +468,7 @@ pub fn settings_row_label(row: SettingsRow, lang: Language) -> &'static str {
         SettingsRow::Sensitivity => t(lang, Message::RowSensitivity),
         SettingsRow::TimeOfDay => t(lang, Message::RowTimeOfDay),
         SettingsRow::ShiftLock => t(lang, Message::RowShiftLock),
+        SettingsRow::Sound => t(lang, Message::RowSound),
         SettingsRow::Language => t(lang, Message::RowLanguage),
     }
 }
@@ -483,6 +488,7 @@ pub fn settings_row_value(row: SettingsRow, settings: &GameSettings, lang: Langu
         SettingsRow::Sensitivity => settings.sensitivity_label(),
         SettingsRow::TimeOfDay => settings.time_of_day.label(lang).to_string(),
         SettingsRow::ShiftLock => on_off(settings.shift_lock, lang).to_string(),
+        SettingsRow::Sound => on_off(settings.sound, lang).to_string(),
         SettingsRow::Language => settings.language.native_name().to_string(),
     }
 }
@@ -494,6 +500,7 @@ pub fn settings_row_hint(row: SettingsRow, settings: &GameSettings, lang: Langua
         SettingsRow::Sensitivity => t(lang, Message::HintRowSensitivity).to_string(),
         SettingsRow::TimeOfDay => t(lang, Message::HintRowTimeOfDay).to_string(),
         SettingsRow::ShiftLock => t(lang, Message::HintRowShiftLock).to_string(),
+        SettingsRow::Sound => t(lang, Message::HintRowSound).to_string(),
         SettingsRow::Language => t(lang, Message::HintRowLanguage).to_string(),
     }
 }
@@ -507,6 +514,7 @@ pub fn adjust_settings(settings: &mut GameSettings, row: SettingsRow, direction:
             settings.time_of_day = settings.time_of_day.stepped(direction);
         }
         SettingsRow::ShiftLock => settings.shift_lock = !settings.shift_lock,
+        SettingsRow::Sound => settings.sound = !settings.sound,
         SettingsRow::Language => settings.language = settings.language.toggled(),
     }
 }
@@ -522,6 +530,7 @@ pub fn font(size: f32) -> TextFont {
 pub fn objective_title(lang: Language, mission: &str, stage: usize, total: usize) -> String {
     match lang {
         Language::Russian => format!("Маршрут «{mission}» • точка {}/{total}", stage + 1),
+        Language::English => format!("Route «{mission}» • point {}/{total}", stage + 1),
         Language::Persian => format!("مسیر «{mission}» • نقطه {}/{total}", stage + 1),
     }
 }
@@ -533,6 +542,7 @@ pub fn objective_distance(lang: Language, meters: f32) -> String {
 pub fn credits_value(lang: Language, credits: u32) -> String {
     match lang {
         Language::Russian => format!("{credits} кредитов"),
+        Language::English => format!("{credits} credits"),
         Language::Persian => format!("{credits} اعتبار"),
     }
 }
@@ -666,10 +676,12 @@ pub fn notice_load_failed(lang: Language, file: &str) -> String {
 pub fn mission_name(credits: u32, lang: Language) -> &'static str {
     let beacon = match lang {
         Language::Russian => "Три маяка",
+        Language::English => "Three Beacons",
         Language::Persian => "سه فانوس",
     };
     let night_route = match lang {
         Language::Russian => "Ночной маршрут",
+        Language::English => "Night Route",
         Language::Persian => "مسیر شب",
     };
     if (credits / 300) % 2 == 0 {
@@ -823,6 +835,14 @@ mod tests {
     }
 
     #[test]
+    fn english_menu_is_fully_translated() {
+        let menu = main_menu_items(Language::English);
+        assert_eq!(menu[0].label, "New Game");
+        assert_eq!(menu[4].label, "Credits");
+        assert!(menu.iter().all(|item| !item.hint.is_empty()));
+    }
+
+    #[test]
     fn pause_menu_can_resume_save_load_and_return_to_main_menu() {
         let menu = pause_menu_items(ru());
         let actions: Vec<_> = menu.iter().map(|item| item.action).collect();
@@ -847,11 +867,12 @@ mod tests {
     }
 
     #[test]
-    fn language_screen_lists_both_native_names() {
+    fn language_screen_lists_all_native_names() {
         let items = language_menu_items(ru());
-        assert_eq!(items.len(), 2);
+        assert_eq!(items.len(), 3);
         assert_eq!(items[0].label, "Русский");
-        assert_eq!(items[1].label, "فارسی");
+        assert_eq!(items[1].label, "English");
+        assert_eq!(items[2].label, "فارسی");
         assert!(
             items
                 .iter()
@@ -961,7 +982,11 @@ mod tests {
         adjust_settings(&mut settings, SettingsRow::ShiftLock, 1);
         assert!(!settings.shift_lock);
         adjust_settings(&mut settings, SettingsRow::Language, 1);
+        assert_eq!(settings.language, Language::English);
+        adjust_settings(&mut settings, SettingsRow::Language, 1);
         assert_eq!(settings.language, Language::Persian);
+        adjust_settings(&mut settings, SettingsRow::Language, 1);
+        assert_eq!(settings.language, Language::Russian);
     }
 
     #[test]

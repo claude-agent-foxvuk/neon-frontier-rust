@@ -25,8 +25,7 @@ pub(super) fn simulate_pedestrians(
     let citizen_positions: Vec<Vec3> = citizens
         .iter()
         .map(|(_, citizen)| {
-            let phase = now * citizen.speed + citizen.phase;
-            let offset = phase.sin() * citizen.range;
+            let offset = citizen_offset(now, citizen.phase, citizen.speed, citizen.range);
             let along = if citizen.along_x { Vec3::X } else { Vec3::Z };
             citizen.origin + along * offset + citizen.displacement
         })
@@ -40,8 +39,14 @@ pub(super) fn simulate_pedestrians(
             continue;
         }
         let phase = now * citizen.speed + citizen.phase;
-        let offset = phase.sin() * citizen.range;
-        let direction = if phase.cos() >= 0.0 { 1.0 } else { -1.0 };
+        let offset = citizen_offset(now, citizen.phase, citizen.speed, citizen.range);
+        let ahead = citizen_offset(
+            now + 0.08,
+            citizen.phase,
+            citizen.speed,
+            citizen.range,
+        );
+        let direction = if ahead >= offset { 1.0 } else { -1.0 };
         let along = if citizen.along_x { Vec3::X } else { Vec3::Z };
         let base = citizen.origin + along * offset;
         let current = base + citizen.displacement;

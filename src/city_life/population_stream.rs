@@ -1,6 +1,6 @@
 use bevy::prelude::*;
 
-const POPULATION_STREAM_RADIUS: f32 = 96.0;
+const POPULATION_STREAM_RADIUS: f32 = 220.0;
 const TRAFFIC_STREAM_OFFSETS: [f32; 8] = [48.0, -48.0, 64.0, -64.0, 80.0, -80.0, 36.0, -36.0];
 const PEDESTRIAN_STREAM_OFFSETS: [f32; 8] = [28.0, -28.0, 40.0, -40.0, 52.0, -52.0, 64.0, -64.0];
 
@@ -232,7 +232,7 @@ mod population_stream_tests {
         });
         let car = world
             .spawn((
-                Transform::from_xyz(130.0, 0.48, 2.1),
+                Transform::from_xyz(260.0, 0.48, 2.1),
                 TrafficCar {
                     speed: 6.0,
                     direction: 1.0,
@@ -245,9 +245,9 @@ mod population_stream_tests {
             .id();
         let citizen = world
             .spawn((
-                Transform::from_xyz(130.0, 0.82, 7.0),
+                Transform::from_xyz(260.0, 0.82, 7.0),
                 Citizen {
-                    origin: Vec3::new(130.0, 0.82, 7.0),
+                    origin: Vec3::new(260.0, 0.82, 7.0),
                     phase: 1.0,
                     speed: 0.5,
                     range: 7.0,

@@ -690,6 +690,7 @@ fn menu_input(
     mut game: ResMut<Game>,
     mut probe: ResMut<PlayerProbe>,
     mut restore: ResMut<WorldRestore>,
+    mut cues: ResMut<crate::audio::AudioCue>,
     world: Res<WorldState>,
 ) {
     tick_notice(&mut game, real.delta_secs());
@@ -747,6 +748,7 @@ fn menu_input(
         return;
     }
     if let Some(action) = game.pending_action.take() {
+        cues.click = true;
         if screen == MenuScreen::Language && action == MenuAction::PickLanguage {
             let language = Language::ALL[game.menu_index.min(Language::ALL.len() - 1)];
             pick_language(&mut game, language);
@@ -870,8 +872,10 @@ fn on_entry_pointer_click(
     click: On<PointerClick>,
     entries: Query<&MenuEntryTag>,
     mut game: ResMut<Game>,
+    mut cues: ResMut<crate::audio::AudioCue>,
 ) {
     if let Ok(tag) = entries.get(click.entity) {
+        cues.click = true;
         game.menu_index = tag.index;
         if tag.direction == 0 {
             game.pending_action = Some(tag.action);
@@ -885,8 +889,12 @@ fn on_entry_pointer_over(
     over: On<PointerOver>,
     entries: Query<&MenuEntryTag>,
     mut game: ResMut<Game>,
+    mut cues: ResMut<crate::audio::AudioCue>,
 ) {
     if let Ok(tag) = entries.get(over.entity) {
+        if game.menu_index != tag.index {
+            cues.hover = true;
+        }
         game.menu_index = tag.index;
     }
 }
@@ -1044,10 +1052,19 @@ fn update_hud_panels(
             Without<HudNoticePanel>,
         ),
     >,
+    mut dynamic_tick: Local<f32>,
+    real: Res<Time<Real>>,
 ) {
     if !game.started {
         state.last_health = probe.health;
         return;
+    }
+    // Быстро меняющиеся значения (дистанция, скорость) обновляются 4 раза в
+    // секунду — этого достаточно для глаза и снимает нагрузку с текста.
+    *dynamic_tick += real.delta_secs();
+    let refresh_dynamic = *dynamic_tick >= 0.25;
+    if refresh_dynamic {
+        *dynamic_tick = 0.0;
     }
     if probe.health < state.last_health - 0.01 {
         state.hurt = 1.0;
@@ -1058,6 +1075,9 @@ fn update_hud_panels(
     let target = mission_target(game.stage, game.credits);
     let distance = Vec2::new(position.x - target.x, position.z - target.z).length();
     for (slot, mut text) in &mut slots {
+        if !refresh_dynamic && matches!(slot, HudSlot::Distance | HudSlot::Speed) {
+            continue;
+        }
         let value = match slot {
             HudSlot::Objective => ui::objective_title(
                 lang,

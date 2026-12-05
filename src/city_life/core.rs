@@ -16,7 +16,7 @@ const CAR_PASSING_OFFSET: f32 = CAR_BODY_RADIUS * 2.0 + 0.2;
 const CAR_STOP_SECONDS: f32 = 1.1;
 const OFFICER_BODY_RADIUS: f32 = 0.34;
 const OFFICER_SPEED: f32 = 5.2;
-const OFFICER_STOP_DISTANCE: f32 = 12.0;
+const OFFICER_STOP_DISTANCE: f32 = 8.5;
 const OFFICER_RETREAT_DISTANCE: f32 = 9.0;
 const POLICE_SHOT_MIN_DISTANCE: f32 = 8.0;
 const POLICE_SHOT_MAX_DISTANCE: f32 = 18.0;
@@ -140,6 +140,11 @@ impl Default for PlayerProbe {
         }
     }
 }
+
+/// Запрос на угон ближайшей машины: выставляется игрой по E и поглощается
+/// системой `hijack_nearest_vehicle`.
+#[derive(Resource, Default)]
+pub struct HijackRequest(pub bool);
 
 #[derive(Resource, Default)]
 pub struct TrafficBodies {
@@ -330,6 +335,78 @@ impl Plugin for CityLifePlugin {
             .add_systems(Startup, spawn_city_life)
             .add_systems(Update, simulate_city_life);
     }
+}
+
+/// Угон ближайшей машины (в том числе полицейской): игрок и машина меняются
+/// местами и раскраской, NPC продолжает свой путь уже из старой машины игрока.
+pub(super) fn hijack_nearest_vehicle(
+    mut request: ResMut<HijackRequest>,
+    probe: Res<PlayerProbe>,
+    mut game: ResMut<crate::Game>,
+    mut wanted: ResMut<WantedState>,
+    mut player_shell: Query<
+        &mut MeshMaterial3d<StandardMaterial>,
+        (With<crate::CarBodyShell>, Without<TrafficCar>, Without<PolicePatrol>),
+    >,
+    mut npcs: Query<
+        (
+            Entity,
+            &mut Transform,
+            &mut MeshMaterial3d<StandardMaterial>,
+            Has<PolicePatrol>,
+        ),
+        (Without<crate::CarBodyShell>, Without<crate::CarVisual>),
+    >,
+) {
+    if !request.0 {
+        return;
+    }
+    request.0 = false;
+    if !game.started || game.driving || game.paused {
+        return;
+    }
+    let player = Vec2::new(probe.position.x, probe.position.z);
+    let mut best: Option<(Entity, f32)> = None;
+    for (entity, transform, _, _) in npcs.iter() {
+        let distance =
+            Vec2::new(transform.translation.x, transform.translation.z).distance(player);
+        if distance <= 4.5 && best.is_none_or(|(_, best)| distance < best) {
+            best = Some((entity, distance));
+        }
+    }
+    let Some((entity, _)) = best else {
+        return;
+    };
+    let Ok((_, mut npc_transform, mut npc_material, is_police)) = npcs.get_mut(entity) else {
+        return;
+    };
+    let Some(mut shell) = player_shell.iter_mut().next() else {
+        return;
+    };
+
+    let npc_position = npc_transform.translation;
+    let (npc_yaw, _, _) = npc_transform.rotation.to_euler(bevy::math::EulerRot::YXZ);
+    let player_position = game.car;
+    let player_yaw = game.yaw;
+
+    npc_transform.translation = player_position;
+    npc_transform.rotation = Quat::from_rotation_y(player_yaw);
+    game.car = npc_position;
+    game.yaw = npc_yaw;
+    game.speed = 0.0;
+    game.lateral_speed = 0.0;
+    game.steering = 0.0;
+    game.player = game.car;
+    std::mem::swap(&mut npc_material.0, &mut shell.0);
+    if is_police {
+        wanted.report_incident();
+    }
+    game.notice = crate::i18n::t(
+        game.settings.language,
+        crate::i18n::Message::NoticeCarStolen,
+    )
+    .to_string();
+    game.notice_timer = 3.0;
 }
 
 fn traffic_rotation(along_x: bool, direction: f32) -> Quat {
@@ -534,8 +611,13 @@ fn spawn_city_life(
 
     for road in 0..9 {
         let lane = road as f32 * ROAD_SPACING - 192.0;
-        let direction = if road % 2 == 0 { 1.0 } else { -1.0 };
-        let along_x = Vec3::new(-162.0 + road as f32 * 36.0, 0.48, lane + CAR_LANE_OFFSET);
+        for slot in 0..2 {
+            let direction = if (road + slot) % 2 == 0 { 1.0 } else { -1.0 };
+            let along_x = Vec3::new(
+                -162.0 + road as f32 * 36.0 + slot as f32 * 13.0,
+                0.48,
+                lane + CAR_LANE_OFFSET,
+            );
         commands
             .spawn((
                 Mesh3d(car_mesh.clone()),
@@ -569,8 +651,12 @@ fn spawn_city_life(
                     }
                 }
             });
-        let direction_z = -direction;
-        let along_z = Vec3::new(lane - CAR_LANE_OFFSET, 0.48, -154.0 + road as f32 * 34.0);
+            let direction_z = -direction;
+            let along_z = Vec3::new(
+                lane - CAR_LANE_OFFSET,
+                0.48,
+                -154.0 + road as f32 * 34.0 + slot as f32 * 13.0,
+            );
         commands
             .spawn((
                 Mesh3d(car_mesh.clone()),
@@ -605,17 +691,19 @@ fn spawn_city_life(
                     }
                 }
             });
+        }
     }
 
-    for index in 0..20 {
+    for index in 0..30 {
         let road = (index % 10) as f32;
-        let side = if index < 10 { 1.0 } else { -1.0 };
+        let side = if (index / 10) % 2 == 0 { 1.0 } else { -1.0 };
+        let slot = (index / 10) as f32 * 7.5;
         let lane = road * ROAD_SPACING - 192.0;
-        let along_x = index >= 7;
+        let along_x = (index / 3) % 2 == 0;
         let origin = if along_x {
-            Vec3::new(-144.0 + road * 31.0, 0.82, lane + side * SIDEWALK_OFFSET)
+            Vec3::new(-144.0 + road * 31.0 + slot, 0.82, lane + side * SIDEWALK_OFFSET)
         } else {
-            Vec3::new(lane + side * SIDEWALK_OFFSET, 0.82, -144.0 + road * 31.0)
+            Vec3::new(lane + side * SIDEWALK_OFFSET, 0.82, -144.0 + road * 31.0 + slot)
         };
         commands
             .spawn((
