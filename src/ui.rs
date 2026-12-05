@@ -691,6 +691,51 @@ pub fn mission_name(credits: u32, lang: Language) -> &'static str {
     }
 }
 
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub enum Weapon {
+    #[default]
+    Fists,
+    Pistol,
+}
+
+pub const WEAPON_MAG_SIZE: u32 = 12;
+
+impl Weapon {
+    pub fn name(self, lang: Language) -> &'static str {
+        match self {
+            Weapon::Fists => t(lang, Message::WeaponFists),
+            Weapon::Pistol => t(lang, Message::WeaponPistol),
+        }
+    }
+
+    pub fn next(self) -> Self {
+        match self {
+            Weapon::Fists => Weapon::Pistol,
+            Weapon::Pistol => Weapon::Fists,
+        }
+    }
+}
+
+pub fn weapon_line(lang: Language, weapon: Weapon, mag: u32, reloading: bool) -> String {
+    match weapon {
+        Weapon::Fists => format!(
+            "{} • {}",
+            weapon.name(lang),
+            t(lang, Message::WeaponFistsHint)
+        ),
+        Weapon::Pistol if reloading => format!(
+            "{} • {}",
+            weapon.name(lang),
+            t(lang, Message::WeaponReloading)
+        ),
+        Weapon::Pistol => format!(
+            "{} {mag}/{WEAPON_MAG_SIZE} • {}",
+            weapon.name(lang),
+            t(lang, Message::WeaponPistolHint)
+        ),
+    }
+}
+
 pub const MINIMAP_SIZE: f32 = 176.0;
 const MINIMAP_X_MIN: f32 = -235.0;
 const MINIMAP_X_MAX: f32 = 235.0;
@@ -1093,6 +1138,18 @@ mod tests {
         );
         assert_eq!(entry_value(first, &settings, ru()), "Качество");
         assert!(!entry_hint(first, &settings, ru()).is_empty());
+    }
+
+    #[test]
+    fn weapon_line_shows_fists_and_pistol_magazine_states() {
+        let fists = weapon_line(ru(), Weapon::Fists, 12, false);
+        assert!(fists.contains("Кулаки") && fists.contains("удар"));
+        let pistol = weapon_line(ru(), Weapon::Pistol, 7, false);
+        assert!(pistol.contains("Пистолет 7/12") && pistol.contains("перезарядка"));
+        let reloading = weapon_line(ru(), Weapon::Pistol, 0, true);
+        assert!(reloading.contains("перезарядка…"));
+        assert_eq!(Weapon::Fists.next(), Weapon::Pistol);
+        assert_eq!(Weapon::Pistol.next(), Weapon::Fists);
     }
 
     #[test]

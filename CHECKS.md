@@ -2,6 +2,12 @@
 
 Игровые функции — в `TODO.md`, реализованные возможности — в `FEATURES.md`, исходная структура — в `ENGINEERING.md`.
 
+## Локальная проверка пятой волны (2026-12-05)
+- Исправлен краш Windows CI smoke (`Parameter ResMut<HijackRequest> failed validation`): ресурс инициализируется в `CityLifePlugin`, добавлен регрессионный тест `city_life_plugin_initializes_every_resource_used_by_game_systems`.
+- Добавлено оружие (кулаки/пистолет, магазин 12, перезарядка R, переключение 1/2) с выстрелами через конвейер симуляции (`probe.shoot`, `SHOT_RANGE` 45 м), HUD-строкой оружия, прицелом, дульной вспышкой и процедурными звуками.
+- Модели переведены на гладкие примитивы (`src/models.rs`): люди из капсул/сфер, машины со сферическим кузовом и торами-шинами, пальмы с коническими стволами, фонари с конусами.
+- `cargo fmt --all -- --check` проходит; `cargo test --release --features bevy/debug` — все 259 тестов (253 + 6) зелёные, включая регрессионный тест инициализации ресурсов и новые тесты оружия/аудио. Нужен повторный Windows smoke.
+
 ## Локальная проверка четвёртой волны (2026-12-05)
 - Вылет `Out of Memory` (сборка `b4d20e2`, падение через ~44 с) разобран: исчерпание VRAM убивает текстуру шрифтового атласа, за чем следует лавина ошибок UI. Приняты меры: MSAA 4× заменён на FXAA (главный эконом VRAM), ошибки рендера переживаются через кастомный `RenderErrorHandler` (игра не выходит), в лог каждые 15 с пишется `neon-diag: images=… materials=… meshes=… entities=…`, тексты обновляются только при изменениях, дистанция/скорость — 4 Гц, анимация материалов — 10 Гц. Если вылет повторится — лог с `neon-diag` покажет растущий счётчик.
 - Полиция без телепортации: резервные крейсеры едут с постов (`high_wanted_response_cruisers_leave_posts_and_approach_the_player`, `high_wanted_reserve_response_drives_from_the_post_toward_the_player`, `high_wanted_response_drives_toward_players_at_all_four_world_edges`, `reserve_response_never_follows_the_player_onto_the_sand`); офицеры выходят из двух патрулей с дистанции 30 м и возвращаются автоматически.

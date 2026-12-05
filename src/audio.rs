@@ -121,6 +121,32 @@ pub fn chime() -> Vec<f32> {
     samples
 }
 
+pub fn gunshot() -> Vec<f32> {
+    let len = seconds(0.30);
+    (0..len)
+        .map(|i| {
+            let t = i as f32 / SAMPLE_RATE as f32;
+            let crack = smooth_noise(i, 71, 2) * 1.05 * (-t * 42.0).exp();
+            let thump = sine(74.0, t) * 0.75 * (-t * 18.0).exp();
+            let snap = sine(1850.0, t) * 0.35 * (-t * 120.0).exp();
+            (crack + thump + snap) * 0.62
+        })
+        .collect()
+}
+
+pub fn reload_sound() -> Vec<f32> {
+    let len = seconds(0.34);
+    (0..len)
+        .map(|i| {
+            let t = i as f32 / SAMPLE_RATE as f32;
+            let click_a = sine(1250.0, t) * 0.30 * (-((t - 0.02).abs()) * 60.0).exp();
+            let click_b = sine(880.0, t) * 0.36 * (-((t - 0.18).abs()) * 45.0).exp();
+            let slide = smooth_noise(i, 77, 6) * 0.12 * (-((t - 0.10).abs()) * 16.0).exp();
+            (click_a + click_b + slide) * 0.75
+        })
+        .collect()
+}
+
 pub fn siren_loop() -> Vec<f32> {
     let len = seconds(1.5);
     (0..len)
@@ -225,6 +251,8 @@ pub struct AudioCue {
     pub punch: bool,
     pub impact: bool,
     pub reward: bool,
+    pub shot: bool,
+    pub reload: bool,
 }
 
 #[derive(Resource)]
@@ -234,6 +262,8 @@ pub struct GameAudio {
     pub punch: Handle<AudioSource>,
     pub impact: Handle<AudioSource>,
     pub reward: Handle<AudioSource>,
+    pub shot: Handle<AudioSource>,
+    pub reload: Handle<AudioSource>,
 }
 
 pub struct GameAudioPlugin;
@@ -263,6 +293,8 @@ fn setup_audio(mut commands: Commands, mut sources: ResMut<Assets<AudioSource>>)
         punch: load(punch()),
         impact: load(impact()),
         reward: load(chime()),
+        shot: load(gunshot()),
+        reload: load(reload_sound()),
     };
     commands.spawn((
         AudioPlayer(load(music_loop())),
@@ -311,6 +343,8 @@ fn play_audio_cues(
         (pending.punch, &audio.punch),
         (pending.impact, &audio.impact),
         (pending.reward, &audio.reward),
+        (pending.shot, &audio.shot),
+        (pending.reload, &audio.reload),
     ] {
         if play && game.settings.sound {
             commands.spawn((
@@ -392,6 +426,8 @@ mod tests {
             ("punch", punch()),
             ("impact", impact()),
             ("chime", chime()),
+            ("gunshot", gunshot()),
+            ("reload", reload_sound()),
             ("siren", siren_loop()),
             ("engine", engine_loop()),
             ("music", music_loop()),

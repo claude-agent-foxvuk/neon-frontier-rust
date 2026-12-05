@@ -16,6 +16,7 @@ fn simulate_vehicle_pedestrian_contact(position: Vec3, forward: Vec3) -> WorldSn
         forward,
         in_vehicle: true,
         punch: false,
+        shoot: false,
         health: 100.0,
     });
     world.init_resource::<TrafficBodies>();
@@ -59,6 +60,7 @@ fn live_walking_player_and_citizen_separate_by_obb_without_wanted() {
         forward: Vec3::NEG_Z,
         in_vehicle: false,
         punch: false,
+        shoot: false,
         health: 100.0,
     });
     world.init_resource::<TrafficBodies>();
@@ -113,6 +115,7 @@ fn live_traffic_stops_before_walking_player_obb_without_wanted() {
         forward: Vec3::NEG_Z,
         in_vehicle: false,
         punch: false,
+        shoot: false,
         health: 100.0,
     });
     world.init_resource::<TrafficBodies>();

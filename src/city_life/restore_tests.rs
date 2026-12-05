@@ -229,6 +229,7 @@ fn live_traffic_starts_a_safe_pass_around_ahead_player_vehicle() {
         forward: Vec3::NEG_Z,
         in_vehicle: true,
         punch: false,
+        shoot: false,
         health: 100.0,
     });
     world.init_resource::<TrafficBodies>();
@@ -281,6 +282,7 @@ fn live_traffic_obb_contact_knocks_down_and_damages_a_pedestrian() {
         forward: Vec3::NEG_Z,
         in_vehicle: false,
         punch: false,
+        shoot: false,
         health: 100.0,
     });
     world.init_resource::<TrafficBodies>();

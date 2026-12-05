@@ -237,6 +237,21 @@ impl Language {
             (Language::English, Message::ValueNight) => "Night",
 
             // ── HUD ──────────────────────────────────────────────────────
+            (Language::Russian, Message::WeaponFists) => "Кулаки",
+            (Language::English, Message::WeaponFists) => "Fists",
+            (Language::Persian, Message::WeaponFists) => "مشت",
+            (Language::Russian, Message::WeaponPistol) => "Пистолет",
+            (Language::English, Message::WeaponPistol) => "Pistol",
+            (Language::Persian, Message::WeaponPistol) => "تپانچه",
+            (Language::Russian, Message::WeaponReloading) => "перезарядка…",
+            (Language::English, Message::WeaponReloading) => "reloading…",
+            (Language::Persian, Message::WeaponReloading) => "در حال بارگذاری…",
+            (Language::Russian, Message::WeaponFistsHint) => "F — удар",
+            (Language::English, Message::WeaponFistsHint) => "F — punch",
+            (Language::Persian, Message::WeaponFistsHint) => "F — ضربه",
+            (Language::Russian, Message::WeaponPistolHint) => "F — выстрел • R — перезарядка",
+            (Language::English, Message::WeaponPistolHint) => "F — fire • R — reload",
+            (Language::Persian, Message::WeaponPistolHint) => "F — شلیک • R — بارگذاری",
             (Language::Russian, Message::HudHealth) => "Здоровье",
             (Language::Persian, Message::HudHealth) => "سلامتی",
             (Language::English, Message::HudHealth) => "Health",
@@ -558,6 +573,11 @@ pub enum Message {
     PromptPaused,
     HelpLine,
     ShiftLockHudOn,
+    WeaponFists,
+    WeaponPistol,
+    WeaponReloading,
+    WeaponFistsHint,
+    WeaponPistolHint,
     ControlsBody,
     CreditsBody,
     NoticeSaved,
@@ -588,7 +608,7 @@ pub enum Message {
 
 impl Message {
     /// Полный список ключей — для тестов покрытия перевода.
-    pub const ALL: [Message; 100] = [
+    pub const ALL: [Message; 105] = [
         Message::MenuNewGame,
         Message::MenuLoadGame,
         Message::MenuSettings,
@@ -663,6 +683,11 @@ impl Message {
         Message::PromptPaused,
         Message::HelpLine,
         Message::ShiftLockHudOn,
+        Message::WeaponFists,
+        Message::WeaponPistol,
+        Message::WeaponReloading,
+        Message::WeaponFistsHint,
+        Message::WeaponPistolHint,
         Message::ControlsBody,
         Message::CreditsBody,
         Message::NoticeSaved,

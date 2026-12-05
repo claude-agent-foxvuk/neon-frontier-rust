@@ -8,6 +8,7 @@ pub(super) fn simulate_pedestrians(
     player_vehicle_body: &Option<Body>,
     player_contact_body: &Body,
     punching: bool,
+    shooting: bool,
     in_vehicle: bool,
     knock_events: &[(usize, Vec3)],
     citizens: &mut Query<
@@ -102,6 +103,14 @@ pub(super) fn simulate_pedestrians(
             if aim > PUNCH_CONE || player_distance < BODY_PUSH {
                 impact_velocity = to_citizen.normalize() * PUNCH_KNOCK + Vec3::Y * KNOCK_LIFT;
                 impact_damage = 1.0;
+                player_incident = true;
+            }
+        } else if shooting && player_distance < SHOT_RANGE && player_distance > 1.0e-4 {
+            let to_citizen = Vec3::new(current.x - player.x, 0.0, current.z - player.z);
+            let aim = to_citizen.normalize().dot(player_forward);
+            if aim > SHOT_CONE {
+                impact_velocity = to_citizen.normalize() * SHOT_KNOCK + Vec3::Y * KNOCK_LIFT;
+                impact_damage = CITIZEN_HEALTH;
                 player_incident = true;
             }
         }

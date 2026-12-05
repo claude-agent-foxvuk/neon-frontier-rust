@@ -198,6 +198,7 @@ mod officer_reinforcement_tests {
             forward: Vec3::NEG_Z,
             in_vehicle: true,
             punch: false,
+            shoot: false,
             health: 100.0,
         });
         let mut wanted = WantedState::default();
@@ -349,6 +350,7 @@ mod officer_reinforcement_tests {
             forward: Vec3::NEG_Z,
             in_vehicle: true,
             punch: false,
+            shoot: false,
             health: 100.0,
         });
         let mut wanted = WantedState::default();

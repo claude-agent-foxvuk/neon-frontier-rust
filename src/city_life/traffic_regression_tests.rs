@@ -68,6 +68,7 @@ fn live_city_simulation_separates_crossing_traffic_vehicles_by_obb() {
         forward: Vec3::NEG_Z,
         in_vehicle: false,
         punch: false,
+        shoot: false,
         health: 100.0,
     });
     world.init_resource::<TrafficBodies>();
@@ -137,6 +138,7 @@ fn live_traffic_collision_knocks_down_pedestrian_without_wanted_for_player() {
         forward: Vec3::NEG_Z,
         in_vehicle: false,
         punch: false,
+        shoot: false,
         health: 100.0,
     });
     world.init_resource::<TrafficBodies>();
@@ -196,6 +198,7 @@ fn live_player_vehicle_collision_knocks_down_pedestrian_and_raises_wanted_level(
         forward: Vec3::NEG_Z,
         in_vehicle: true,
         punch: false,
+        shoot: false,
         health: 100.0,
     });
     world.init_resource::<TrafficBodies>();
@@ -243,6 +246,7 @@ fn live_walking_player_and_pedestrian_separate_without_wanted_level() {
         forward: Vec3::NEG_Z,
         in_vehicle: false,
         punch: false,
+        shoot: false,
         health: 100.0,
     });
     world.init_resource::<TrafficBodies>();
@@ -292,6 +296,7 @@ fn live_coincident_pedestrians_separate_symmetrically_and_remain_stable() {
         forward: Vec3::NEG_Z,
         in_vehicle: false,
         punch: false,
+        shoot: false,
         health: 100.0,
     });
     world.init_resource::<TrafficBodies>();
@@ -356,6 +361,7 @@ fn live_traffic_brakes_before_the_player_vehicle_obb() {
         forward: Vec3::NEG_Z,
         in_vehicle: true,
         punch: false,
+        shoot: false,
         health: 100.0,
     });
     world.init_resource::<TrafficBodies>();
@@ -400,6 +406,7 @@ fn live_police_collision_world() -> World {
         forward: Vec3::NEG_Z,
         in_vehicle: false,
         punch: false,
+        shoot: false,
         health: 100.0,
     });
     world.init_resource::<TrafficBodies>();
@@ -522,6 +529,7 @@ fn live_traffic_pair_separation_uses_free_side_next_to_building() {
         forward: Vec3::NEG_Z,
         in_vehicle: false,
         punch: false,
+        shoot: false,
         health: 100.0,
     });
     world.init_resource::<TrafficBodies>();
@@ -594,6 +602,7 @@ fn live_traffic_brakes_before_the_parked_vehicle_using_its_real_obb() {
         forward: Vec3::NEG_Z,
         in_vehicle: false,
         punch: false,
+        shoot: false,
         health: 100.0,
     });
     world.init_resource::<TrafficBodies>();

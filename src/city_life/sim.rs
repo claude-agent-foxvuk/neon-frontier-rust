@@ -90,6 +90,7 @@ pub(super) fn simulate_city_life(
         Some(vehicle_body_from_forward(probe.vehicle_position, forward))
     };
     let punching = probe.punch;
+    let shooting = probe.shoot;
     let player_forward = if probe.forward.length_squared() > 1.0e-6 {
         probe.forward.normalize()
     } else {
@@ -140,6 +141,7 @@ pub(super) fn simulate_city_life(
         &player_vehicle_body,
         &player_contact_body,
         punching,
+        shooting,
         probe.in_vehicle,
         &knock_events,
         &mut citizens,
@@ -185,6 +187,7 @@ pub(super) fn simulate_city_life(
         })
     }));
     probe.punch = false;
+    probe.shoot = false;
 
     let mut snapshot = WorldSnapshot {
         health: probe.health,

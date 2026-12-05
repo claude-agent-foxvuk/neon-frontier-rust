@@ -120,10 +120,9 @@ pub(super) fn spawn_reserve_cruisers(
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
 ) {
-    let body_mesh = meshes.add(Cuboid::new(1.9, 0.85, 3.6));
-    let cabin_mesh = meshes.add(Cuboid::new(1.45, 0.52, 1.8));
-    let lightbar_mesh = meshes.add(Cuboid::new(0.95, 0.12, 0.24));
-    let lamp_mesh = meshes.add(Cuboid::new(0.30, 0.14, 0.22));
+    let car_meshes = crate::models::CarMeshes::new(&mut meshes);
+    let lightbar_mesh = meshes.add(Capsule3d::new(0.07, 0.34));
+    let lamp_mesh = meshes.add(Sphere::new(0.12));
     let body_material = materials.add(StandardMaterial {
         base_color: Color::srgb(0.025, 0.07, 0.15),
         metallic: 0.62,
@@ -163,30 +162,32 @@ pub(super) fn spawn_reserve_cruisers(
             ))
             .id();
         commands.entity(cruiser).with_children(|parent| {
-            parent.spawn((
-                Mesh3d(body_mesh.clone()),
-                MeshMaterial3d(body_material.clone()),
-                Transform::default(),
-            ));
-            parent.spawn((
-                Mesh3d(cabin_mesh.clone()),
-                MeshMaterial3d(glass_material.clone()),
-                Transform::from_xyz(0.0, 0.56, 0.05),
-            ));
+            crate::models::spawn_car_body(
+                parent,
+                &car_meshes,
+                body_material.clone(),
+                glass_material.clone(),
+                bar_material.clone(),
+                bar_material.clone(),
+                bar_material.clone(),
+                red_material.clone(),
+                blue_material.clone(),
+                false,
+            );
             parent.spawn((
                 Mesh3d(lightbar_mesh.clone()),
                 MeshMaterial3d(bar_material.clone()),
-                Transform::from_xyz(0.0, 0.86, -0.05),
+                Transform::from_xyz(0.0, 1.18, -0.10),
             ));
             parent.spawn((
                 Mesh3d(lamp_mesh.clone()),
                 MeshMaterial3d(red_material.clone()),
-                Transform::from_xyz(-0.29, 0.90, -0.05),
+                Transform::from_xyz(-0.30, 1.28, -0.10),
             ));
             parent.spawn((
                 Mesh3d(lamp_mesh.clone()),
                 MeshMaterial3d(blue_material.clone()),
-                Transform::from_xyz(0.29, 0.90, -0.05),
+                Transform::from_xyz(0.30, 1.28, -0.10),
             ));
         });
     }
@@ -388,6 +389,7 @@ mod tests {
             forward: Vec3::NEG_Z,
             in_vehicle: false,
             punch: false,
+            shoot: false,
             health: 100.0,
         });
         world.insert_resource(TrafficBodies::default());
@@ -475,6 +477,7 @@ mod tests {
             forward: Vec3::NEG_Z,
             in_vehicle: false,
             punch: false,
+            shoot: false,
             health: 100.0,
         });
 

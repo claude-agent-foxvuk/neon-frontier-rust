@@ -259,6 +259,7 @@ mod base {
                 forward: Vec3::NEG_Z,
                 in_vehicle: true,
                 punch: false,
+                shoot: false,
                 health: 100.0,
             });
             let mut wanted = WantedState::default();
@@ -401,6 +402,20 @@ mod plugin_tests {
     use super::*;
     use bevy::time::Virtual;
     use std::time::Duration;
+
+    #[test]
+    fn city_life_plugin_initializes_every_resource_used_by_game_systems() {
+        // Регрессия: отсутствующий ресурс ронял `controls` при запуске (CI smoke).
+        let mut app = App::new();
+        app.insert_resource(Time::<Virtual>::default());
+        app.insert_resource(Time::<()>::default());
+        app.insert_resource(crate::Game::default());
+        app.add_plugins(CityLifePlugin);
+        assert!(app.world().get_resource::<HijackRequest>().is_some());
+        assert!(app.world().get_resource::<PlayerProbe>().is_some());
+        assert!(app.world().get_resource::<TrafficBodies>().is_some());
+        assert!(app.world().get_resource::<WantedState>().is_some());
+    }
 
     #[test]
     fn city_life_plugin_pauses_menu_clock_and_resumes_after_start() {

@@ -47,6 +47,7 @@ fn reserve_cruiser_keeps_closing_on_player_after_high_wanted_spawn() {
         forward: Vec3::NEG_Z,
         in_vehicle: false,
         punch: false,
+        shoot: false,
         health: 100.0,
     });
     world.insert_resource(TrafficBodies::default());

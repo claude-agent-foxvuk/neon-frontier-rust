@@ -17,6 +17,7 @@ fn live_overlapping_pedestrians_separate_by_obb_without_wanted_level() {
         forward: Vec3::NEG_Z,
         in_vehicle: false,
         punch: false,
+        shoot: false,
         health: 100.0,
     });
     world.init_resource::<TrafficBodies>();
@@ -72,6 +73,7 @@ fn live_traffic_car_stops_clear_of_building_obb() {
         forward: Vec3::NEG_Z,
         in_vehicle: false,
         punch: false,
+        shoot: false,
         health: 100.0,
     });
     world.init_resource::<TrafficBodies>();
@@ -116,6 +118,7 @@ fn live_citizen_path_and_knockback_stop_before_water() {
         forward: Vec3::NEG_Z,
         in_vehicle: false,
         punch: false,
+        shoot: false,
         health: 100.0,
     });
     world.init_resource::<TrafficBodies>();
@@ -173,6 +176,7 @@ fn live_npc_traffic_stops_before_the_sand_and_north_water() {
         forward: Vec3::NEG_Z,
         in_vehicle: false,
         punch: false,
+        shoot: false,
         health: 100.0,
     });
     world.init_resource::<TrafficBodies>();

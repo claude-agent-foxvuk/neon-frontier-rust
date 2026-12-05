@@ -38,6 +38,7 @@ fn live_patrol_deploys_a_foot_officer_only_after_approaching_the_player() {
         forward: Vec3::NEG_Z,
         in_vehicle: false,
         punch: false,
+        shoot: false,
         health: 100.0,
     });
     let mut wanted = WantedState::default();
@@ -315,6 +316,7 @@ fn live_traffic_pair_separation_respects_pedestrian_bodies() {
         forward: Vec3::NEG_Z,
         in_vehicle: false,
         punch: false,
+        shoot: false,
         health: 100.0,
     });
     world.init_resource::<TrafficBodies>();

@@ -369,9 +369,14 @@ fn spawn_north_coast(
         Transform::from_xyz(0.0, 0.04, NORTH_WATER_START + NORTH_WATER_DEPTH * 0.5),
     ));
 
-    let trunk_mesh = meshes.add(Cylinder::new(0.18, 3.4));
-    let frond_mesh = meshes.add(Cuboid::new(2.3, 0.07, 0.52));
-    let coconut_mesh = meshes.add(Sphere::new(0.17));
+    let nature = crate::models::NatureMeshes::new(meshes);
+    let trunk_mesh = meshes.add(ConicalFrustum {
+        radius_top: 0.13,
+        radius_bottom: 0.24,
+        height: 3.4,
+    });
+    let frond_mesh = nature.frond.clone();
+    let coconut_mesh = nature.coconut.clone();
     let trunk_material = materials.add(StandardMaterial {
         base_color: Color::srgb(0.42, 0.27, 0.14),
         perceptual_roughness: 0.92,

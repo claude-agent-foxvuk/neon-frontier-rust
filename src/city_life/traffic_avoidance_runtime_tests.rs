@@ -14,6 +14,7 @@ fn live_traffic_passes_a_stationary_player_car_when_lane_is_clear() {
         forward: Vec3::X,
         in_vehicle: true,
         punch: false,
+        shoot: false,
         health: 100.0,
     });
     world.init_resource::<TrafficBodies>();
@@ -123,6 +124,7 @@ fn live_head_on_traffic_cars_both_leave_their_approach_without_mutual_deadlock()
         forward: Vec3::NEG_Z,
         in_vehicle: false,
         punch: false,
+        shoot: false,
         health: 100.0,
     });
     world.init_resource::<TrafficBodies>();
@@ -207,6 +209,7 @@ fn live_crossing_traffic_cars_both_clear_the_intersection_without_deadlock() {
         forward: Vec3::NEG_Z,
         in_vehicle: false,
         punch: false,
+        shoot: false,
         health: 100.0,
     });
     world.init_resource::<TrafficBodies>();
@@ -291,6 +294,7 @@ fn live_four_way_traffic_does_not_deadlock_when_all_approaches_arrive_together()
         forward: Vec3::NEG_Z,
         in_vehicle: false,
         punch: false,
+        shoot: false,
         health: 100.0,
     });
     world.init_resource::<TrafficBodies>();

@@ -34,6 +34,9 @@ const MAX_KNOCK_OFFSET: f32 = 10.0;
 const PUNCH_RANGE: f32 = 2.8;
 const PUNCH_CONE: f32 = 0.35;
 const PUNCH_KNOCK: f32 = 9.5;
+const SHOT_RANGE: f32 = 45.0;
+const SHOT_CONE: f32 = 0.985;
+const SHOT_KNOCK: f32 = 6.0;
 const FALL_TILT: f32 = 0.55;
 const CITIZEN_HEALTH: f32 = 3.0;
 const WANTED_DECAY_START: f32 = 18.0;
@@ -125,6 +128,7 @@ pub struct PlayerProbe {
     pub forward: Vec3,
     pub in_vehicle: bool,
     pub punch: bool,
+    pub shoot: bool,
     pub health: f32,
 }
 
@@ -136,6 +140,7 @@ impl Default for PlayerProbe {
             forward: Vec3::NEG_Z,
             in_vehicle: false,
             punch: false,
+            shoot: false,
             health: 100.0,
         }
     }
@@ -328,6 +333,7 @@ pub struct CityLifePlugin;
 impl Plugin for CityLifePlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<PlayerProbe>()
+            .init_resource::<HijackRequest>()
             .init_resource::<TrafficBodies>()
             .init_resource::<WantedState>()
             .init_resource::<WorldState>()
@@ -344,19 +350,12 @@ pub(super) fn hijack_nearest_vehicle(
     probe: Res<PlayerProbe>,
     mut game: ResMut<crate::Game>,
     mut wanted: ResMut<WantedState>,
-    mut player_shell: Query<
-        &mut MeshMaterial3d<StandardMaterial>,
-        (With<crate::CarBodyShell>, Without<TrafficCar>, Without<PolicePatrol>),
-    >,
+    player_roots: Query<&Children, With<crate::CarVisual>>,
     mut npcs: Query<
-        (
-            Entity,
-            &mut Transform,
-            &mut MeshMaterial3d<StandardMaterial>,
-            Has<PolicePatrol>,
-        ),
-        (Without<crate::CarBodyShell>, Without<crate::CarVisual>),
+        (Entity, &mut Transform, &Children, Has<PolicePatrol>),
+        (Or<(With<TrafficCar>, With<PolicePatrol>)>, Without<crate::CarVisual>),
     >,
+    mut shells: Query<&mut MeshMaterial3d<StandardMaterial>, With<crate::CarShell>>,
 ) {
     if !request.0 {
         return;
@@ -377,10 +376,17 @@ pub(super) fn hijack_nearest_vehicle(
     let Some((entity, _)) = best else {
         return;
     };
-    let Ok((_, mut npc_transform, mut npc_material, is_police)) = npcs.get_mut(entity) else {
+    let Ok((_, mut npc_transform, npc_children, is_police)) = npcs.get_mut(entity) else {
         return;
     };
-    let Some(mut shell) = player_shell.iter_mut().next() else {
+    let Some(player_children) = player_roots.iter().next() else {
+        return;
+    };
+    let find_shell = |children: &Children| children.iter().find(|child| shells.get(*child).is_ok());
+    let Some(npc_shell) = find_shell(npc_children) else {
+        return;
+    };
+    let Some(player_shell) = find_shell(player_children) else {
         return;
     };
 
@@ -397,7 +403,16 @@ pub(super) fn hijack_nearest_vehicle(
     game.lateral_speed = 0.0;
     game.steering = 0.0;
     game.player = game.car;
-    std::mem::swap(&mut npc_material.0, &mut shell.0);
+
+    // Обмен раскраской кузовов — видимая часть угона.
+    if let Ok([mut player_shell_material, mut npc_shell_material]) =
+        shells.get_many_mut([player_shell, npc_shell])
+    {
+        std::mem::swap(
+            &mut player_shell_material.0,
+            &mut npc_shell_material.0,
+        );
+    }
     if is_police {
         wanted.report_incident();
     }
@@ -538,9 +553,8 @@ fn spawn_city_life(
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
 ) {
-    let car_mesh = meshes.add(Cuboid::new(1.9, 0.85, 3.6));
-    let car_wheel_mesh = meshes.add(Cylinder::new(0.30, 0.22));
-    let car_glass_mesh = meshes.add(Cuboid::new(1.62, 0.55, 1.7));
+    let car_meshes = crate::models::CarMeshes::new(&mut meshes);
+    let human = crate::models::HumanMeshes::new(&mut meshes);
     let traffic_glass = materials.add(StandardMaterial {
         base_color: Color::srgb(0.08, 0.14, 0.20),
         metallic: 0.8,
@@ -552,10 +566,30 @@ fn spawn_city_life(
         perceptual_roughness: 0.95,
         ..default()
     });
-    let citizen_mesh = meshes.add(Cuboid::new(0.48, 1.55, 0.42));
-    let citizen_head_mesh = meshes.add(Sphere::new(0.19));
-    let citizen_arm_mesh = meshes.add(Cuboid::new(0.13, 0.66, 0.15));
+    let traffic_trim = materials.add(StandardMaterial {
+        base_color: Color::srgb(0.18, 0.20, 0.23),
+        metallic: 0.7,
+        perceptual_roughness: 0.35,
+        ..default()
+    });
+    let traffic_rim = materials.add(StandardMaterial {
+        base_color: Color::srgb(0.62, 0.66, 0.72),
+        metallic: 0.88,
+        perceptual_roughness: 0.26,
+        ..default()
+    });
+    let traffic_headlight = materials.add(StandardMaterial {
+        base_color: Color::srgb(1.0, 0.95, 0.82),
+        emissive: LinearRgba::rgb(4.2, 3.8, 2.6),
+        ..default()
+    });
+    let traffic_taillight = materials.add(StandardMaterial {
+        base_color: Color::srgb(0.88, 0.06, 0.05),
+        emissive: LinearRgba::rgb(2.2, 0.05, 0.03),
+        ..default()
+    });
     let citizen_skin = materials.add(Color::srgb(0.82, 0.62, 0.48));
+    let citizen_hair = materials.add(Color::srgb(0.12, 0.09, 0.08));
     let car_colors = [
         Color::srgb(0.78, 0.20, 0.12),
         Color::srgb(0.12, 0.44, 0.72),
@@ -620,9 +654,8 @@ fn spawn_city_life(
             );
         commands
             .spawn((
-                Mesh3d(car_mesh.clone()),
-                MeshMaterial3d(car_materials[road % car_materials.len()].clone()),
                 Transform::from_translation(along_x).with_rotation(traffic_rotation(true, direction)),
+                Visibility::default(),
                 TrafficCar {
                     speed: 6.0 + (road % 3) as f32 * 1.2,
                     direction,
@@ -633,23 +666,18 @@ fn spawn_city_life(
                 },
             ))
             .with_children(|car| {
-                car.spawn((
-                    Mesh3d(car_glass_mesh.clone()),
-                    MeshMaterial3d(traffic_glass.clone()),
-                    Transform::from_xyz(0.0, 0.58, -0.1),
-                ));
-                for side in [-1.0_f32, 1.0] {
-                    for front in [-1.15_f32, 1.15] {
-                        car.spawn((
-                            Mesh3d(car_wheel_mesh.clone()),
-                            MeshMaterial3d(traffic_tire.clone()),
-                            Transform::from_xyz(side * 0.98, -0.13, front)
-                                .with_rotation(Quat::from_rotation_z(
-                                    std::f32::consts::FRAC_PI_2,
-                                )),
-                        ));
-                    }
-                }
+                crate::models::spawn_car_body(
+                    car,
+                    &car_meshes,
+                    car_materials[road % car_materials.len()].clone(),
+                    traffic_glass.clone(),
+                    traffic_trim.clone(),
+                    traffic_tire.clone(),
+                    traffic_rim.clone(),
+                    traffic_headlight.clone(),
+                    traffic_taillight.clone(),
+                    false,
+                );
             });
             let direction_z = -direction;
             let along_z = Vec3::new(
@@ -659,10 +687,9 @@ fn spawn_city_life(
             );
         commands
             .spawn((
-                Mesh3d(car_mesh.clone()),
-                MeshMaterial3d(car_materials[(road + 1) % car_materials.len()].clone()),
                 Transform::from_translation(along_z)
                     .with_rotation(traffic_rotation(false, direction_z)),
+                Visibility::default(),
                 TrafficCar {
                     speed: 6.6 + (road % 2) as f32 * 1.4,
                     direction: direction_z,
@@ -673,23 +700,18 @@ fn spawn_city_life(
                 },
             ))
             .with_children(|car| {
-                car.spawn((
-                    Mesh3d(car_glass_mesh.clone()),
-                    MeshMaterial3d(traffic_glass.clone()),
-                    Transform::from_xyz(0.0, 0.58, -0.1),
-                ));
-                for side in [-1.0_f32, 1.0] {
-                    for front in [-1.15_f32, 1.15] {
-                        car.spawn((
-                            Mesh3d(car_wheel_mesh.clone()),
-                            MeshMaterial3d(traffic_tire.clone()),
-                            Transform::from_xyz(side * 0.98, -0.13, front)
-                                .with_rotation(Quat::from_rotation_z(
-                                    std::f32::consts::FRAC_PI_2,
-                                )),
-                        ));
-                    }
-                }
+                crate::models::spawn_car_body(
+                    car,
+                    &car_meshes,
+                    car_materials[(road + 1) % car_materials.len()].clone(),
+                    traffic_glass.clone(),
+                    traffic_trim.clone(),
+                    traffic_tire.clone(),
+                    traffic_rim.clone(),
+                    traffic_headlight.clone(),
+                    traffic_taillight.clone(),
+                    false,
+                );
             });
         }
     }
@@ -705,10 +727,11 @@ fn spawn_city_life(
         } else {
             Vec3::new(lane + side * SIDEWALK_OFFSET, 0.82, -144.0 + road * 31.0 + slot)
         };
+        let clothing = citizen_materials[index % citizen_materials.len()].clone();
         commands
             .spawn((
-                Mesh3d(citizen_mesh.clone()),
-                MeshMaterial3d(citizen_materials[index % citizen_materials.len()].clone()),
+                Mesh3d(human.torso.clone()),
+                MeshMaterial3d(clothing.clone()),
                 Transform::from_translation(origin),
                 Citizen {
                     origin,
@@ -725,14 +748,19 @@ fn spawn_city_life(
             ))
             .with_children(|person| {
                 person.spawn((
-                    Mesh3d(citizen_head_mesh.clone()),
+                    Mesh3d(human.head.clone()),
                     MeshMaterial3d(citizen_skin.clone()),
-                    Transform::from_xyz(0.0, 0.96, 0.0),
+                    Transform::from_xyz(0.0, 0.62, 0.0),
                 ));
-                for side in [-0.32_f32, 0.32] {
+                person.spawn((
+                    Mesh3d(human.hair.clone()),
+                    MeshMaterial3d(citizen_hair.clone()),
+                    Transform::from_xyz(0.0, 0.68, 0.0).with_scale(Vec3::new(1.0, 0.62, 1.0)),
+                ));
+                for side in [-0.30_f32, 0.30] {
                     person.spawn((
-                        Mesh3d(citizen_arm_mesh.clone()),
-                        MeshMaterial3d(citizen_materials[index % citizen_materials.len()].clone()),
+                        Mesh3d(human.arm.clone()),
+                        MeshMaterial3d(clothing.clone()),
                         Transform::from_xyz(side, 0.18, 0.0),
                     ));
                 }
@@ -773,10 +801,8 @@ fn spawn_city_life(
         emissive: LinearRgba::rgb(9.0, 4.2, 0.35),
         ..default()
     });
-    let officer_mesh = meshes.add(Cuboid::new(0.56, 1.5, 0.44));
-    let officer_head_mesh = meshes.add(Cuboid::new(0.36, 0.36, 0.36));
-    let officer_gun_mesh = meshes.add(Cuboid::new(0.12, 0.12, 0.48));
-    let muzzle_flash_mesh = meshes.add(Cuboid::new(0.34, 0.34, 0.34));
+    let officer_gun_mesh = meshes.add(Capsule3d::new(0.05, 0.16));
+    let muzzle_flash_mesh = meshes.add(Sphere::new(0.17));
     let bar_mesh = meshes.add(Cuboid::new(0.45, 0.14, 0.32));
     let badge_mesh = meshes.add(Cuboid::new(0.08, 0.28, 0.68));
     let bar_base_mesh = meshes.add(Cuboid::new(1.16, 0.12, 0.38));
@@ -808,9 +834,8 @@ fn spawn_city_life(
         let center = Vec3::new(home.x, 0.48, home.y);
         let patrol = commands
             .spawn((
-                Mesh3d(car_mesh.clone()),
-                MeshMaterial3d(police_body.clone()),
                 Transform::from_translation(center),
+                Visibility::default(),
                 PolicePatrol {
                     home,
                     phase: index as f32 * 2.7,
@@ -818,56 +843,40 @@ fn spawn_city_life(
             ))
             .id();
         commands.entity(patrol).with_children(|parent| {
-            parent.spawn((
-                Mesh3d(car_glass_mesh.clone()),
-                MeshMaterial3d(traffic_glass.clone()),
-                Transform::from_xyz(0.0, 0.58, -0.1),
-            ));
-            for side in [-1.0_f32, 1.0] {
-                for front in [-1.15_f32, 1.15] {
-                    parent.spawn((
-                        Mesh3d(car_wheel_mesh.clone()),
-                        MeshMaterial3d(traffic_tire.clone()),
-                        Transform::from_xyz(side * 0.98, -0.13, front)
-                            .with_rotation(Quat::from_rotation_z(std::f32::consts::FRAC_PI_2)),
-                    ));
-                }
-                parent.spawn((
-                    Mesh3d(police_stripe_mesh.clone()),
-                    MeshMaterial3d(police_white.clone()),
-                    Transform::from_xyz(side * 0.97, 0.06, 0.0),
-                ));
-                parent.spawn((
-                    Mesh3d(badge_mesh.clone()),
-                    MeshMaterial3d(if side > 0.0 {
-                        blue_light.clone()
-                    } else {
-                        red_light.clone()
-                    }),
-                    Transform::from_translation(Vec3::new(side * 0.97, 0.34, 0.0)),
-                ));
-                parent.spawn((
-                    Mesh3d(police_spotlight_mesh.clone()),
-                    MeshMaterial3d(police_spotlight.clone()),
-                    Transform::from_xyz(side * 0.86, 0.62, 1.02),
-                ));
-            }
-            parent.spawn((
-                Mesh3d(bar_base_mesh.clone()),
-                MeshMaterial3d(police_chrome.clone()),
-                Transform::from_translation(Vec3::new(0.0, 0.50, 0.0)),
-            ));
+            crate::models::spawn_car_body(
+                parent,
+                &car_meshes,
+                police_body.clone(),
+                traffic_glass.clone(),
+                police_chrome.clone(),
+                traffic_tire.clone(),
+                traffic_rim.clone(),
+                traffic_headlight.clone(),
+                red_light.clone(),
+                false,
+            );
+            crate::models::spawn_police_extras(
+                parent,
+                &car_meshes,
+                police_chrome.clone(),
+                police_white.clone(),
+                red_light.clone(),
+                blue_light.clone(),
+                police_spotlight.clone(),
+            );
             parent.spawn((
                 Mesh3d(bar_mesh.clone()),
                 MeshMaterial3d(red_light.clone()),
-                Transform::from_translation(Vec3::new(-0.28, 0.62, 0.0)),
+                Transform::from_translation(Vec3::new(-0.30, 1.30, -0.10))
+                    .with_scale(Vec3::new(1.2, 1.0, 1.0)),
                 Visibility::Hidden,
                 PoliceSirenLight { phase: 0.0 },
             ));
             parent.spawn((
                 Mesh3d(bar_mesh.clone()),
                 MeshMaterial3d(blue_light.clone()),
-                Transform::from_translation(Vec3::new(0.28, 0.62, 0.0)),
+                Transform::from_translation(Vec3::new(0.30, 1.30, -0.10))
+                    .with_scale(Vec3::new(1.2, 1.0, 1.0)),
                 Visibility::Hidden,
                 PoliceSirenLight {
                     phase: std::f32::consts::PI,
@@ -888,7 +897,7 @@ fn spawn_city_life(
         });
         let officer = commands
             .spawn((
-                Mesh3d(officer_mesh.clone()),
+                Mesh3d(human.torso.clone()),
                 MeshMaterial3d(officer_material.clone()),
                 Transform::from_translation(Vec3::new(home.x + 2.8, 0.82, home.y)),
                 Visibility::Hidden,
@@ -901,19 +910,32 @@ fn spawn_city_life(
             .id();
         commands.entity(officer).with_children(|parent| {
             parent.spawn((
-                Mesh3d(officer_head_mesh.clone()),
+                Mesh3d(human.head.clone()),
                 MeshMaterial3d(officer_skin.clone()),
-                Transform::from_translation(Vec3::new(0.0, 0.94, 0.0)),
+                Transform::from_xyz(0.0, 0.62, 0.0),
             ));
+            parent.spawn((
+                Mesh3d(human.hair.clone()),
+                MeshMaterial3d(officer_gun_material.clone()),
+                Transform::from_xyz(0.0, 0.69, 0.0).with_scale(Vec3::new(1.05, 0.55, 1.05)),
+            ));
+            for side in [-0.30_f32, 0.30] {
+                parent.spawn((
+                    Mesh3d(human.arm.clone()),
+                    MeshMaterial3d(officer_material.clone()),
+                    Transform::from_xyz(side, 0.18, 0.0),
+                ));
+            }
             parent.spawn((
                 Mesh3d(officer_gun_mesh.clone()),
                 MeshMaterial3d(officer_gun_material.clone()),
-                Transform::from_translation(Vec3::new(0.2, 0.42, 0.35)),
+                Transform::from_translation(Vec3::new(0.2, 0.32, 0.32))
+                    .with_rotation(Quat::from_rotation_x(std::f32::consts::FRAC_PI_2)),
             ));
             parent.spawn((
                 Mesh3d(muzzle_flash_mesh.clone()),
                 MeshMaterial3d(muzzle_flash_material.clone()),
-                Transform::from_translation(Vec3::new(0.2, 0.42, 0.72)),
+                Transform::from_translation(Vec3::new(0.2, 0.32, 0.62)),
                 Visibility::Hidden,
                 OfficerMuzzleFlash {
                     patrol_index: index,
@@ -938,9 +960,7 @@ fn spawn_city_life(
         ));
     }
 
-    let lamp_post_mesh = meshes.add(Cuboid::new(0.18, 6.2, 0.18));
-    let lamp_arm_mesh = meshes.add(Cuboid::new(1.2, 0.12, 0.12));
-    let lamp_head_mesh = meshes.add(Cuboid::new(0.42, 0.18, 0.36));
+    let nature = crate::models::NatureMeshes::new(&mut meshes);
     let lamp_post_material = materials.add(StandardMaterial {
         base_color: Color::srgb(0.08, 0.12, 0.17),
         metallic: 0.78,
@@ -963,22 +983,30 @@ fn spawn_city_life(
         let side_x = if position.x < 0.0 { -1.0 } else { 1.0 };
         let bulb = lamp_glow_materials[index % lamp_glow_materials.len()].clone();
         commands.spawn((
-            Mesh3d(lamp_post_mesh.clone()),
+            Mesh3d(nature.pole.clone()),
             MeshMaterial3d(lamp_post_material.clone()),
-            Transform::from_translation(position + Vec3::Y * 3.1),
+            Transform::from_translation(position + Vec3::Y * 3.1).with_scale(Vec3::new(1.0, 6.2, 1.0)),
         ));
         commands.spawn((
-            Mesh3d(lamp_arm_mesh.clone()),
+            Mesh3d(nature.arm.clone()),
             MeshMaterial3d(lamp_post_material.clone()),
             Transform::from_translation(
                 position + Vec3::Y * 6.0 + Vec3::new(-side_x * 0.42, 0.0, 0.0),
+            )
+            .with_rotation(Quat::from_rotation_z(std::f32::consts::FRAC_PI_2)),
+        ));
+        commands.spawn((
+            Mesh3d(nature.lamp_head.clone()),
+            MeshMaterial3d(lamp_post_material.clone()),
+            Transform::from_translation(
+                position + Vec3::Y * 5.92 + Vec3::new(-side_x * 0.95, 0.0, 0.0),
             ),
         ));
         commands.spawn((
-            Mesh3d(lamp_head_mesh.clone()),
+            Mesh3d(nature.bulb.clone()),
             MeshMaterial3d(bulb),
             Transform::from_translation(
-                position + Vec3::Y * 5.95 + Vec3::new(-side_x * 0.95, 0.0, 0.0),
+                position + Vec3::Y * 5.72 + Vec3::new(-side_x * 0.95, 0.0, 0.0),
             ),
         ));
     }

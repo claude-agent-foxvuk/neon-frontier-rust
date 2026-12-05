@@ -228,6 +228,7 @@ mod population_stream_tests {
             forward: Vec3::NEG_Z,
             in_vehicle: false,
             punch: false,
+            shoot: false,
             health: 100.0,
         });
         let car = world

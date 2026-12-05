@@ -67,6 +67,7 @@ enum HudSlot {
     Notice,
     Help,
     ShiftLock,
+    Weapon,
 }
 
 #[derive(Component, Clone, Copy)]
@@ -309,6 +310,8 @@ fn build_hud_tree(commands: &mut Commands, root: Entity, lang: Language) {
                         .insert(HudSlot::Help);
                     left.spawn(text_row("", 15.0, TEXT_PRIMARY))
                         .insert(HudSlot::Credits);
+                    left.spawn(text_row("", 13.0, ACCENT_MAGENTA))
+                        .insert(HudSlot::Weapon);
                     left.spawn((
                         bar_track(),
                         BackgroundColor(Color::srgba(0.10, 0.05, 0.07, 0.9)),
@@ -515,6 +518,31 @@ fn build_hud_tree(commands: &mut Commands, root: Entity, lang: Language) {
                         });
                     });
             });
+        // Прицел в центре экрана (виден только в игре — HUD скрыт в меню).
+        screen.spawn((
+            Node {
+                position_type: PositionType::Absolute,
+                left: Val::Percent(50.0),
+                top: Val::Percent(50.0),
+                width: px(2.0),
+                height: px(14.0),
+                margin: UiRect::axes(px(-1.0), px(-7.0)),
+                ..default()
+            },
+            BackgroundColor(Color::srgba(0.85, 0.95, 1.0, 0.75)),
+        ));
+        screen.spawn((
+            Node {
+                position_type: PositionType::Absolute,
+                left: Val::Percent(50.0),
+                top: Val::Percent(50.0),
+                width: px(14.0),
+                height: px(2.0),
+                margin: UiRect::axes(px(-7.0), px(-1.0)),
+                ..default()
+            },
+            BackgroundColor(Color::srgba(0.85, 0.95, 1.0, 0.75)),
+        ));
     });
 }
 
@@ -1117,6 +1145,7 @@ fn update_hud_panels(
                     String::new()
                 }
             }
+            HudSlot::Weapon => ui::weapon_line(lang, game.weapon, game.mag, game.reload > 0.0),
         };
         write_text(&mut text, value);
     }

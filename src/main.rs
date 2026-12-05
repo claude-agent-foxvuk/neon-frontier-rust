@@ -3,6 +3,7 @@ mod city_life;
 mod district_layout;
 mod i18n;
 mod menu;
+mod models;
 mod physics;
 mod procedural;
 mod save;
@@ -82,7 +83,13 @@ struct WheelSpin {
 struct CarBrakeLight;
 
 #[derive(Component)]
-struct CarBodyShell;
+struct CarShell;
+
+#[derive(Component)]
+struct PlayerPistol;
+
+#[derive(Component)]
+struct PlayerMuzzle;
 
 #[derive(Component)]
 struct HeadlightFlare;
@@ -129,6 +136,10 @@ struct Game {
     wheel_spin: f32,
     braking: bool,
     shake: f32,
+    weapon: ui::Weapon,
+    mag: u32,
+    reload: f32,
+    fire_cooldown: f32,
     stage: usize,
     credits: u32,
     world_time: f32,
@@ -168,6 +179,10 @@ impl Default for Game {
             wheel_spin: 0.0,
             braking: false,
             shake: 0.0,
+            weapon: ui::Weapon::Fists,
+            mag: ui::WEAPON_MAG_SIZE,
+            reload: 0.0,
+            fire_cooldown: 0.0,
             stage: 0,
             credits: 0,
             world_time: 0.32,
@@ -698,6 +713,169 @@ fn setup(
 
     spawn_world_boundaries(&mut commands, &mut meshes, &mut materials);
 
+    let human = models::HumanMeshes::new(&mut meshes);
+    commands
+        .spawn((
+            Transform::from_translation(game.player),
+            Visibility::default(),
+            PlayerVisual {
+                facing_yaw: game.player_facing_yaw,
+            },
+        ))
+        .with_children(|parent| {
+            parent.spawn((
+                Mesh3d(human.torso.clone()),
+                MeshMaterial3d(player_mat.clone()),
+                Transform::from_xyz(0.0, 0.30, 0.0),
+            ));
+            parent.spawn((
+                Mesh3d(human.head.clone()),
+                MeshMaterial3d(skin_mat.clone()),
+                Transform::from_xyz(0.0, 0.85, 0.0),
+            ));
+            parent.spawn((
+                Mesh3d(human.hair.clone()),
+                MeshMaterial3d(rubber.clone()),
+                Transform::from_xyz(0.0, 0.92, 0.0).with_scale(Vec3::new(1.0, 0.62, 1.0)),
+            ));
+            for side in [-1.0_f32, 1.0] {
+                parent
+                    .spawn((
+                        Transform::from_xyz(side * 0.36, 0.52, 0.0),
+                        Visibility::default(),
+                        Limb {
+                            phase_offset: if side < 0.0 {
+                                0.0
+                            } else {
+                                std::f32::consts::PI
+                            },
+                        },
+                    ))
+                    .with_children(|arm| {
+                        arm.spawn((
+                            Mesh3d(human.arm.clone()),
+                            MeshMaterial3d(player_mat.clone()),
+                            Transform::from_xyz(0.0, -0.28, 0.0),
+                        ));
+                    });
+            }
+            for side in [-1.0_f32, 1.0] {
+                parent
+                    .spawn((
+                        Transform::from_xyz(side * 0.15, -0.05, 0.0),
+                        Visibility::default(),
+                        Limb {
+                            phase_offset: if side < 0.0 {
+                                std::f32::consts::PI
+                            } else {
+                                0.0
+                            },
+                        },
+                    ))
+                    .with_children(|leg| {
+                        leg.spawn((
+                            Mesh3d(human.leg.clone()),
+                            MeshMaterial3d(glass.clone()),
+                            Transform::from_xyz(0.0, -0.37, 0.0),
+                        ));
+                    });
+            }
+            let pistol_grip = meshes.add(Cuboid::new(0.07, 0.14, 0.09));
+            let pistol_slide = meshes.add(Cuboid::new(0.075, 0.10, 0.30));
+            let muzzle_mesh = meshes.add(Sphere::new(0.09));
+            let pistol_metal = materials.add(StandardMaterial {
+                base_color: Color::srgb(0.09, 0.10, 0.12),
+                metallic: 0.82,
+                perceptual_roughness: 0.32,
+                ..default()
+            });
+            let muzzle_glow = materials.add(StandardMaterial {
+                base_color: Color::srgb(1.0, 0.82, 0.42),
+                emissive: LinearRgba::rgb(11.0, 6.2, 1.6),
+                ..default()
+            });
+            parent
+                .spawn((
+                    Transform::from_xyz(0.42, 0.26, 0.16),
+                    Visibility::Hidden,
+                    PlayerPistol,
+                ))
+                .with_children(|gun| {
+                    gun.spawn((
+                        Mesh3d(pistol_grip),
+                        MeshMaterial3d(pistol_metal.clone()),
+                        Transform::from_xyz(0.0, -0.10, -0.05)
+                            .with_rotation(Quat::from_rotation_x(0.35)),
+                    ));
+                    gun.spawn((
+                        Mesh3d(pistol_slide),
+                        MeshMaterial3d(pistol_metal),
+                        Transform::from_xyz(0.0, 0.02, 0.10),
+                    ));
+                    gun.spawn((
+                        Mesh3d(muzzle_mesh),
+                        MeshMaterial3d(muzzle_glow),
+                        Transform::from_xyz(0.0, 0.02, 0.30),
+                        Visibility::Hidden,
+                        PlayerMuzzle,
+                    ));
+                });
+        });
+
+    let car_meshes = models::CarMeshes::new(&mut meshes);
+    commands
+        .spawn((
+            Transform::from_translation(game.car),
+            Visibility::default(),
+            CarVisual,
+        ))
+        .with_children(|parent| {
+            models::spawn_car_body(
+                parent,
+                &car_meshes,
+                body.clone(),
+                glass.clone(),
+                rubber.clone(),
+                rubber.clone(),
+                roof_prop_material.clone(),
+                headlight.clone(),
+                taillight.clone(),
+                true,
+            );
+            for side in [-1.0_f32, 1.0] {
+                parent.spawn((
+                    Mesh3d(cube.clone()),
+                    MeshMaterial3d(taillight.clone()),
+                    Transform::from_xyz(side * 0.62, 0.10, PLAYER_TAILLIGHT_LOCAL_Z)
+                        .with_scale(Vec3::new(0.34, 0.16, 0.10)),
+                    CarBrakeLight,
+                ));
+                parent.spawn((
+                    Mesh3d(cube.clone()),
+                    MeshMaterial3d(reverse_off.clone()),
+                    Transform::from_xyz(side * 0.30, 0.10, PLAYER_TAILLIGHT_LOCAL_Z + 0.01)
+                        .with_scale(Vec3::new(0.22, 0.10, 0.10)),
+                    CarReverseLight,
+                ));
+                parent.spawn((
+                    SpotLight {
+                        color: Color::srgb(1.0, 0.95, 0.84),
+                        intensity: 0.0,
+                        range: 46.0,
+                        outer_angle: 0.62,
+                        inner_angle: 0.34,
+                        shadow_maps_enabled: false,
+                        ..default()
+                    },
+                    Transform::from_xyz(side * 0.62, 0.24, PLAYER_HEADLIGHT_LOCAL_Z - 0.30)
+                        .with_rotation(Quat::from_rotation_x(-0.14)),
+                    HeadlightFlare,
+                ));
+            }
+        });
+
+    spawn_world_boundaries(&mut commands, &mut meshes, &mut materials);
+
     commands
         .spawn((
             Transform::from_translation(game.player),
@@ -761,6 +939,46 @@ fn setup(
                         ));
                     });
             }
+            let pistol_grip = meshes.add(Cuboid::new(0.07, 0.14, 0.09));
+            let pistol_slide = meshes.add(Cuboid::new(0.075, 0.10, 0.30));
+            let muzzle_mesh = meshes.add(Sphere::new(0.09));
+            let pistol_metal = materials.add(StandardMaterial {
+                base_color: Color::srgb(0.09, 0.10, 0.12),
+                metallic: 0.82,
+                perceptual_roughness: 0.32,
+                ..default()
+            });
+            let muzzle_glow = materials.add(StandardMaterial {
+                base_color: Color::srgb(1.0, 0.82, 0.42),
+                emissive: LinearRgba::rgb(11.0, 6.2, 1.6),
+                ..default()
+            });
+            parent
+                .spawn((
+                    Transform::from_xyz(0.42, 0.26, 0.16),
+                    Visibility::Hidden,
+                    PlayerPistol,
+                ))
+                .with_children(|gun| {
+                    gun.spawn((
+                        Mesh3d(pistol_grip),
+                        MeshMaterial3d(pistol_metal.clone()),
+                        Transform::from_xyz(0.0, -0.10, -0.05)
+                            .with_rotation(Quat::from_rotation_x(0.35)),
+                    ));
+                    gun.spawn((
+                        Mesh3d(pistol_slide),
+                        MeshMaterial3d(pistol_metal),
+                        Transform::from_xyz(0.0, 0.02, 0.10),
+                    ));
+                    gun.spawn((
+                        Mesh3d(muzzle_mesh),
+                        MeshMaterial3d(muzzle_glow),
+                        Transform::from_xyz(0.0, 0.02, 0.30),
+                        Visibility::Hidden,
+                        PlayerMuzzle,
+                    ));
+                });
         });
 
     commands
@@ -774,7 +992,7 @@ fn setup(
                 Mesh3d(cube.clone()),
                 MeshMaterial3d(body.clone()),
                 Transform::from_xyz(0.0, -0.08, 0.0).with_scale(Vec3::new(1.94, 0.56, 4.1)),
-                CarBodyShell,
+                CarShell,
             ));
             parent.spawn((
                 Mesh3d(cube.clone()),
@@ -1537,11 +1755,57 @@ fn controls(
     }
 
     game.punch_cooldown = (game.punch_cooldown - dt).max(0.0);
-    if !game.driving && game.punch_cooldown <= 0.0 && keys.just_pressed(KeyCode::KeyF) {
-        game.punch_cooldown = PUNCH_COOLDOWN;
-        game.shake = 0.9;
-        audio_cues.punch = true;
-        probe.punch = true;
+    game.fire_cooldown = (game.fire_cooldown - dt).max(0.0);
+    if game.reload > 0.0 {
+        game.reload -= dt;
+        if game.reload <= 0.0 {
+            game.reload = 0.0;
+            game.mag = ui::WEAPON_MAG_SIZE;
+            audio_cues.click = true;
+        }
+    }
+    if !game.driving && keys.just_pressed(KeyCode::Digit1) && game.weapon != ui::Weapon::Fists {
+        game.weapon = ui::Weapon::Fists;
+        audio_cues.click = true;
+    }
+    if !game.driving && keys.just_pressed(KeyCode::Digit2) && game.weapon != ui::Weapon::Pistol {
+        game.weapon = ui::Weapon::Pistol;
+        audio_cues.click = true;
+    }
+    if !game.driving
+        && game.weapon == ui::Weapon::Pistol
+        && game.reload <= 0.0
+        && game.mag < ui::WEAPON_MAG_SIZE
+        && keys.just_pressed(KeyCode::KeyR)
+    {
+        game.reload = 1.25;
+        audio_cues.reload = true;
+    }
+    if !game.driving && game.fire_cooldown <= 0.0 && keys.just_pressed(KeyCode::KeyF) {
+        match game.weapon {
+            ui::Weapon::Fists => {
+                game.punch_cooldown = PUNCH_COOLDOWN;
+                game.fire_cooldown = 0.35;
+                game.shake = 0.9;
+                audio_cues.punch = true;
+                probe.punch = true;
+            }
+            ui::Weapon::Pistol => {
+                if game.reload <= 0.0 && game.mag > 0 {
+                    game.mag -= 1;
+                    game.fire_cooldown = 0.42;
+                    game.shake = 0.55;
+                    audio_cues.shot = true;
+                    probe.shoot = true;
+                    if game.mag == 0 {
+                        game.reload = 1.25;
+                    }
+                } else if game.mag == 0 && game.reload <= 0.0 {
+                    game.reload = 1.25;
+                    audio_cues.reload = true;
+                }
+            }
+        }
     }
 
     if keys.just_pressed(KeyCode::KeyE) {
@@ -1946,6 +2210,32 @@ fn update_world(
         } else if !game.bloom && bloom.is_some() {
             commands.entity(entity).remove::<Bloom>();
         }
+    }
+}
+
+fn update_player_weapon(
+    game: Res<Game>,
+    mut pistols: Query<&mut Visibility, (With<PlayerPistol>, Without<PlayerMuzzle>)>,
+    mut muzzles: Query<&mut Visibility, (With<PlayerMuzzle>, Without<PlayerPistol>)>,
+) {
+    let armed = game.started && !game.driving && game.weapon == ui::Weapon::Pistol;
+    for mut visibility in &mut pistols {
+        write_visibility_local(&mut visibility, armed);
+    }
+    let flashing = armed && game.fire_cooldown > 0.30;
+    for mut visibility in &mut muzzles {
+        write_visibility_local(&mut visibility, flashing);
+    }
+}
+
+fn write_visibility_local(visibility: &mut Visibility, visible: bool) {
+    let target = if visible {
+        Visibility::Visible
+    } else {
+        Visibility::Hidden
+    };
+    if *visibility != target {
+        *visibility = target;
     }
 }
 
