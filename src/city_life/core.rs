@@ -553,9 +553,11 @@ fn streetlight_positions() -> Vec<Vec3> {
 }
 
 fn intersection_light_positions() -> Vec<Vec3> {
+    // Только девять центральных перекрёстков освещаются настоящими
+    // источниками: остальное делают эмиссивные фонари без затрат на свет.
     let mut positions = Vec::with_capacity(9);
-    for road_x in [-384.0, -192.0, 0.0, 192.0, 384.0] {
-        for road_z in [-384.0, -192.0, 0.0, 192.0, 384.0] {
+    for road_x in [-96.0, 0.0, 96.0] {
+        for road_z in [-96.0, 0.0, 96.0] {
             positions.push(Vec3::new(road_x, 5.5, road_z));
         }
     }

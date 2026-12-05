@@ -1,52 +1,5 @@
 use bevy::prelude::*;
 
-/// Handles for materials animated every frame (water shimmer, neon breathing).
-/// These only touch uniform data, never textures.
-#[derive(Resource, Default)]
-pub(super) struct CityGlowFx {
-    pub(super) water: Option<Handle<StandardMaterial>>,
-    pub(super) neon: Vec<(Handle<StandardMaterial>, LinearRgba)>,
-}
-
-pub(super) fn animate_city_glow(
-    real: Res<Time<Real>>,
-    fx: Option<Res<CityGlowFx>>,
-    mut materials: ResMut<Assets<StandardMaterial>>,
-    mut tick: bevy::prelude::Local<f32>,
-) {
-    let Some(fx) = fx else {
-        return;
-    };
-    // 10 Гц достаточно для «дыхания» неона и воды, и материалы не пересоздают
-    // GPU-состояние каждый кадр.
-    *tick += real.delta_secs();
-    if *tick < 0.1 {
-        return;
-    }
-    *tick = 0.0;
-    let t = real.elapsed_secs();
-    if let Some(water) = &fx.water {
-        if let Some(mut material) = materials.get_mut(water) {
-            let drift = t * 0.012;
-            material.uv_transform = bevy::math::Affine2::from_scale_angle_translation(
-                Vec2::new(48.0, 14.0),
-                0.0,
-                Vec2::new(drift, drift * 0.6),
-            );
-        }
-    }
-    for (index, (neon, base)) in fx.neon.iter().enumerate() {
-        if let Some(mut material) = materials.get_mut(neon) {
-            let breathe = 0.78 + 0.22 * (t * 1.3 + index as f32 * 1.9).sin();
-            material.emissive = LinearRgba::rgb(
-                base.red * breathe,
-                base.green * breathe,
-                base.blue * breathe,
-            );
-        }
-    }
-}
-
 const ROAD_SPACING: f32 = 48.0;
 const BUILDING_HALF: f32 = 14.0;
 const PARK_TILE_SIZE: f32 = 4.2;
@@ -316,7 +269,6 @@ fn spawn_north_coast(
     meshes: &mut Assets<Mesh>,
     materials: &mut Assets<StandardMaterial>,
     images: &mut Assets<Image>,
-    fx: &mut CityGlowFx,
 ) {
     let (sand_texture, water_texture) = crate::procedural::add_coast_textures(images);
     let beach_width = NORTH_WATER_START - NORTH_BEACH_START;
@@ -359,14 +311,13 @@ fn spawn_north_coast(
     commands.spawn((
         Mesh3d(wet_sand_mesh),
         MeshMaterial3d(wet_sand_material),
-        Transform::from_xyz(0.0, 0.052, NORTH_WATER_START - 1.2),
+        Transform::from_xyz(0.0, 0.058, NORTH_WATER_START - 1.2),
     ));
     commands.spawn((
         Mesh3d(foam_mesh),
         MeshMaterial3d(foam_material),
         Transform::from_xyz(0.0, 0.075, NORTH_WATER_START + 0.4),
     ));
-    fx.water = Some(water_material.clone());
     commands.spawn((
         Mesh3d(water_mesh),
         MeshMaterial3d(water_material),
@@ -496,7 +447,6 @@ pub(super) fn spawn_city_neon(
         ),
         (Color::srgb(1.0, 0.62, 0.13), LinearRgba::rgb(4.0, 1.7, 0.1)),
     ];
-    let neon_base: Vec<LinearRgba> = colors.iter().map(|(_, emissive)| *emissive).collect();
     let neon_materials: Vec<_> = colors
         .into_iter()
         .map(|(base_color, emissive)| {
@@ -527,23 +477,8 @@ pub(super) fn spawn_city_neon(
                 )),
         ));
     }
-    let mut fx = CityGlowFx {
-        neon: neon_base
-            .into_iter()
-            .zip(neon_materials.iter().cloned())
-            .map(|(base, handle)| (handle, base))
-            .collect(),
-        ..Default::default()
-    };
     spawn_central_park(&mut commands, &mut meshes, &mut materials);
-    spawn_north_coast(
-        &mut commands,
-        &mut meshes,
-        &mut materials,
-        &mut images,
-        &mut fx,
-    );
-    commands.insert_resource(fx);
+    spawn_north_coast(&mut commands, &mut meshes, &mut materials, &mut images);
 }
 
 #[cfg(test)]

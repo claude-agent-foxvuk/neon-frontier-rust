@@ -246,12 +246,12 @@ impl Language {
             (Language::Russian, Message::WeaponReloading) => "перезарядка…",
             (Language::English, Message::WeaponReloading) => "reloading…",
             (Language::Persian, Message::WeaponReloading) => "در حال بارگذاری…",
-            (Language::Russian, Message::WeaponFistsHint) => "F — удар",
-            (Language::English, Message::WeaponFistsHint) => "F — punch",
-            (Language::Persian, Message::WeaponFistsHint) => "F — ضربه",
-            (Language::Russian, Message::WeaponPistolHint) => "F — выстрел • R — перезарядка",
-            (Language::English, Message::WeaponPistolHint) => "F — fire • R — reload",
-            (Language::Persian, Message::WeaponPistolHint) => "F — شلیک • R — بارگذاری",
+            (Language::Russian, Message::WeaponFistsHint) => "ЛКМ — удар",
+            (Language::English, Message::WeaponFistsHint) => "LMB — punch",
+            (Language::Persian, Message::WeaponFistsHint) => "کلیک چپ — ضربه",
+            (Language::Russian, Message::WeaponPistolHint) => "ЛКМ — выстрел • R — перезарядка",
+            (Language::English, Message::WeaponPistolHint) => "LMB — fire • R — reload",
+            (Language::Persian, Message::WeaponPistolHint) => "کلیک چپ — شلیک • R — بارگذاری",
             (Language::Russian, Message::MissionDeliveryName) => "Доставка груза",
             (Language::English, Message::MissionDeliveryName) => "Cargo Delivery",
             (Language::Persian, Message::MissionDeliveryName) => "تحمیل بار",
@@ -428,14 +428,14 @@ impl Language {
             (Language::English, Message::PromptPaused) => "Paused — Esc or \"Continue\"",
             (Language::Russian, Message::HelpLine) => {
                 "WASD — движение • Shift — бег • Space — прыжок\n\
-                 F — удар • E — машина • F5/F9 — сохранение • Esc — пауза"
+                 ЛКМ — удар • E — машина • F5/F9 — сохранение • Esc — пауза"
             }
             (Language::Persian, Message::HelpLine) => {
                 "WASD — حرکت • Shift — دویدن • Space — پرش\n\
-                 F — ضربه • E — ماشین • F5/F9 — ذخیره • Esc — مکث"
+                 کلیک چپ — ضربه • E — ماشین • F5/F9 — ذخیره • Esc — مکث"
             }
             (Language::English, Message::HelpLine) => {
-                "WASD — move • Shift — run • Space — jump\n                 F — punch • E — car • F5/F9 — save/load • Esc — pause"
+                "WASD — move • Shift — run • Space — jump\n                 LMB — punch • E — car • F5/F9 — save/load • Esc — pause"
             }
             (Language::Russian, Message::ShiftLockHudOn) => "SHIFT LOCK",
             (Language::Persian, Message::ShiftLockHudOn) => "SHIFT LOCK",
@@ -445,7 +445,7 @@ impl Language {
             (Language::Russian, Message::ControlsBody) => {
                 "ПЕШЕХОТ\n\
                  W A S D — движение относительно камеры\n\
-                 Shift — бег • Space — прыжок • F — удар\n\
+                 Shift — бег • Space — прыжок • ЛКМ — удар\n\
                  E — сесть в машину рядом с собой\n\
                  \n\
                  АВТОМОБИЛЬ\n\
@@ -454,13 +454,13 @@ impl Language {
                  Мышь — обзор камеры за рулём\n\
                  \n\
                  ОБЩЕЕ\n\
-                 Esc — пауза и меню • ЛКМ — захватить мышь\n\
+                 Esc — пауза и меню • ЛКМ — атака\n\
                  F2 — профиль графики • F5 — сохранить • F9 — загрузить"
             }
             (Language::Persian, Message::ControlsBody) => {
                 "پیاده\n\
                  W A S D — حرکت نسبت به دوربین\n\
-                 Shift — دویدن • Space — پرش • F — ضربه\n\
+                 Shift — دویدن • Space — پرش • کلیک چپ — ضربه\n\
                  E — سوار شدن در ماشین نزدیک\n\
                  \n\
                  خودرو\n\
@@ -469,11 +469,11 @@ impl Language {
                  ماوس — گردش دوربین پشت فرمان\n\
                  \n\
                  عمومی\n\
-                 Esc — مکث و منو • کلیک چپ — قفل ماوس\n\
+                 Esc — مکث و منو • کلیک چپ — حمله\n\
                  F2 — پروفایل گرافیک • F5 — ذخیره • F9 — بارگذاری"
             }
             (Language::English, Message::ControlsBody) => {
-                "ON FOOT\n                 W A S D — move relative to the camera\n                 Shift — run • Space — jump • F — punch\n                 E — get into a nearby car\n                 \n                 VEHICLE\n                 W — gas • S — brake and reverse • A D — steer\n                 E — get out (below 2 m/s)\n                 Mouse — look around while driving\n                 \n                 GENERAL\n                 Esc — pause and menu • LMB — capture mouse\n                 F2 — graphics profile • F5 — save • F9 — load"
+                "ON FOOT\n                 W A S D — move relative to the camera\n                 Shift — run • Space — jump • LMB — punch\n                 E — get into a nearby car\n                 \n                 VEHICLE\n                 W — gas • S — brake and reverse • A D — steer\n                 E — get out (below 2 m/s)\n                 Mouse — look around while driving\n                 \n                 GENERAL\n                 Esc — pause and menu • LMB — attack\n                 F2 — graphics profile • F5 — save • F9 — load"
             }
 
             // ── Титры ────────────────────────────────────────────────────

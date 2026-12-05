@@ -371,8 +371,7 @@ impl Plugin for CityLifePlugin {
                 graphics_settings::toggle_graphics_profile
                     .after(crate::controls)
                     .before(crate::update_world),
-            )
-            .add_systems(Update, city_neon::animate_city_glow);
+            );
     }
 }
 

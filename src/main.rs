@@ -338,7 +338,7 @@ fn survive_render_errors(
     _main_world: &mut World,
     _render_world: &mut World,
 ) -> bevy::render::error_handler::RenderErrorPolicy {
-    error!("neon-diag: rendering error survived instead of quitting: {error:?}");
+    error!("mem-diag: rendering error survived instead of quitting: {error:?}");
     bevy::render::error_handler::RenderErrorPolicy::Ignore
 }
 
@@ -357,7 +357,7 @@ fn log_render_stats(
     }
     *accumulator = 0.0;
     info!(
-        "neon-diag: images={} materials={} meshes={} entities={}",
+        "mem-diag: images={} materials={} meshes={} entities={}",
         images.len(),
         materials.len(),
         meshes.len(),
@@ -653,7 +653,7 @@ fn setup(
                         MeshMaterial3d(crosswalk.clone()),
                         Transform::from_xyz(
                             intersection_x + offset,
-                            0.075,
+                            0.105,
                             intersection_z + side * 8.0,
                         ),
                     ));
@@ -662,7 +662,7 @@ fn setup(
                         MeshMaterial3d(crosswalk.clone()),
                         Transform::from_xyz(
                             intersection_x + side * 8.0,
-                            0.075,
+                            0.105,
                             intersection_z + offset,
                         ),
                     ));
@@ -3066,6 +3066,56 @@ mod tests {
             assert!(scale.y <= 2.6 * (1.0 + MISSION_MARKER_PULSE));
             assert!((340.0..=1_100.0).contains(&intensity));
         }
+    }
+
+    #[test]
+    fn update_systems_never_grow_gpu_asset_counts() {
+        // Регрессия утечки VRAM: ни одна система обновления не имеет права
+        // добавлять текстуры, меши или материалы в цикле — именно это
+        // забивало память GPU до чёрного экрана на 16×16.
+        use bevy::ecs::system::RunSystemOnce;
+        let mut world = World::new();
+        world.init_resource::<Assets<Image>>();
+        world.init_resource::<Assets<Mesh>>();
+        world.init_resource::<Assets<StandardMaterial>>();
+        world.init_resource::<city_life::WantedState>();
+        world.init_resource::<city_life::PlayerProbe>();
+        world.init_resource::<audio::AudioCue>();
+        world.insert_resource(menu::InterfaceState::default());
+        world.insert_resource(Game::default());
+        let mut real = Time::<bevy::time::Real>::default();
+        real.advance_by(std::time::Duration::from_millis(16));
+        world.insert_resource(real);
+        let mut frame = Time::<()>::default();
+        frame.advance_by(std::time::Duration::from_millis(16));
+        world.insert_resource(frame);
+
+        let baseline = (
+            world.resource::<Assets<Image>>().len(),
+            world.resource::<Assets<Mesh>>().len(),
+            world.resource::<Assets<StandardMaterial>>().len(),
+        );
+        for _ in 0..48 {
+            world
+                .run_system_once(menu::fade_overlay)
+                .expect("fade runs");
+            world.run_system_once(menu::style_menu).expect("style runs");
+            world
+                .run_system_once(menu::update_hud_panels)
+                .expect("hud runs");
+            world.run_system_once(vehicle_effects).expect("fx runs");
+            world.run_system_once(service_points).expect("services run");
+            world.run_system_once(log_render_stats).expect("diag runs");
+        }
+        let after = (
+            world.resource::<Assets<Image>>().len(),
+            world.resource::<Assets<Mesh>>().len(),
+            world.resource::<Assets<StandardMaterial>>().len(),
+        );
+        assert_eq!(
+            baseline, after,
+            "update-системы создали ассеты в цикле — это утечка VRAM"
+        );
     }
 
     #[test]

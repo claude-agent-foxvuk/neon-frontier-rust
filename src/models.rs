@@ -95,10 +95,10 @@ impl CarMeshes {
             tire: meshes.add(Cylinder::new(0.36, 0.28)),
             rim: meshes.add(Cylinder::new(0.20, 0.30)),
             hubcap: meshes.add(Cuboid::new(0.24, 0.24, 0.06)),
-            bumper: meshes.add(Cuboid::new(2.12, 0.34, 0.34)),
-            grille: meshes.add(Cuboid::new(1.34, 0.26, 0.10)),
-            headlight: meshes.add(Cuboid::new(0.52, 0.20, 0.10)),
-            taillight: meshes.add(Cuboid::new(0.58, 0.18, 0.10)),
+            bumper: meshes.add(Cuboid::new(1.88, 0.28, 0.26)),
+            grille: meshes.add(Cuboid::new(1.05, 0.24, 0.10)),
+            headlight: meshes.add(Cuboid::new(0.46, 0.18, 0.10)),
+            taillight: meshes.add(Cuboid::new(0.52, 0.16, 0.10)),
             mirror: meshes.add(Cuboid::new(0.12, 0.14, 0.24)),
             bar: meshes.add(Cuboid::new(1.0, 0.16, 0.30)),
             post: meshes.add(Cuboid::new(0.12, 0.44, 0.12)),
@@ -142,8 +142,9 @@ impl NatureMeshes {
 }
 
 /// Полный блочный кузов: база, капот, багажник, кабина со стёклами и крыша,
-/// широкие арки над колёсами, диски, массивные бамперы, решётка и строгие
-/// прямоугольные фары. Кузов с маркером `CarShell` — первый ребёнок вызывающего
+/// широкие арки над колёсами, диски, компактные бамперы, решётка и строгие
+/// прямоугольные фары. Все поверхности разнесены по высоте с зазором —
+/// без z-fighting. Кузов с маркером `CarShell` — первый ребёнок вызывающего
 /// спавна: именно он участвует в обмене раскраской при угоне.
 pub fn spawn_car_body(
     parent: &mut ChildSpawnerCommands,
@@ -175,7 +176,7 @@ pub fn spawn_car_body(
     parent.spawn((
         Mesh3d(meshes.hood.clone()),
         MeshMaterial3d(body.clone()),
-        Transform::from_xyz(0.0, ride + 0.38, z(-1.30)).with_scale(Vec3::new(
+        Transform::from_xyz(0.0, ride + 0.38, z(-1.28)).with_scale(Vec3::new(
             1.0,
             1.0,
             hood / 1.55,
@@ -184,12 +185,13 @@ pub fn spawn_car_body(
     parent.spawn((
         Mesh3d(meshes.trunk.clone()),
         MeshMaterial3d(body.clone()),
-        Transform::from_xyz(0.0, ride + 0.38, z(1.52)),
+        Transform::from_xyz(0.0, ride + 0.37, z(1.50)),
     ));
+    // Кабина лежит ровно на капоте и багажнике, крыша — чуть выше стекла.
     parent.spawn((
         Mesh3d(meshes.cabin.clone()),
         MeshMaterial3d(glass.clone()),
-        Transform::from_xyz(0.0, ride + 0.72, z(0.12)).with_scale(Vec3::new(
+        Transform::from_xyz(0.0, ride + 0.72, z(0.10)).with_scale(Vec3::new(
             1.0,
             cabin_h / 0.62,
             1.0,
@@ -198,24 +200,26 @@ pub fn spawn_car_body(
     parent.spawn((
         Mesh3d(meshes.roof.clone()),
         MeshMaterial3d(body.clone()),
-        Transform::from_xyz(0.0, ride + 0.72 + cabin_h * 0.5, z(0.12))
-            .with_scale(Vec3::new(1.0, 1.0, 1.0)),
+        Transform::from_xyz(0.0, ride + 1.10, z(0.10)).with_scale(Vec3::new(
+            1.0,
+            cabin_h / 0.62,
+            1.0,
+        )),
     ));
-    // Наклонённое лобовое стекло — резкая грань капота.
     parent.spawn((
         Mesh3d(meshes.windshield.clone()),
         MeshMaterial3d(glass.clone()),
         Transform::from_xyz(0.0, ride + 0.62, z(-0.92))
-            .with_rotation(Quat::from_rotation_x(z(0.55)))
-            .with_scale(Vec3::new(1.0, cabin_h / 0.62, 1.0)),
+            .with_rotation(Quat::from_rotation_x(z(0.55))),
     ));
+    // Решётка утоплена за фарами, чтобы грани не совпадали.
     parent.spawn((
         Mesh3d(meshes.grille.clone()),
         MeshMaterial3d(trim.clone()),
-        Transform::from_xyz(0.0, ride + 0.20, z(-2.12)),
+        Transform::from_xyz(0.0, ride + 0.20, z(-2.04)),
     ));
     for side in [-1.0_f32, 1.0] {
-        // Широкие квадратные арки.
+        // Широкие квадратные арки над колёсами.
         for axle in [-1.32_f32, 1.38] {
             parent.spawn((
                 Mesh3d(meshes.fender.clone()),
@@ -246,32 +250,29 @@ pub fn spawn_car_body(
                 ));
             });
         }
-        // Строгие прямоугольные фары и стоп-сигналы.
+        // Строгие прямоугольные фары и стоп-сигналы — чуть впереди решётки.
         parent.spawn((
             Mesh3d(meshes.headlight.clone()),
             MeshMaterial3d(headlight.clone()),
-            Transform::from_xyz(side * 0.62, ride + 0.30, z(-2.12)),
+            Transform::from_xyz(side * 0.66, ride + 0.32, z(-2.14)),
         ));
         parent.spawn((
             Mesh3d(meshes.taillight.clone()),
             MeshMaterial3d(taillight.clone()),
-            Transform::from_xyz(side * 0.60, ride + 0.34, z(2.12)),
+            Transform::from_xyz(side * 0.62, ride + 0.34, z(2.14)),
         ));
         parent.spawn((
             Mesh3d(meshes.mirror.clone()),
             MeshMaterial3d(trim.clone()),
             Transform::from_xyz(side * 1.10, ride + 0.78, z(-0.55)),
         ));
-        // Массивные бамперы по углам.
+    }
+    // Компактные бамперы: по одному на торец, вровень с кузовом.
+    for axle in [-2.12_f32, 2.12] {
         parent.spawn((
             Mesh3d(meshes.bumper.clone()),
             MeshMaterial3d(trim.clone()),
-            Transform::from_xyz(side * 0.52, ride + 0.02, z(-2.16)),
-        ));
-        parent.spawn((
-            Mesh3d(meshes.bumper.clone()),
-            MeshMaterial3d(trim.clone()),
-            Transform::from_xyz(side * 0.52, ride + 0.02, z(2.16)),
+            Transform::from_xyz(0.0, ride + 0.02, z(axle)),
         ));
     }
 }

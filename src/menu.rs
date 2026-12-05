@@ -23,10 +23,10 @@ pub struct MenuRoot;
 pub struct HudRoot;
 
 #[derive(Component)]
-struct FadeRoot;
+pub(crate) struct FadeRoot;
 
 #[derive(Component)]
-struct HurtRoot;
+pub(crate) struct HurtRoot;
 
 #[derive(Component, Clone, Copy)]
 struct MenuEntryTag {
@@ -37,23 +37,23 @@ struct MenuEntryTag {
 }
 
 #[derive(Component, Clone, Copy)]
-struct MenuRowVisual {
+pub(crate) struct MenuRowVisual {
     index: usize,
 }
 
 #[derive(Component, Clone, Copy)]
-struct MenuValueText {
+pub(crate) struct MenuValueText {
     row: SettingsRow,
 }
 
 #[derive(Component)]
-struct MenuHintText;
+pub(crate) struct MenuHintText;
 
 #[derive(Component)]
-struct MenuNoticeText;
+pub(crate) struct MenuNoticeText;
 
 #[derive(Component, Clone, Copy)]
-enum HudSlot {
+pub(crate) enum HudSlot {
     Objective,
     Distance,
     Credits,
@@ -71,25 +71,25 @@ enum HudSlot {
 }
 
 #[derive(Component, Clone, Copy)]
-enum HudFill {
+pub(crate) enum HudFill {
     Health,
     Mission,
     Speed,
 }
 
 #[derive(Component)]
-struct HudSpeedPanel;
+pub(crate) struct HudSpeedPanel;
 
 #[derive(Component)]
-struct HudNoticePanel;
+pub(crate) struct HudNoticePanel;
 
 #[derive(Component, Clone, Copy)]
-struct MiniDot {
+pub(crate) struct MiniDot {
     objective: bool,
 }
 
 #[derive(Resource, Default)]
-struct InterfaceState {
+pub(crate) struct InterfaceState {
     built_screen: Option<MenuScreen>,
     menu_root: Option<Entity>,
     hud_root: Option<Entity>,
@@ -965,7 +965,7 @@ fn build_interface(mut commands: Commands, mut state: ResMut<InterfaceState>, ga
     }
 }
 
-fn style_menu(
+pub(crate) fn style_menu(
     game: Res<Game>,
     real: Res<Time<Real>>,
     mut rows: Query<
@@ -1051,9 +1051,9 @@ fn style_menu(
 }
 
 #[derive(Component, Clone, Copy)]
-struct MenuTitleGlow(f32, f32, f32);
+pub(crate) struct MenuTitleGlow(f32, f32, f32);
 
-fn update_hud_panels(
+pub(crate) fn update_hud_panels(
     game: Res<Game>,
     wanted: Res<WantedState>,
     probe: Res<PlayerProbe>,
@@ -1195,7 +1195,7 @@ fn update_hud_panels(
     }
 }
 
-fn fade_overlay(
+pub(crate) fn fade_overlay(
     real: Res<Time<Real>>,
     mut state: ResMut<InterfaceState>,
     mut fades: Query<(&mut Visibility, &mut BackgroundColor), (With<FadeRoot>, Without<HurtRoot>)>,

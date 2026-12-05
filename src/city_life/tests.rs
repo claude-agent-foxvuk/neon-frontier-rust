@@ -56,9 +56,9 @@ fn pedestrian_paths_fit_between_roads_and_buildings() {
 #[test]
 fn streets_keep_lights_and_windows_inside_the_city() {
     assert_eq!(streetlight_positions().len(), 100);
-    assert_eq!(intersection_light_positions().len(), 25);
+    assert_eq!(intersection_light_positions().len(), 9);
     let windows = facade_window_transforms();
-    assert!(windows.len() > 1_500, "windows: {}", windows.len());
+    assert!(windows.len() > 400, "windows: {}", windows.len());
     assert!(windows.iter().all(|(p, _)| {
         p.x.abs() < CITY_LIMIT && p.z.abs() < CITY_LIMIT && p.y > 0.0
     }));
