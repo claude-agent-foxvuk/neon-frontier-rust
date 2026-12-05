@@ -16,21 +16,21 @@ pub struct SurfaceTextures {
 
 pub fn add_surface_textures(images: &mut Assets<Image>) -> SurfaceTextures {
     SurfaceTextures {
-        asphalt: images.add(make_texture(asphalt_pixels())),
-        pavement: images.add(make_texture(pavement_pixels())),
-        facade: images.add(make_texture(facade_pixels())),
-        ground: images.add(make_texture(ground_pixels())),
+        asphalt: images.add(make_texture(asphalt_pixels(), "neon-asphalt")),
+        pavement: images.add(make_texture(pavement_pixels(), "neon-pavement")),
+        facade: images.add(make_texture(facade_pixels(), "neon-facade")),
+        ground: images.add(make_texture(ground_pixels(), "neon-ground")),
     }
 }
 
 pub fn add_coast_textures(images: &mut Assets<Image>) -> (Handle<Image>, Handle<Image>) {
     (
-        images.add(make_texture(sand_pixels())),
-        images.add(make_texture(water_pixels())),
+        images.add(make_texture(sand_pixels(), "neon-sand")),
+        images.add(make_texture(water_pixels(), "neon-water")),
     )
 }
 
-fn make_texture(data: Vec<u8>) -> Image {
+fn make_texture(data: Vec<u8>, label: &'static str) -> Image {
     let mut image = Image::new(
         Extent3d {
             width: TILE_SIZE,
@@ -42,6 +42,7 @@ fn make_texture(data: Vec<u8>) -> Image {
         TextureFormat::Rgba8UnormSrgb,
         RenderAssetUsages::RENDER_WORLD,
     );
+    image.texture_descriptor.label = Some(label);
     image.sampler = ImageSampler::Descriptor(ImageSamplerDescriptor {
         address_mode_u: ImageAddressMode::Repeat,
         address_mode_v: ImageAddressMode::Repeat,

@@ -21,6 +21,9 @@ pub struct MenuRoot;
 #[derive(Component)]
 pub struct HudRoot;
 
+#[derive(Component)]
+struct FadeRoot;
+
 #[derive(Component, Clone, Copy)]
 struct MenuEntryTag {
     index: usize,
@@ -84,6 +87,8 @@ struct InterfaceState {
     built_screen: Option<MenuScreen>,
     menu_root: Option<Entity>,
     hud_root: Option<Entity>,
+    fade_root: Option<Entity>,
+    fade: f32,
     hud_visible: bool,
     menu_visible: bool,
 }
@@ -96,7 +101,13 @@ impl Plugin for InterfacePlugin {
             .add_systems(Startup, setup_interface)
             .add_systems(
                 Update,
-                (menu_input, build_interface, style_menu, update_hud_panels)
+                (
+                    menu_input,
+                    build_interface,
+                    style_menu,
+                    update_hud_panels,
+                    fade_overlay,
+                )
                     .chain()
                     .after(crate::controls),
             )
@@ -150,6 +161,38 @@ fn text_row(label: &str, size: f32, color: Color) -> (Text, TextFont, TextColor,
     )
 }
 
+/// Update a text node only when its content really changes.
+/// Unconditional writes would mark every label dirty each frame, forcing
+/// constant text re-layouts and font-atlas uploads.
+fn write_text(text: &mut Text, value: String) {
+    if text.0 != value {
+        text.0 = value;
+    }
+}
+
+fn write_width(node: &mut Node, width: Val) {
+    if node.width != width {
+        node.width = width;
+    }
+}
+
+fn write_dot(node: &mut Node, point: Vec2) {
+    let left = px(point.x - 5.0);
+    let top = px(point.y - 5.0);
+    if node.left != left {
+        node.left = left;
+    }
+    if node.top != top {
+        node.top = top;
+    }
+}
+
+fn write_visibility(visibility: &mut Visibility, target: Visibility) {
+    if *visibility != target {
+        *visibility = target;
+    }
+}
+
 fn bar_track() -> Node {
     Node {
         border_radius: BorderRadius::all(px(4.0)),
@@ -190,8 +233,22 @@ fn setup_interface(mut commands: Commands, mut state: ResMut<InterfaceState>) {
             HudRoot,
         ))
         .id();
+    let fade_root = commands
+        .spawn((
+            Node {
+                position_type: PositionType::Absolute,
+                width: Val::Percent(100.0),
+                height: Val::Percent(100.0),
+                ..default()
+            },
+            BackgroundColor(Color::srgba(0.0, 0.0, 0.0, 0.0)),
+            Visibility::Hidden,
+            FadeRoot,
+        ))
+        .id();
     state.menu_root = Some(menu_root);
     state.hud_root = Some(hud_root);
+    state.fade_root = Some(fade_root);
     build_hud_tree(&mut commands, hud_root);
 }
 
@@ -451,7 +508,9 @@ fn build_menu_tree(commands: &mut Commands, root: Entity, game: &Game) {
             BorderColor::all(PANEL_BORDER),
         ))
         .with_children(|panel| {
-            panel.spawn(text_row(menu_title(screen), 34.0, ACCENT_CYAN));
+            panel
+                .spawn(text_row(menu_title(screen), 34.0, ACCENT_CYAN))
+                .insert(MenuTitleGlow(0.29, 0.86, 1.0));
             if !matches!(screen, MenuScreen::Controls | MenuScreen::Credits) {
                 panel.spawn(text_row(menu_subtitle(screen), 13.0, TEXT_SECONDARY));
             }
@@ -779,6 +838,7 @@ fn on_entry_pointer_over(
 fn build_interface(mut commands: Commands, mut state: ResMut<InterfaceState>, game: Res<Game>) {
     let desired = active_screen(&game);
     if state.built_screen != desired {
+        state.fade = 1.0;
         if let Some(root) = state.menu_root {
             commands.entity(root).despawn_children();
             if let Some(screen) = desired {
@@ -815,6 +875,7 @@ fn build_interface(mut commands: Commands, mut state: ResMut<InterfaceState>, ga
 
 fn style_menu(
     game: Res<Game>,
+    real: Res<Time<Real>>,
     mut rows: Query<
         (
             &MenuRowVisual,
@@ -842,34 +903,59 @@ fn style_menu(
             Without<MenuHintText>,
         ),
     >,
+    mut glows: Query<
+        (&MenuTitleGlow, &mut TextColor),
+        (
+            Without<MenuValueText>,
+            Without<MenuHintText>,
+            Without<MenuNoticeText>,
+        ),
+    >,
 ) {
     let entries = ui::screen_entries(game.menu_screen);
     let settings = game.settings;
     for (row, mut background, mut border, hovered) in &mut rows {
         let selected = row.index == game.menu_index;
         let hot = hovered.get() || selected;
-        *background = BackgroundColor(if selected {
+        let target = BackgroundColor(if selected {
             BUTTON_BG_DOWN
         } else if hot {
             BUTTON_BG_HOVER
         } else {
             BUTTON_BG
         });
-        *border = BorderColor::all(if selected { ACCENT_CYAN } else { PANEL_BORDER });
+        if background.0 != target.0 {
+            *background = target;
+        }
+        let target_border = BorderColor::all(if selected { ACCENT_CYAN } else { PANEL_BORDER });
+        if border.top != target_border.top {
+            *border = target_border;
+        }
     }
     for (value_text, mut text) in &mut value_texts {
-        text.0 = ui::settings_row_value(value_text.row, &settings);
+        write_text(&mut text, ui::settings_row_value(value_text.row, &settings));
     }
     for mut hint in &mut hints {
-        hint.0 = entries
+        let value = entries
             .get(game.menu_index.min(entries.len().saturating_sub(1)))
             .map(|entry| entry_hint(entry, &settings))
             .unwrap_or_default();
+        write_text(&mut hint, value);
     }
     for mut notice in &mut notices {
-        notice.0 = game.notice.clone();
+        write_text(&mut notice, game.notice.clone());
+    }
+    let pulse = 0.72 + 0.28 * (real.elapsed_secs() * 1.7).sin();
+    for (glow, mut color) in &mut glows {
+        let target = TextColor(Color::srgb(glow.0 * pulse, glow.1 * pulse, glow.2 * pulse));
+        if color.0 != target.0 {
+            *color = target;
+        }
     }
 }
+
+#[derive(Component, Clone, Copy)]
+struct MenuTitleGlow(f32, f32, f32);
 
 fn update_hud_panels(
     game: Res<Game>,
@@ -905,7 +991,7 @@ fn update_hud_panels(
     let target = mission_target(game.stage, game.credits);
     let distance = Vec2::new(position.x - target.x, position.z - target.z).length();
     for (slot, mut text) in &mut slots {
-        text.0 = match slot {
+        let value = match slot {
             HudSlot::Objective => ui::objective_title(
                 crate::mission_name(game.credits),
                 game.stage,
@@ -937,6 +1023,7 @@ fn update_hud_panels(
             HudSlot::Notice => game.notice.clone(),
             HudSlot::Help => ui::mission_progress_text(game.credits),
         };
+        write_text(&mut text, value);
     }
     for (fill, mut node) in &mut fills {
         let percent = match fill {
@@ -944,21 +1031,27 @@ fn update_hud_panels(
             HudFill::Mission => ui::mission_progress_fill(game.credits) * 100.0,
             HudFill::Speed => ui::speed_fill(game.speed) * 100.0,
         };
-        node.width = Val::Percent(percent);
+        write_width(&mut node, Val::Percent(percent));
     }
     for (mut visibility, _) in &mut speed_panel {
-        *visibility = if game.driving {
-            Visibility::Visible
-        } else {
-            Visibility::Hidden
-        };
+        write_visibility(
+            &mut visibility,
+            if game.driving {
+                Visibility::Visible
+            } else {
+                Visibility::Hidden
+            },
+        );
     }
     for mut visibility in &mut notice_panel {
-        *visibility = if game.notice.is_empty() {
-            Visibility::Hidden
-        } else {
-            Visibility::Visible
-        };
+        write_visibility(
+            &mut visibility,
+            if game.notice.is_empty() {
+                Visibility::Hidden
+            } else {
+                Visibility::Visible
+            },
+        );
     }
     for (dot, mut node) in &mut dots {
         let world = if dot.objective {
@@ -969,7 +1062,28 @@ fn update_hud_panels(
             game.player
         };
         let point = minimap_point(Vec2::new(world.x, world.z), ui::MINIMAP_SIZE);
-        node.left = px(point.x - 5.0);
-        node.top = px(point.y - 5.0);
+        write_dot(&mut node, point);
+    }
+}
+
+fn fade_overlay(
+    real: Res<Time<Real>>,
+    mut state: ResMut<InterfaceState>,
+    mut fades: Query<(&mut Visibility, &mut BackgroundColor), With<FadeRoot>>,
+) {
+    if state.fade <= 0.0 {
+        for (mut visibility, _) in &mut fades {
+            write_visibility(&mut visibility, Visibility::Hidden);
+        }
+        return;
+    }
+    state.fade = (state.fade - real.delta_secs() * 2.6).max(0.0);
+    let alpha = state.fade * 0.85;
+    for (mut visibility, mut background) in &mut fades {
+        write_visibility(&mut visibility, Visibility::Visible);
+        let target = BackgroundColor(Color::srgba(0.0, 0.0, 0.0, alpha));
+        if background.0 != target.0 {
+            *background = target;
+        }
     }
 }

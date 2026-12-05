@@ -7,7 +7,7 @@ use super::{PlayerProbe, TrafficBodies, WantedState};
 const ROAD_SPACING: f32 = 48.0;
 const ROAD_HALF_WIDTH: f32 = 5.5;
 const ROAD_LANE_OFFSET: f32 = 2.1;
-const CITY_LIMIT: f32 = 160.0;
+const CITY_LIMIT: f32 = 208.0;
 const NORTH_LIMIT: f32 = crate::NORTH_BEACH_START;
 const BUILDING_HALF: f32 = 14.0;
 const RESPONSE_LEVEL: u8 = 4;
@@ -47,8 +47,8 @@ fn reserve_vehicle_city_collision(position: Vec2, yaw: f32) -> bool {
     }
 
     let vehicle = reserve_vehicle_body(position, yaw);
-    let hits_building = (-3_i32..=2).any(|grid_x| {
-        (-3_i32..=2).any(|grid_z| {
+    let hits_building = (-4_i32..=3).any(|grid_x| {
+        (-4_i32..=3).any(|grid_z| {
             let center = Vec2::new(
                 grid_x as f32 * ROAD_SPACING + ROAD_SPACING * 0.5,
                 grid_z as f32 * ROAD_SPACING + ROAD_SPACING * 0.5,
@@ -73,7 +73,7 @@ fn reserve_response_spawn(player: Vec2, occupied: &[Body]) -> Option<(Vec2, f32)
     let lane_offsets = [-ROAD_LANE_OFFSET, ROAD_LANE_OFFSET];
     let mut best: Option<(f32, Vec2, f32)> = None;
 
-    for road_index in -3_i32..=3 {
+    for road_index in -4_i32..=4 {
         let road = road_index as f32 * ROAD_SPACING;
         for lane in lane_offsets {
             for offset in approach_offsets {

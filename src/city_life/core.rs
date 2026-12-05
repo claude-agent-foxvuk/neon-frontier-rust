@@ -2,7 +2,7 @@ use bevy::prelude::*;
 
 use crate::physics::{bodies_overlap, Body};
 
-const CITY_LIMIT: f32 = 160.0;
+const CITY_LIMIT: f32 = 208.0;
 const ROAD_SPACING: f32 = 48.0;
 const ROAD_HALF_WIDTH: f32 = 5.5;
 const SIDEWALK_OFFSET: f32 = 7.0;
@@ -362,8 +362,8 @@ fn pedestrian_rotation(along_x: bool, direction: f32) -> Quat {
 
 fn streetlight_positions() -> Vec<Vec3> {
     let mut positions = Vec::with_capacity(36);
-    for road_x in [-96.0, 0.0, 96.0] {
-        for road_z in [-96.0, 0.0, 96.0] {
+    for road_x in [-192.0, -96.0, 0.0, 96.0, 192.0] {
+        for road_z in [-192.0, -96.0, 0.0, 96.0, 192.0] {
             for side_x in [-1.0, 1.0] {
                 for side_z in [-1.0, 1.0] {
                     positions.push(Vec3::new(road_x + side_x * 7.4, 0.0, road_z + side_z * 7.4));
@@ -376,8 +376,8 @@ fn streetlight_positions() -> Vec<Vec3> {
 
 fn intersection_light_positions() -> Vec<Vec3> {
     let mut positions = Vec::with_capacity(9);
-    for road_x in [-96.0, 0.0, 96.0] {
-        for road_z in [-96.0, 0.0, 96.0] {
+    for road_x in [-192.0, -96.0, 0.0, 96.0, 192.0] {
+        for road_z in [-192.0, -96.0, 0.0, 96.0, 192.0] {
             positions.push(Vec3::new(road_x, 5.5, road_z));
         }
     }
@@ -385,9 +385,9 @@ fn intersection_light_positions() -> Vec<Vec3> {
 }
 
 fn facade_window_transforms() -> Vec<(Vec3, Quat)> {
-    let mut windows = Vec::with_capacity(35 * 6 * 8);
-    for grid_x in -3_i32..=2 {
-        for grid_z in -3_i32..=2 {
+    let mut windows = Vec::with_capacity(63 * 6 * 8);
+    for grid_x in -4_i32..=3 {
+        for grid_z in -4_i32..=3 {
             let lot = crate::district_layout::lot_at_grid(grid_x, grid_z)
                 .expect("bounded city grid");
             let (half_x, half_z) = match lot.kind {
@@ -396,7 +396,7 @@ fn facade_window_transforms() -> Vec<(Vec3, Quat)> {
             };
             let center_x = lot.center_x;
             let center_z = lot.center_z;
-            let height = 8.0 + (((grid_x + 3) * 7 + (grid_z + 3) * 11) % 6) as f32 * 4.0;
+            let height = 8.0 + (((grid_x + 3) * 7 + (grid_z + 3) * 11).rem_euclid(6)) as f32 * 4.0;
             let mut y = 3.4;
             while y < height - 1.0 {
                 for column in [-0.5_f32, 0.5] {
@@ -532,10 +532,10 @@ fn spawn_city_life(
     })
     .collect();
 
-    for road in 0..7 {
-        let lane = road as f32 * ROAD_SPACING - 144.0;
+    for road in 0..9 {
+        let lane = road as f32 * ROAD_SPACING - 192.0;
         let direction = if road % 2 == 0 { 1.0 } else { -1.0 };
-        let along_x = Vec3::new(-126.0 + road as f32 * 34.0, 0.48, lane + CAR_LANE_OFFSET);
+        let along_x = Vec3::new(-162.0 + road as f32 * 36.0, 0.48, lane + CAR_LANE_OFFSET);
         commands
             .spawn((
                 Mesh3d(car_mesh.clone()),
@@ -570,7 +570,7 @@ fn spawn_city_life(
                 }
             });
         let direction_z = -direction;
-        let along_z = Vec3::new(lane - CAR_LANE_OFFSET, 0.48, -118.0 + road as f32 * 32.0);
+        let along_z = Vec3::new(lane - CAR_LANE_OFFSET, 0.48, -154.0 + road as f32 * 34.0);
         commands
             .spawn((
                 Mesh3d(car_mesh.clone()),
@@ -607,15 +607,15 @@ fn spawn_city_life(
             });
     }
 
-    for index in 0..14 {
-        let road = (index % 7) as f32;
-        let side = if index < 7 { 1.0 } else { -1.0 };
-        let lane = road * ROAD_SPACING - 144.0;
+    for index in 0..20 {
+        let road = (index % 10) as f32;
+        let side = if index < 10 { 1.0 } else { -1.0 };
+        let lane = road * ROAD_SPACING - 192.0;
         let along_x = index >= 7;
         let origin = if along_x {
-            Vec3::new(-108.0 + road * 31.0, 0.82, lane + side * SIDEWALK_OFFSET)
+            Vec3::new(-144.0 + road * 31.0, 0.82, lane + side * SIDEWALK_OFFSET)
         } else {
-            Vec3::new(lane + side * SIDEWALK_OFFSET, 0.82, -108.0 + road * 31.0)
+            Vec3::new(lane + side * SIDEWALK_OFFSET, 0.82, -144.0 + road * 31.0)
         };
         commands
             .spawn((
@@ -836,10 +836,13 @@ fn spawn_city_life(
     }
 
     let landmark_mesh = meshes.add(Cuboid::default());
-    for (index, (grid_x, grid_z)) in [(-1, -1), (-1, 1), (1, -1), (1, 1)].into_iter().enumerate() {
+    for (index, (grid_x, grid_z)) in [(-1_i32, -1_i32), (-1, 1), (1, -1), (1, 1)]
+        .into_iter()
+        .enumerate()
+    {
         let x = grid_x as f32 * ROAD_SPACING + ROAD_SPACING * 0.5;
         let z = grid_z as f32 * ROAD_SPACING + ROAD_SPACING * 0.5;
-        let height = 8.0 + (((grid_x + 3) * 7 + (grid_z + 3) * 11) % 6) as f32 * 4.0;
+        let height = 8.0 + (((grid_x + 3) * 7 + (grid_z + 3) * 11).rem_euclid(6)) as f32 * 4.0;
         commands.spawn((
             Mesh3d(landmark_mesh.clone()),
             MeshMaterial3d(beacon_materials[index].clone()),

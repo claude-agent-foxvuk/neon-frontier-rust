@@ -19,10 +19,11 @@ use bevy::{
 };
 use std::io;
 
-const WORLD_EDGE: f32 = 165.0;
-const NORTH_BEACH_START: f32 = 170.0;
+const WORLD_EDGE: f32 = district_layout::WORLD_EDGE;
+const NORTH_BEACH_START: f32 = district_layout::NORTH_BEACH_START;
 const NORTH_BEACH_WIDTH: f32 = 340.0 / 3.0;
 const NORTH_WATER_START: f32 = NORTH_BEACH_START + NORTH_BEACH_WIDTH;
+const CITY_GROUND_SIZE: f32 = 430.0;
 const NORTH_WATER_DEPTH: f32 = 120.0;
 const NORTH_WATER_FAR_EDGE: f32 = NORTH_WATER_START + NORTH_WATER_DEPTH;
 const PLAYER_HEADLIGHT_LOCAL_Z: f32 = -2.02;
@@ -74,6 +75,18 @@ struct WheelSpin {
 }
 
 #[derive(Component)]
+struct CarBrakeLight;
+
+#[derive(Component)]
+struct HeadlightFlare;
+
+#[derive(Resource)]
+struct VehicleFxLights {
+    dim: Handle<StandardMaterial>,
+    bright: Handle<StandardMaterial>,
+}
+
+#[derive(Component)]
 struct Limb {
     phase_offset: f32,
 }
@@ -102,6 +115,8 @@ struct Game {
     pending_action: Option<ui::MenuAction>,
     pending_adjust: Option<(ui::SettingsRow, i32)>,
     wheel_spin: f32,
+    braking: bool,
+    shake: f32,
     stage: usize,
     credits: u32,
     world_time: f32,
@@ -139,6 +154,8 @@ impl Default for Game {
             pending_action: None,
             pending_adjust: None,
             wheel_spin: 0.0,
+            braking: false,
+            shake: 0.0,
             stage: 0,
             credits: 0,
             world_time: 0.32,
@@ -165,15 +182,15 @@ fn reset_run(game: &mut Game) {
 }
 
 pub(crate) const OBJECTIVES: [Vec3; 3] = [
-    Vec3::new(48.0, 1.3, 0.0),
-    Vec3::new(48.0, 1.3, -96.0),
-    Vec3::new(-96.0, 1.3, -96.0),
+    Vec3::new(96.0, 1.3, 0.0),
+    Vec3::new(96.0, 1.3, -144.0),
+    Vec3::new(-144.0, 1.3, -144.0),
 ];
 
 const ALTERNATE_OBJECTIVES: [Vec3; 3] = [
-    Vec3::new(-48.0, 1.3, 0.0),
-    Vec3::new(-48.0, 1.3, 96.0),
-    Vec3::new(96.0, 1.3, 96.0),
+    Vec3::new(-96.0, 1.3, 0.0),
+    Vec3::new(-96.0, 1.3, 144.0),
+    Vec3::new(144.0, 1.3, 144.0),
 ];
 
 pub(crate) fn mission_target(stage: usize, credits: u32) -> Vec3 {
@@ -230,6 +247,39 @@ fn camera_fov(speed: f32) -> f32 {
     0.88 + boost * 0.16
 }
 
+/// Bloom preset tuned to fit into a small VRAM budget together with the sky.
+pub(crate) const GAME_BLOOM: Bloom = Bloom {
+    intensity: 0.16,
+    low_frequency_boost: 0.72,
+    low_frequency_boost_curvature: 0.95,
+    high_pass_frequency: 1.0,
+    prefilter: bevy::post_process::bloom::BloomPrefilter {
+        threshold: 0.0,
+        threshold_softness: 0.0,
+    },
+    composite_mode: bevy::post_process::bloom::BloomCompositeMode::EnergyConserving,
+    max_mip_dimension: 256,
+    scale: Vec2::ONE,
+};
+
+/// Compact atmosphere LUTs: the same sky at a fraction of the VRAM.
+fn game_atmosphere_settings() -> AtmosphereSettings {
+    AtmosphereSettings {
+        transmittance_lut_size: UVec2::new(128, 64),
+        transmittance_lut_samples: 24,
+        multiscattering_lut_size: UVec2::new(16, 16),
+        multiscattering_lut_dirs: 32,
+        multiscattering_lut_samples: 12,
+        sky_view_lut_size: UVec2::new(256, 128),
+        sky_view_lut_samples: 12,
+        aerial_view_lut_size: UVec3::new(16, 16, 16),
+        aerial_view_lut_samples: 6,
+        aerial_view_lut_max_distance: 1.6e4,
+        sky_max_samples: 10,
+        ..Default::default()
+    }
+}
+
 fn main() {
     App::new()
         .insert_resource(Game::default())
@@ -239,7 +289,7 @@ fn main() {
         .add_systems(Startup, setup)
         .add_systems(
             Update,
-            (controls, update_sky, update_world, update_wheels).chain(),
+            (controls, update_sky, update_world, update_vehicle_fx).chain(),
         )
         .run();
 }
@@ -387,6 +437,15 @@ fn setup(
         emissive: LinearRgba::rgb(2.4, 0.035, 0.02),
         ..default()
     });
+    let brake_glow = materials.add(StandardMaterial {
+        base_color: Color::srgb(1.0, 0.10, 0.06),
+        emissive: LinearRgba::rgb(7.5, 0.22, 0.12),
+        ..default()
+    });
+    commands.insert_resource(VehicleFxLights {
+        dim: taillight.clone(),
+        bright: brake_glow.clone(),
+    });
     let player_mat = materials.add(Color::srgb(0.94, 0.61, 0.22));
     let skin_mat = materials.add(Color::srgb(0.96, 0.78, 0.62));
     let marker_mat = materials.add(StandardMaterial {
@@ -403,21 +462,25 @@ fn setup(
     commands.spawn((
         Mesh3d(cube.clone()),
         MeshMaterial3d(ground),
-        Transform::from_xyz(0.0, -0.25, 0.0).with_scale(Vec3::new(340.0, 0.5, 340.0)),
+        Transform::from_xyz(0.0, -0.25, 0.0).with_scale(Vec3::new(
+            CITY_GROUND_SIZE,
+            0.5,
+            CITY_GROUND_SIZE,
+        )),
     ));
-    for n in -3..=3 {
+    for n in -4..=4 {
         let c = n as f32 * ROAD_SPACING;
         commands.spawn((
             Mesh3d(cube.clone()),
             MeshMaterial3d(asphalt.clone()),
-            Transform::from_xyz(c, 0.01, 0.0).with_scale(Vec3::new(11.0, 0.04, 340.0)),
+            Transform::from_xyz(c, 0.01, 0.0).with_scale(Vec3::new(11.0, 0.04, CITY_GROUND_SIZE)),
         ));
         commands.spawn((
             Mesh3d(cube.clone()),
             MeshMaterial3d(asphalt.clone()),
-            Transform::from_xyz(0.0, 0.02, c).with_scale(Vec3::new(340.0, 0.04, 11.0)),
+            Transform::from_xyz(0.0, 0.02, c).with_scale(Vec3::new(CITY_GROUND_SIZE, 0.04, 11.0)),
         ));
-        for dash in -16..=16 {
+        for dash in -20..=20 {
             let d = dash as f32 * 10.0;
             commands.spawn((
                 Mesh3d(cube.clone()),
@@ -432,11 +495,11 @@ fn setup(
         }
     }
 
-    let sidewalk_mesh = meshes.add(Cuboid::new(340.0, 0.12, 1.8));
-    let side_curb_mesh = meshes.add(Cuboid::new(340.0, 0.18, 0.18));
+    let sidewalk_mesh = meshes.add(Cuboid::new(CITY_GROUND_SIZE, 0.12, 1.8));
+    let side_curb_mesh = meshes.add(Cuboid::new(CITY_GROUND_SIZE, 0.18, 0.18));
     let crosswalk_x_mesh = meshes.add(Cuboid::new(0.42, 0.035, 6.2));
     let crosswalk_z_mesh = meshes.add(Cuboid::new(6.2, 0.035, 0.42));
-    for road in -3..=3 {
+    for road in -4..=4 {
         let c = road as f32 * ROAD_SPACING;
         for side in [-1.0, 1.0] {
             commands.spawn((
@@ -463,8 +526,8 @@ fn setup(
             ));
         }
     }
-    for intersection_x in [-96.0, 0.0, 96.0] {
-        for intersection_z in [-96.0, 0.0, 96.0] {
+    for intersection_x in [-192.0, -96.0, 0.0, 96.0, 192.0] {
+        for intersection_z in [-192.0, -96.0, 0.0, 96.0, 192.0] {
             for offset in [-3.3, -1.1, 1.1, 3.3] {
                 for side in [-1.0, 1.0] {
                     commands.spawn((
@@ -490,12 +553,12 @@ fn setup(
         }
     }
 
-    for x in -3_i32..=2 {
-        for z in -3_i32..=2 {
+    for x in -4_i32..=3 {
+        for z in -4_i32..=3 {
             let px = x as f32 * ROAD_SPACING + ROAD_SPACING * 0.5;
             let pz = z as f32 * ROAD_SPACING + ROAD_SPACING * 0.5;
-            let height = 8.0 + (((x + 3) * 7 + (z + 3) * 11) % 6) as f32 * 4.0;
-            let color_index = (((x + 3) + 2 * (z + 3)) % 4) as usize;
+            let height = 8.0 + (((x + 3) * 7 + (z + 3) * 11).rem_euclid(6)) as f32 * 4.0;
+            let color_index = (((x + 3) + 2 * (z + 3)).rem_euclid(4)) as usize;
             let lot = district_layout::lot_at_grid(x, z).expect("bounded city grid");
             let (half_x, half_z) = match lot.kind {
                 district_layout::LotKind::Park => continue,
@@ -525,7 +588,7 @@ fn setup(
                     ));
                 }
             }
-            let store = (((x + 3) + (z + 3)) % 3) as usize;
+            let store = (((x + 3) + (z + 3)).rem_euclid(3)) as usize;
             for (side_x, side_z, width) in [
                 (0.0, -1.0, half_x * 1.6),
                 (0.0, 1.0, half_x * 1.6),
@@ -711,6 +774,21 @@ fn setup(
                     MeshMaterial3d(taillight.clone()),
                     Transform::from_xyz(side * 0.62, 0.10, PLAYER_TAILLIGHT_LOCAL_Z)
                         .with_scale(Vec3::new(0.34, 0.16, 0.10)),
+                    CarBrakeLight,
+                ));
+                parent.spawn((
+                    SpotLight {
+                        color: Color::srgb(1.0, 0.95, 0.84),
+                        intensity: 0.0,
+                        range: 46.0,
+                        outer_angle: 0.62,
+                        inner_angle: 0.34,
+                        shadow_maps_enabled: false,
+                        ..default()
+                    },
+                    Transform::from_xyz(side * 0.62, 0.24, PLAYER_HEADLIGHT_LOCAL_Z - 0.30)
+                        .with_rotation(Quat::from_rotation_x(-0.14)),
+                    HeadlightFlare,
                 ));
                 for (front, z) in [(true, -1.32_f32), (false, 1.42_f32)] {
                     parent
@@ -787,8 +865,9 @@ fn setup(
         Visibility::Hidden,
         Moon,
     ));
-    let scattering_medium = scattering_media.add(ScatteringMedium::earth(256, 128));
+    let scattering_medium = scattering_media.add(ScatteringMedium::earth(128, 64));
     commands.spawn(Atmosphere::earth(scattering_medium));
+    commands.insert_resource(bevy::light::DirectionalLightShadowMap { size: 1024 });
     for index in 0..STAR_COUNT {
         let step = index as f32;
         let azimuth = step * 2.399_963;
@@ -811,9 +890,9 @@ fn setup(
     commands.spawn((
         Camera3d::default(),
         Hdr,
-        AtmosphereSettings::default(),
+        game_atmosphere_settings(),
         Tonemapping::TonyMcMapface,
-        Bloom::NATURAL,
+        GAME_BLOOM,
         DistanceFog {
             color: Color::srgb(0.035, 0.06, 0.10),
             directional_light_color: Color::srgba(0.35, 0.55, 0.80, 0.18),
@@ -1222,6 +1301,7 @@ fn controls(
     game.punch_cooldown = (game.punch_cooldown - dt).max(0.0);
     if !game.driving && game.punch_cooldown <= 0.0 && keys.just_pressed(KeyCode::KeyF) {
         game.punch_cooldown = PUNCH_COOLDOWN;
+        game.shake = 0.9;
         probe.punch = true;
     }
 
@@ -1265,6 +1345,7 @@ fn controls(
         let braking = keys.pressed(KeyCode::KeyS);
         let steer_input =
             vehicle_steering_input(keys.pressed(KeyCode::KeyA), keys.pressed(KeyCode::KeyD));
+        game.braking = braking && game.speed > 0.2;
         game.speed = vehicle_speed_step(game.speed, accelerating, braking, dt);
         game.steering = vehicle_steering_step(game.steering, steer_input, dt);
         let speed_ratio = (game.speed.abs() / 24.0).clamp(0.0, 1.0);
@@ -1320,6 +1401,7 @@ fn controls(
         let moved = physics::move_with_slide(separated, delta, |point| {
             collides_walking_with_bodies(point, &game.buildings, &blockers, PLAYER_BODY_RADIUS)
         });
+        game.braking = false;
         game.player.x = moved.x;
         game.player.z = moved.y;
         let movement = Vec3::new(moved.x - start.x, 0.0, moved.y - start.y);
@@ -1417,6 +1499,12 @@ fn update_sky(
         0.72 + daylight * 0.10,
         0.18,
     );
+    let visibility_range = 190.0 + (1.0 - daylight) * 620.0;
+    fog.falloff = FogFalloff::from_visibility_colors(
+        visibility_range,
+        Color::srgb(0.04, 0.06, 0.10),
+        Color::srgb(0.10, 0.15, 0.22),
+    );
     let night = daylight < 0.45;
     for mut visibility in &mut stars {
         *visibility = if night {
@@ -1493,6 +1581,7 @@ fn update_world(
     let elapsed_secs = time.elapsed_secs();
     let dt = time.delta_secs().min(0.05);
     game.world_time = advance_clock(game.world_time, dt);
+    game.shake = (game.shake - dt * 2.4).max(0.0);
     let walking = game.player_moving && !game.driving;
     let step_rate = if game.player_running { 12.0 } else { 7.0 };
     let step_phase = elapsed_secs * step_rate;
@@ -1579,6 +1668,14 @@ fn update_world(
     for (entity, mut camera, mut projection, bloom) in &mut cameras {
         let blend = (real.delta_secs() * 4.0).clamp(0.0, 1.0);
         camera.translation = camera.translation.lerp(desired, blend);
+        if game.shake > 0.0 {
+            let shake = game.shake * 0.34;
+            camera.translation += Vec3::new(
+                (real.elapsed_secs() * 47.0).sin() * shake,
+                (real.elapsed_secs() * 39.0).sin() * shake * 0.7,
+                (real.elapsed_secs() * 53.0).sin() * shake,
+            );
+        }
         camera.look_at(target, Vec3::Y);
         if let Projection::Perspective(perspective) = projection.as_mut() {
             let target_fov = if menu_view {
@@ -1589,17 +1686,30 @@ fn update_world(
             perspective.fov += (target_fov - perspective.fov) * blend;
         }
         if game.bloom && bloom.is_none() {
-            commands.entity(entity).insert(Bloom::NATURAL);
+            commands.entity(entity).insert(GAME_BLOOM);
         } else if !game.bloom && bloom.is_some() {
             commands.entity(entity).remove::<Bloom>();
         }
     }
 }
 
-fn update_wheels(
+fn update_vehicle_fx(
     mut game: ResMut<Game>,
     time: Res<Time>,
+    lights: Option<Res<VehicleFxLights>>,
     mut wheels: Query<(&mut Transform, &WheelSpin)>,
+    mut brake_lights: Query<
+        &mut MeshMaterial3d<StandardMaterial>,
+        (With<CarBrakeLight>, Without<WheelSpin>),
+    >,
+    mut headlight_flares: Query<
+        &mut SpotLight,
+        (
+            With<HeadlightFlare>,
+            Without<WheelSpin>,
+            Without<CarBrakeLight>,
+        ),
+    >,
 ) {
     let dt = time.delta_secs().min(0.05);
     game.wheel_spin = (game.wheel_spin + game.speed / 0.36 * dt).rem_euclid(std::f32::consts::TAU);
@@ -1610,6 +1720,25 @@ fn update_wheels(
         transform.rotation = Quat::from_rotation_y(steer_yaw)
             * Quat::from_rotation_x(spin)
             * Quat::from_rotation_z(std::f32::consts::FRAC_PI_2);
+    }
+    if let Some(lights) = &lights {
+        let target = if game.braking {
+            lights.bright.clone()
+        } else {
+            lights.dim.clone()
+        };
+        for mut material in &mut brake_lights {
+            if material.0 != target {
+                material.0 = target.clone();
+            }
+        }
+    }
+    let night = 1.0 - daylight_factor(game.world_time);
+    for mut flare in &mut headlight_flares {
+        let target = if game.driving { night * 2_400.0 } else { 0.0 };
+        if flare.intensity != target {
+            flare.intensity = target;
+        }
     }
 }
 

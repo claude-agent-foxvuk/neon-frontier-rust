@@ -585,10 +585,10 @@ pub fn driver_mode_label(driving: bool) -> &'static str {
 }
 
 pub const MINIMAP_SIZE: f32 = 176.0;
-const MINIMAP_X_MIN: f32 = -185.0;
-const MINIMAP_X_MAX: f32 = 185.0;
-const MINIMAP_Z_MIN: f32 = -185.0;
-const MINIMAP_Z_MAX: f32 = 295.0;
+const MINIMAP_X_MIN: f32 = -235.0;
+const MINIMAP_X_MAX: f32 = 235.0;
+const MINIMAP_Z_MIN: f32 = -235.0;
+const MINIMAP_Z_MAX: f32 = 420.0;
 const MINIMAP_ROAD_WIDTH: f32 = 11.0;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -647,20 +647,20 @@ pub fn minimap_rects() -> Vec<MiniRect> {
         MINIMAP_Z_MAX,
         MiniKind::Ground,
     ));
-    for road in -3_i32..=3 {
+    for road in -4_i32..=4 {
         let center = road as f32 * 48.0;
         let half = MINIMAP_ROAD_WIDTH * 0.5;
         rects.push(mini_rect(
             center - half,
-            -165.0,
+            -198.0,
             center + half,
-            165.0,
+            198.0,
             MiniKind::Road,
         ));
         rects.push(mini_rect(
-            -165.0,
+            -198.0,
             center - half,
-            165.0,
+            198.0,
             center + half,
             MiniKind::Road,
         ));
@@ -902,7 +902,7 @@ mod tests {
                 .iter()
                 .filter(|rect| rect.kind == MiniKind::Road)
                 .count(),
-            14
+            18
         );
         assert!(rects.iter().any(|rect| rect.kind == MiniKind::Park));
         assert!(rects.iter().any(|rect| rect.kind == MiniKind::Sand));
@@ -915,7 +915,7 @@ mod tests {
             .find(|rect| rect.kind == MiniKind::Road)
             .unwrap();
         assert!((road.w - MINIMAP_ROAD_WIDTH * scale_x).abs() < 1.0e-3);
-        assert!((road.h - 330.0 * scale_z).abs() < 1.0e-3);
+        assert!((road.h - 396.0 * scale_z).abs() < 1.0e-3);
     }
 
     #[test]

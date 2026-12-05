@@ -3,8 +3,14 @@
 // collision path are switched together to this layout.
 
 pub const ROAD_SPACING: f32 = 48.0;
+pub const GRID_MIN: i32 = -4;
+pub const GRID_MAX: i32 = 3;
 pub const PARK_GRID: (i32, i32) = (0, 0);
 pub const PARK_HALF_SIZE: f32 = 14.0;
+/// Outer world border: the outermost road plus clearance for vehicles and sidewalks.
+pub const WORLD_EDGE: f32 = (GRID_MAX as f32 + 1.0) * ROAD_SPACING + 21.0;
+/// Northern limit for wheeled traffic: everything beyond is beach sand.
+pub const NORTH_BEACH_START: f32 = (GRID_MAX as f32 + 1.0) * ROAD_SPACING + 18.0;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum LotKind {
@@ -24,7 +30,7 @@ pub struct Lot {
 /// Returns one lot without allocating a whole city. Coordinates outside the grid
 /// are rejected so callers do not accidentally invent buildings at world edges.
 pub fn lot_at_grid(grid_x: i32, grid_z: i32) -> Option<Lot> {
-    if !(-3..=2).contains(&grid_x) || !(-3..=2).contains(&grid_z) {
+    if !(GRID_MIN..=GRID_MAX).contains(&grid_x) || !(GRID_MIN..=GRID_MAX).contains(&grid_z) {
         return None;
     }
     let center_x = (grid_x as f32 + 0.5) * ROAD_SPACING;
@@ -32,7 +38,7 @@ pub fn lot_at_grid(grid_x: i32, grid_z: i32) -> Option<Lot> {
     let kind = if (grid_x, grid_z) == PARK_GRID {
         LotKind::Park
     } else {
-        let shape = ((grid_x + 3) * 7 + (grid_z + 3) * 11) % 4;
+        let shape = ((grid_x + 3) * 7 + (grid_z + 3) * 11).rem_euclid(4);
         let (half_x, half_z) = match shape {
             0 => (14.0, 14.0),
             1 => (11.0, 14.0),
@@ -51,9 +57,9 @@ pub fn lot_at_grid(grid_x: i32, grid_z: i32) -> Option<Lot> {
 }
 
 pub fn city_lots() -> Vec<Lot> {
-    let mut lots = Vec::with_capacity(36);
-    for grid_x in -3_i32..=2 {
-        for grid_z in -3_i32..=2 {
+    let mut lots = Vec::with_capacity(((GRID_MAX - GRID_MIN + 1) as usize).pow(2));
+    for grid_x in GRID_MIN..=GRID_MAX {
+        for grid_z in GRID_MIN..=GRID_MAX {
             lots.push(lot_at_grid(grid_x, grid_z).expect("bounded city grid"));
         }
     }
@@ -89,7 +95,7 @@ mod tests {
     #[test]
     fn one_central_lot_is_reserved_for_the_park() {
         let lots = city_lots();
-        assert_eq!(lots.len(), 36);
+        assert_eq!(lots.len(), 64);
         let parks: Vec<_> = lots
             .iter()
             .filter(|lot| lot.kind == LotKind::Park)
@@ -101,7 +107,7 @@ mod tests {
             lots.iter()
                 .filter(|lot| matches!(lot.kind, LotKind::Building { .. }))
                 .count(),
-            35
+            63
         );
     }
 
@@ -120,8 +126,8 @@ mod tests {
             assert!(half_x > 0.0 && half_z > 0.0);
             assert!(ROAD_SPACING * 0.5 - half_x >= 10.0);
             assert!(ROAD_SPACING * 0.5 - half_z >= 10.0);
-            assert!(lot.center_x.abs() + half_x < 165.0);
-            assert!(lot.center_z.abs() + half_z < 165.0);
+            assert!(lot.center_x.abs() + half_x < super::WORLD_EDGE);
+            assert!(lot.center_z.abs() + half_z < super::WORLD_EDGE);
         }
         assert_eq!(shapes.len(), 4);
     }
@@ -131,7 +137,7 @@ mod tests {
         let lots = city_lots();
         assert_eq!(lots, city_lots());
         let cells: HashSet<_> = lots.iter().map(|lot| (lot.grid_x, lot.grid_z)).collect();
-        assert_eq!(cells.len(), 36);
+        assert_eq!(cells.len(), 64);
     }
 
     #[test]
@@ -161,8 +167,8 @@ mod tests {
             assert_eq!(lot_at_grid(lot.grid_x, lot.grid_z), Some(lot));
             assert_eq!(lot_at_center(lot.center_x, lot.center_z), Some(lot));
         }
-        assert_eq!(lot_at_grid(-4, 0), None);
-        assert_eq!(lot_at_grid(0, 3), None);
+        assert_eq!(lot_at_grid(-5, 0), None);
+        assert_eq!(lot_at_grid(0, 4), None);
     }
 
     #[test]

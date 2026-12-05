@@ -1,5 +1,44 @@
 use bevy::prelude::*;
 
+/// Handles for materials animated every frame (water shimmer, neon breathing).
+/// These only touch uniform data, never textures.
+#[derive(Resource, Default)]
+pub(super) struct CityGlowFx {
+    pub(super) water: Option<Handle<StandardMaterial>>,
+    pub(super) neon: Vec<(Handle<StandardMaterial>, LinearRgba)>,
+}
+
+pub(super) fn animate_city_glow(
+    real: Res<Time<Real>>,
+    fx: Option<Res<CityGlowFx>>,
+    mut materials: ResMut<Assets<StandardMaterial>>,
+) {
+    let Some(fx) = fx else {
+        return;
+    };
+    let t = real.elapsed_secs();
+    if let Some(water) = &fx.water {
+        if let Some(mut material) = materials.get_mut(water) {
+            let drift = t * 0.012;
+            material.uv_transform = bevy::math::Affine2::from_scale_angle_translation(
+                Vec2::new(48.0, 14.0),
+                0.0,
+                Vec2::new(drift, drift * 0.6),
+            );
+        }
+    }
+    for (index, (neon, base)) in fx.neon.iter().enumerate() {
+        if let Some(mut material) = materials.get_mut(neon) {
+            let breathe = 0.78 + 0.22 * (t * 1.3 + index as f32 * 1.9).sin();
+            material.emissive = LinearRgba::rgb(
+                base.red * breathe,
+                base.green * breathe,
+                base.blue * breathe,
+            );
+        }
+    }
+}
+
 const ROAD_SPACING: f32 = 48.0;
 const BUILDING_HALF: f32 = 14.0;
 const PARK_TILE_SIZE: f32 = 4.2;
@@ -24,8 +63,8 @@ struct NeonDetail {
 
 fn city_neon_details() -> Vec<NeonDetail> {
     let mut details = Vec::with_capacity(216);
-    for grid_x in -3_i32..=2 {
-        for grid_z in -3_i32..=2 {
+    for grid_x in -4_i32..=3 {
+        for grid_z in -4_i32..=3 {
             let lot =
                 crate::district_layout::lot_at_grid(grid_x, grid_z).expect("bounded city grid");
             let (half_x, half_z) = match lot.kind {
@@ -34,8 +73,8 @@ fn city_neon_details() -> Vec<NeonDetail> {
             };
             let x = lot.center_x;
             let z = lot.center_z;
-            let height = 8.0 + (((grid_x + 3) * 7 + (grid_z + 3) * 11) % 6) as f32 * 4.0;
-            let color = ((grid_x + 3 + (grid_z + 3) * 2) % 3) as usize;
+            let height = 8.0 + (((grid_x + 3) * 7 + (grid_z + 3) * 11).rem_euclid(6)) as f32 * 4.0;
+            let color = (grid_x + 3 + (grid_z + 3) * 2).rem_euclid(3) as usize;
             for side in [-1.0_f32, 1.0] {
                 details.push(NeonDetail {
                     position: Vec3::new(x, height + 0.18, z + side * half_z),
@@ -265,6 +304,7 @@ fn spawn_north_coast(
     meshes: &mut Assets<Mesh>,
     materials: &mut Assets<StandardMaterial>,
     images: &mut Assets<Image>,
+    fx: &mut CityGlowFx,
 ) {
     let (sand_texture, water_texture) = crate::procedural::add_coast_textures(images);
     let beach_width = NORTH_WATER_START - NORTH_BEACH_START;
@@ -314,6 +354,7 @@ fn spawn_north_coast(
         MeshMaterial3d(foam_material),
         Transform::from_xyz(0.0, 0.075, NORTH_WATER_START + 0.4),
     ));
+    fx.water = Some(water_material.clone());
     commands.spawn((
         Mesh3d(water_mesh),
         MeshMaterial3d(water_material),
@@ -438,6 +479,7 @@ pub(super) fn spawn_city_neon(
         ),
         (Color::srgb(1.0, 0.62, 0.13), LinearRgba::rgb(4.0, 1.7, 0.1)),
     ];
+    let neon_base: Vec<LinearRgba> = colors.iter().map(|(_, emissive)| *emissive).collect();
     let neon_materials: Vec<_> = colors
         .into_iter()
         .map(|(base_color, emissive)| {
@@ -468,8 +510,23 @@ pub(super) fn spawn_city_neon(
                 )),
         ));
     }
+    let mut fx = CityGlowFx {
+        neon: neon_base
+            .into_iter()
+            .zip(neon_materials.iter().cloned())
+            .map(|(base, handle)| (handle, base))
+            .collect(),
+        ..Default::default()
+    };
     spawn_central_park(&mut commands, &mut meshes, &mut materials);
-    spawn_north_coast(&mut commands, &mut meshes, &mut materials, &mut images);
+    spawn_north_coast(
+        &mut commands,
+        &mut meshes,
+        &mut materials,
+        &mut images,
+        &mut fx,
+    );
+    commands.insert_resource(fx);
 }
 
 #[cfg(test)]
@@ -480,9 +537,9 @@ mod tests {
     #[test]
     fn every_building_has_four_roof_strips_and_two_facade_signs() {
         let details = city_neon_details();
-        assert_eq!(details.len(), 35 * 6);
-        assert_eq!(details.iter().filter(|detail| detail.sign).count(), 35 * 2);
-        assert_eq!(details.iter().filter(|detail| !detail.sign).count(), 35 * 4);
+        assert_eq!(details.len(), 63 * 6);
+        assert_eq!(details.iter().filter(|detail| detail.sign).count(), 63 * 2);
+        assert_eq!(details.iter().filter(|detail| !detail.sign).count(), 63 * 4);
         assert!(details.iter().all(|detail| detail.color < 3));
         assert!(details.iter().all(|detail| detail.position.is_finite()));
     }
@@ -555,8 +612,8 @@ mod tests {
 
     #[test]
     fn north_shore_has_a_compact_beach_and_non_traversable_reduced_water() {
-        let building_edge = 120.0 + BUILDING_HALF;
-        let sidewalk_outer_edge = 151.2;
+        let building_edge = 168.0 + BUILDING_HALF;
+        let sidewalk_outer_edge = 199.2;
         assert!(building_edge < NORTH_BEACH_START);
         assert!(sidewalk_outer_edge < NORTH_BEACH_START);
         assert!((NORTH_WATER_START - NORTH_BEACH_START - 340.0 / 3.0).abs() < 1.0e-3);

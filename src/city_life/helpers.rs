@@ -77,7 +77,7 @@ pub(super) fn vehicle_city_collision(position: Vec2, yaw: f32) -> bool {
 }
 
 fn district_obstacle_overlap(body: &Body) -> bool {
-    (-3_i32..=2).any(|x| (-3_i32..=2).any(|z| {
+    (-4_i32..=3).any(|x| (-4_i32..=3).any(|z| {
         let lot = crate::district_layout::lot_at_grid(x, z).expect("bounded city grid");
         match lot.kind {
             crate::district_layout::LotKind::Park => false,
@@ -90,7 +90,7 @@ fn district_obstacle_overlap(body: &Body) -> bool {
 }
 
 fn building_contains(position: Vec2) -> bool {
-    (-3_i32..=2).any(|x| (-3_i32..=2).any(|z| {
+    (-4_i32..=3).any(|x| (-4_i32..=3).any(|z| {
         let lot = crate::district_layout::lot_at_grid(x, z).expect("bounded city grid");
         match lot.kind {
             crate::district_layout::LotKind::Park => false,
