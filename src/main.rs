@@ -8,6 +8,7 @@ mod physics;
 mod procedural;
 mod save;
 mod ui;
+mod updater;
 
 use bevy::{
     anti_alias::fxaa::Fxaa,
@@ -334,9 +335,13 @@ fn log_render_stats(
 }
 
 fn main() {
+    let persisted = save::load_settings();
     let saved_language = save::load_language();
+    // Тихое самообновление — до создания окна и загрузки ресурсов.
+    updater::startup_update(persisted.auto_update);
     let mut game = Game::default();
     game.settings.language = saved_language.unwrap_or_default();
+    game.settings.auto_update = persisted.auto_update;
     game.menu_screen = ui::initial_menu_screen(saved_language);
     App::new()
         .insert_resource(game)

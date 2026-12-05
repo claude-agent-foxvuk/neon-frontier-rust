@@ -11,7 +11,7 @@ on:
       - 'tests/**'
       - '.github/workflows/windows-check.yml'
 permissions:
-  contents: read
+  contents: write
 jobs:
   windows:
     runs-on: windows-latest
@@ -45,6 +45,7 @@ jobs:
         run: |
           $stdout = Join-Path $env:RUNNER_TEMP 'neon-frontier-smoke.stdout.log'
           $stderr = Join-Path $env:RUNNER_TEMP 'neon-frontier-smoke.stderr.log'
+          $env:NEON_FRONTIER_SKIP_UPDATE = '1'
           $process = Start-Process -FilePath 'target/release/neon-frontier.exe' -PassThru -WindowStyle Hidden -RedirectStandardOutput $stdout -RedirectStandardError $stderr
           Start-Sleep -Seconds 10
           $exitedEarly = $process.HasExited
@@ -72,3 +73,16 @@ jobs:
           path: target/release/neon-frontier.exe
           if-no-files-found: error
           retention-days: 30
+      - name: Publish the single up-to-date release
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          NOTES="Latest playable Windows build (auto-updated on every green main build)."
+          if gh release view latest >/dev/null 2>&1; then
+            gh release upload latest target/release/neon-frontier.exe --clobber
+            gh release edit latest --title "Latest" --latest --notes "$NOTES"
+          else
+            gh release create latest target/release/neon-frontier.exe --title "Latest" --latest --notes "$NOTES"
+          fi

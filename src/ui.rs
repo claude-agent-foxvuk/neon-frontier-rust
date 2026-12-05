@@ -398,6 +398,7 @@ pub struct GameSettings {
     pub time_of_day: TimeOfDay,
     pub shift_lock: bool,
     pub sound: bool,
+    pub auto_update: bool,
     pub language: Language,
 }
 
@@ -410,6 +411,7 @@ impl Default for GameSettings {
             time_of_day: TimeOfDay::Day,
             shift_lock: false,
             sound: true,
+            auto_update: true,
             language: Language::Russian,
         }
     }
@@ -446,10 +448,11 @@ pub enum SettingsRow {
     TimeOfDay,
     ShiftLock,
     Sound,
+    AutoUpdate,
     Language,
 }
 
-pub fn settings_rows() -> [SettingsRow; 7] {
+pub fn settings_rows() -> [SettingsRow; 8] {
     [
         SettingsRow::Quality,
         SettingsRow::Bloom,
@@ -457,6 +460,7 @@ pub fn settings_rows() -> [SettingsRow; 7] {
         SettingsRow::TimeOfDay,
         SettingsRow::ShiftLock,
         SettingsRow::Sound,
+        SettingsRow::AutoUpdate,
         SettingsRow::Language,
     ]
 }
@@ -469,6 +473,7 @@ pub fn settings_row_label(row: SettingsRow, lang: Language) -> &'static str {
         SettingsRow::TimeOfDay => t(lang, Message::RowTimeOfDay),
         SettingsRow::ShiftLock => t(lang, Message::RowShiftLock),
         SettingsRow::Sound => t(lang, Message::RowSound),
+        SettingsRow::AutoUpdate => t(lang, Message::RowAutoUpdate),
         SettingsRow::Language => t(lang, Message::RowLanguage),
     }
 }
@@ -489,6 +494,7 @@ pub fn settings_row_value(row: SettingsRow, settings: &GameSettings, lang: Langu
         SettingsRow::TimeOfDay => settings.time_of_day.label(lang).to_string(),
         SettingsRow::ShiftLock => on_off(settings.shift_lock, lang).to_string(),
         SettingsRow::Sound => on_off(settings.sound, lang).to_string(),
+        SettingsRow::AutoUpdate => on_off(settings.auto_update, lang).to_string(),
         SettingsRow::Language => settings.language.native_name().to_string(),
     }
 }
@@ -501,6 +507,7 @@ pub fn settings_row_hint(row: SettingsRow, settings: &GameSettings, lang: Langua
         SettingsRow::TimeOfDay => t(lang, Message::HintRowTimeOfDay).to_string(),
         SettingsRow::ShiftLock => t(lang, Message::HintRowShiftLock).to_string(),
         SettingsRow::Sound => t(lang, Message::HintRowSound).to_string(),
+        SettingsRow::AutoUpdate => t(lang, Message::HintRowAutoUpdate).to_string(),
         SettingsRow::Language => t(lang, Message::HintRowLanguage).to_string(),
     }
 }
@@ -515,6 +522,7 @@ pub fn adjust_settings(settings: &mut GameSettings, row: SettingsRow, direction:
         }
         SettingsRow::ShiftLock => settings.shift_lock = !settings.shift_lock,
         SettingsRow::Sound => settings.sound = !settings.sound,
+        SettingsRow::AutoUpdate => settings.auto_update = !settings.auto_update,
         SettingsRow::Language => settings.language = settings.language.toggled(),
     }
 }
@@ -1026,6 +1034,9 @@ mod tests {
         assert!(settings.shift_lock);
         adjust_settings(&mut settings, SettingsRow::ShiftLock, 1);
         assert!(!settings.shift_lock);
+        assert!(settings.auto_update);
+        adjust_settings(&mut settings, SettingsRow::AutoUpdate, 1);
+        assert!(!settings.auto_update);
         adjust_settings(&mut settings, SettingsRow::Language, 1);
         assert_eq!(settings.language, Language::English);
         adjust_settings(&mut settings, SettingsRow::Language, 1);

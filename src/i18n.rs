@@ -174,6 +174,9 @@ impl Language {
             (Language::Russian, Message::RowSound) => "Звук",
             (Language::English, Message::RowSound) => "Sound",
             (Language::Persian, Message::RowSound) => "صدا",
+            (Language::Russian, Message::RowAutoUpdate) => "Автообновление",
+            (Language::English, Message::RowAutoUpdate) => "Auto-update",
+            (Language::Persian, Message::RowAutoUpdate) => "به‌روزرسانی خودکار",
             (Language::Russian, Message::RowLanguage) => "Язык",
             (Language::Persian, Message::RowLanguage) => "زبان",
             (Language::English, Message::RowLanguage) => "Language",
@@ -208,7 +211,16 @@ impl Language {
             (Language::Russian, Message::HintRowSound) => "Музыка и звуковые эффекты",
             (Language::English, Message::HintRowSound) => "Music and sound effects",
             (Language::Persian, Message::HintRowSound) => "موسیقی و جلوه‌های صوتی",
-            (Language::Russian, Message::HintRowLanguage) => "Русский أو فارسی",
+            (Language::Russian, Message::HintRowAutoUpdate) => {
+                "Игра сама тихо обновляется при запуске"
+            }
+            (Language::English, Message::HintRowAutoUpdate) => {
+                "The game silently updates itself on launch"
+            }
+            (Language::Persian, Message::HintRowAutoUpdate) => {
+                "بزی هنگام اجرا خودش را بی‌صدا به‌روز می‌کند"
+            }
+            (Language::Russian, Message::HintRowLanguage) => "Русский или فارسی",
             (Language::Persian, Message::HintRowLanguage) => "فارسی یا Русский",
             (Language::English, Message::HintRowLanguage) => "English, русский или فارسی",
             (Language::Russian, Message::ValueOn) => "Вкл",
@@ -536,6 +548,7 @@ pub enum Message {
     RowTimeOfDay,
     RowShiftLock,
     RowSound,
+    RowAutoUpdate,
     RowLanguage,
     HintRowQuality,
     HintRowPerformance,
@@ -544,6 +557,7 @@ pub enum Message {
     HintRowTimeOfDay,
     HintRowShiftLock,
     HintRowSound,
+    HintRowAutoUpdate,
     HintRowLanguage,
     ValueOn,
     ValueOff,
@@ -608,7 +622,7 @@ pub enum Message {
 
 impl Message {
     /// Полный список ключей — для тестов покрытия перевода.
-    pub const ALL: [Message; 105] = [
+    pub const ALL: [Message; 107] = [
         Message::MenuNewGame,
         Message::MenuLoadGame,
         Message::MenuSettings,
@@ -646,6 +660,7 @@ impl Message {
         Message::RowTimeOfDay,
         Message::RowShiftLock,
         Message::RowSound,
+        Message::RowAutoUpdate,
         Message::RowLanguage,
         Message::HintRowQuality,
         Message::HintRowPerformance,
@@ -654,6 +669,7 @@ impl Message {
         Message::HintRowTimeOfDay,
         Message::HintRowShiftLock,
         Message::HintRowSound,
+        Message::HintRowAutoUpdate,
         Message::HintRowLanguage,
         Message::ValueOn,
         Message::ValueOff,

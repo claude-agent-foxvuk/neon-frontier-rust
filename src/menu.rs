@@ -818,6 +818,11 @@ fn apply_settings_change(game: &mut Game, row: SettingsRow, direction: i32) {
             game.notice = t(language, Message::NoticeLanguageChanged).to_string();
             game.notice_timer = 3.0;
         }
+        SettingsRow::AutoUpdate => {
+            let _ = crate::save::save_settings(&crate::save::PersistedSettings {
+                auto_update: game.settings.auto_update,
+            });
+        }
         _ => {}
     }
 }
