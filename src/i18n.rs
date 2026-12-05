@@ -268,6 +268,40 @@ impl Language {
             (Language::Russian, Message::MissionNightBrief) => "Пройди ночной маршрут до конца",
             (Language::English, Message::MissionNightBrief) => "Complete the night route",
             (Language::Persian, Message::MissionNightBrief) => "مسیر شب را کامل کن",
+            (Language::Russian, Message::MissionHeistName) => "Угон спорткара",
+            (Language::English, Message::MissionHeistName) => "Sports Car Heist",
+            (Language::Persian, Message::MissionHeistName) => "دزدی ماشین ورزشی",
+            (Language::Russian, Message::MissionHeistBrief) => {
+                "Угони спорткар и оторвись от полиции"
+            }
+            (Language::English, Message::MissionHeistBrief) => {
+                "Steal the sports car and escape the police"
+            }
+            (Language::Persian, Message::MissionHeistBrief) => {
+                "ماشین ورزشی را بدزد و از پلیس فرار کن"
+            }
+            (Language::Russian, Message::MissionRaidName) => "Зачистка промзоны",
+            (Language::English, Message::MissionRaidName) => "Industrial Raid",
+            (Language::Persian, Message::MissionRaidName) => "پاک‌سازی منطقه صنعتی",
+            (Language::Russian, Message::MissionRaidBrief) => {
+                "Зачисти точку в промзоне от бандитов"
+            }
+            (Language::English, Message::MissionRaidBrief) => {
+                "Clear the industrial hideout of bandits"
+            }
+            (Language::Persian, Message::MissionRaidBrief) => "مخفیگاه صنعتی را از راهزنان پاک کن",
+            (Language::Russian, Message::MissionFinaleName) => "Большой контракт",
+            (Language::English, Message::MissionFinaleName) => "The Big Contract",
+            (Language::Persian, Message::MissionFinaleName) => "قرارداد بزرگ",
+            (Language::Russian, Message::MissionFinaleBrief) => {
+                "Финальный заказ через весь город: погоня и перестрелка"
+            }
+            (Language::English, Message::MissionFinaleBrief) => {
+                "The final run across the city: chase and shootout"
+            }
+            (Language::Persian, Message::MissionFinaleBrief) => {
+                "آخرین مأموریت در سراسر شهر: تعقیب و تیراندازی"
+            }
             (Language::Russian, Message::MissionContractName) => "Контракт #{}",
             (Language::English, Message::MissionContractName) => "Contract #{}",
             (Language::Persian, Message::MissionContractName) => "قرارداد #{}",
@@ -276,9 +310,9 @@ impl Language {
             }
             (Language::English, Message::MissionContractBrief) => "Endless contracts: farm credits",
             (Language::Persian, Message::MissionContractBrief) => "قراردادهای بی‌پایان: کسب اعتبار",
-            (Language::Russian, Message::MissionChainStatus) => "Цепочка миссий • {}/2",
-            (Language::English, Message::MissionChainStatus) => "Mission chain • {}/2",
-            (Language::Persian, Message::MissionChainStatus) => "زنجیره مأموریت • {}/2",
+            (Language::Russian, Message::MissionChainStatus) => "Цепочка миссий • {}/5",
+            (Language::English, Message::MissionChainStatus) => "Mission chain • {}/5",
+            (Language::Persian, Message::MissionChainStatus) => "زنجیره مأموریت • {}/5",
             (Language::Russian, Message::MissionEndlessStatus) => "РЕЖИМ ФАРМА",
             (Language::English, Message::MissionEndlessStatus) => "FREE FARM MODE",
             (Language::Persian, Message::MissionEndlessStatus) => "حالت کسب اعتبار",
@@ -307,6 +341,30 @@ impl Language {
             (Language::English, Message::MissionExpiredNotice) => "Time is up: mission restarted",
             (Language::Persian, Message::MissionExpiredNotice) => {
                 "وقت تمام شد: مأموریت از نو شروع شد"
+            }
+            (Language::Russian, Message::RampNotice) => "Прыжок! +{} кредитов",
+            (Language::English, Message::RampNotice) => "Jump! +{} credits",
+            (Language::Persian, Message::RampNotice) => "پرش! +{} اعتبار",
+            (Language::Russian, Message::ExplosionNotice) => "Машина взорвалась!",
+            (Language::English, Message::ExplosionNotice) => "Your car exploded!",
+            (Language::Persian, Message::ExplosionNotice) => "ماشین منفجر شد!",
+            (Language::Russian, Message::ServiceSprayNotice) => {
+                "Автосервис: ремонт, покраска и сброс розыска — {} кредитов"
+            }
+            (Language::English, Message::ServiceSprayNotice) => {
+                "Pay n Spray: repair, repaint and clear wanted — {} credits"
+            }
+            (Language::Persian, Message::ServiceSprayNotice) => {
+                "سرویس ماشین: تعمیر، رنگ و پاک کردن تعقیب — {} اعتبار"
+            }
+            (Language::Russian, Message::ServiceStashNotice) => {
+                "Тайник: патроны и аптечка — {} кредитов"
+            }
+            (Language::English, Message::ServiceStashNotice) => {
+                "Stash: ammo and medkit — {} credits"
+            }
+            (Language::Persian, Message::ServiceStashNotice) => {
+                "مخفیگاه: مهمات و جعبه کمک — {} اعتبار"
             }
             (Language::Russian, Message::HudHealth) => "Здоровье",
             (Language::Persian, Message::HudHealth) => "سلامتی",
@@ -631,6 +689,12 @@ pub enum Message {
     ShiftLockHudOn,
     MissionDeliveryName,
     MissionDeliveryBrief,
+    MissionHeistName,
+    MissionHeistBrief,
+    MissionRaidName,
+    MissionRaidBrief,
+    MissionFinaleName,
+    MissionFinaleBrief,
     MissionNightName,
     MissionNightBrief,
     MissionContractName,
@@ -641,6 +705,10 @@ pub enum Message {
     ContractCompleteNotice,
     EndlessStartedNotice,
     MissionExpiredNotice,
+    RampNotice,
+    ExplosionNotice,
+    ServiceSprayNotice,
+    ServiceStashNotice,
     WeaponFists,
     WeaponPistol,
     WeaponReloading,
@@ -676,7 +744,7 @@ pub enum Message {
 
 impl Message {
     /// Полный список ключей — для тестов покрытия перевода.
-    pub const ALL: [Message; 117] = [
+    pub const ALL: [Message; 127] = [
         Message::MenuNewGame,
         Message::MenuLoadGame,
         Message::MenuSettings,
@@ -753,6 +821,12 @@ impl Message {
         Message::ShiftLockHudOn,
         Message::MissionDeliveryName,
         Message::MissionDeliveryBrief,
+        Message::MissionHeistName,
+        Message::MissionHeistBrief,
+        Message::MissionRaidName,
+        Message::MissionRaidBrief,
+        Message::MissionFinaleName,
+        Message::MissionFinaleBrief,
         Message::MissionNightName,
         Message::MissionNightBrief,
         Message::MissionContractName,
@@ -763,6 +837,10 @@ impl Message {
         Message::ContractCompleteNotice,
         Message::EndlessStartedNotice,
         Message::MissionExpiredNotice,
+        Message::RampNotice,
+        Message::ExplosionNotice,
+        Message::ServiceSprayNotice,
+        Message::ServiceStashNotice,
         Message::WeaponFists,
         Message::WeaponPistol,
         Message::WeaponReloading,

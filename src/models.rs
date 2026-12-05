@@ -23,22 +23,59 @@ impl HumanMeshes {
     }
 }
 
-/// Детали кузова автомобиля: узнаваемый силуэт — низкая база, линия дверей,
-/// капот и багажник, узкий остеклённый «гринхаус», арки над колёсами.
+/// Стиль кузова: седан, маслкар или внедорожник — разные пропорции
+/// одного блочного конструктора.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum CarStyle {
+    Sedan,
+    Muscle,
+    Suv,
+}
+
+impl CarStyle {
+    /// Разная высота посадки и длина капота — силуэты различаются сразу.
+    fn ride(self) -> f32 {
+        match self {
+            CarStyle::Sedan => 0.0,
+            CarStyle::Muscle => -0.06,
+            CarStyle::Suv => 0.22,
+        }
+    }
+
+    fn hood_length(self) -> f32 {
+        match self {
+            CarStyle::Sedan => 1.55,
+            CarStyle::Muscle => 1.95,
+            CarStyle::Suv => 1.45,
+        }
+    }
+
+    fn cabin_height(self) -> f32 {
+        match self {
+            CarStyle::Sedan => 0.62,
+            CarStyle::Muscle => 0.52,
+            CarStyle::Suv => 0.86,
+        }
+    }
+}
+
+/// Детали блочного кузова: резкие грани, массивные капоты и бамперы,
+/// широкие арки, строгие прямоугольные фары.
 pub struct CarMeshes {
     pub lower: Handle<Mesh>,
-    pub belt: Handle<Mesh>,
     pub hood: Handle<Mesh>,
     pub trunk: Handle<Mesh>,
     pub cabin: Handle<Mesh>,
     pub roof: Handle<Mesh>,
+    pub windshield: Handle<Mesh>,
     pub fender: Handle<Mesh>,
     pub tire: Handle<Mesh>,
     pub rim: Handle<Mesh>,
     pub hubcap: Handle<Mesh>,
     pub bumper: Handle<Mesh>,
     pub grille: Handle<Mesh>,
-    pub lamp_slim: Handle<Mesh>,
+    pub headlight: Handle<Mesh>,
+    pub taillight: Handle<Mesh>,
     pub mirror: Handle<Mesh>,
     pub bar: Handle<Mesh>,
     pub post: Handle<Mesh>,
@@ -48,23 +85,24 @@ pub struct CarMeshes {
 impl CarMeshes {
     pub fn new(meshes: &mut Assets<Mesh>) -> Self {
         Self {
-            lower: meshes.add(Sphere::new(1.0)),
-            belt: meshes.add(Sphere::new(1.0)),
-            hood: meshes.add(Sphere::new(1.0)),
-            trunk: meshes.add(Sphere::new(1.0)),
-            cabin: meshes.add(Sphere::new(1.0)),
-            roof: meshes.add(Sphere::new(1.0)),
-            fender: meshes.add(Sphere::new(1.0)),
-            tire: meshes.add(Torus::new(0.18, 0.35)),
-            rim: meshes.add(Cylinder::new(0.185, 0.17)),
-            hubcap: meshes.add(Cone::new(0.11, 0.07)),
-            bumper: meshes.add(Capsule3d::new(0.11, 0.62)),
-            grille: meshes.add(Capsule3d::new(0.055, 0.40)),
-            lamp_slim: meshes.add(Capsule3d::new(0.055, 0.26)),
-            mirror: meshes.add(Capsule3d::new(0.05, 0.09)),
-            bar: meshes.add(Capsule3d::new(0.075, 0.32)),
-            post: meshes.add(Capsule3d::new(0.055, 0.10)),
-            panel: meshes.add(Sphere::new(1.0)),
+            lower: meshes.add(Cuboid::new(2.0, 0.55, 4.3)),
+            hood: meshes.add(Cuboid::new(1.92, 0.34, 1.55)),
+            trunk: meshes.add(Cuboid::new(1.92, 0.30, 1.30)),
+            cabin: meshes.add(Cuboid::new(1.70, 0.62, 2.05)),
+            roof: meshes.add(Cuboid::new(1.78, 0.18, 2.15)),
+            windshield: meshes.add(Cuboid::new(1.55, 0.66, 0.12)),
+            fender: meshes.add(Cuboid::new(0.30, 0.58, 1.62)),
+            tire: meshes.add(Cylinder::new(0.36, 0.28)),
+            rim: meshes.add(Cylinder::new(0.20, 0.30)),
+            hubcap: meshes.add(Cuboid::new(0.24, 0.24, 0.06)),
+            bumper: meshes.add(Cuboid::new(2.12, 0.34, 0.34)),
+            grille: meshes.add(Cuboid::new(1.34, 0.26, 0.10)),
+            headlight: meshes.add(Cuboid::new(0.52, 0.20, 0.10)),
+            taillight: meshes.add(Cuboid::new(0.58, 0.18, 0.10)),
+            mirror: meshes.add(Cuboid::new(0.12, 0.14, 0.24)),
+            bar: meshes.add(Cuboid::new(1.0, 0.16, 0.30)),
+            post: meshes.add(Cuboid::new(0.12, 0.44, 0.12)),
+            panel: meshes.add(Cuboid::new(0.12, 0.44, 1.40)),
         }
     }
 }
@@ -103,10 +141,10 @@ impl NatureMeshes {
     }
 }
 
-/// Полный кузов машины в едином стиле: база, дверная линия, капот, багажник,
-/// остеклённая кабина с крышей, арки над колёсами, диски, бамперы, фары и зеркала.
-/// Кузов-сфера с маркером `CarShell` остаётся на корне вызывающего спавна —
-/// именно она участвует в обмене раскраской при угоне.
+/// Полный блочный кузов: база, капот, багажник, кабина со стёклами и крыша,
+/// широкие арки над колёсами, диски, массивные бамперы, решётка и строгие
+/// прямоугольные фары. Кузов с маркером `CarShell` — первый ребёнок вызывающего
+/// спавна: именно он участвует в обмене раскраской при угоне.
 pub fn spawn_car_body(
     parent: &mut ChildSpawnerCommands,
     meshes: &CarMeshes,
@@ -119,71 +157,80 @@ pub fn spawn_car_body(
     taillight: Handle<StandardMaterial>,
     spin_wheels: bool,
     front_sign: f32,
+    style: CarStyle,
 ) {
-    // front_sign = 1.0 — «нос» в -Z (как у машины игрока), -1.0 — зеркально
-    // для трафика и полиции, чей нос смотрит в +Z.
+    // front_sign = 1.0 — «нос» в -Z (машина игрока), -1.0 — зеркально для
+    // трафика и полиции, чей нос смотрит в +Z.
     let z = |value: f32| value * front_sign;
+    let ride = style.ride();
+    let hood = style.hood_length();
+    let cabin_h = style.cabin_height();
+
     parent.spawn((
         Mesh3d(meshes.lower.clone()),
         MeshMaterial3d(body.clone()),
-        Transform::from_xyz(0.0, -0.12, 0.0).with_scale(Vec3::new(0.98, 0.30, 2.15)),
+        Transform::from_xyz(0.0, ride - 0.05, 0.0),
         crate::CarShell,
-    ));
-    parent.spawn((
-        Mesh3d(meshes.belt.clone()),
-        MeshMaterial3d(body.clone()),
-        Transform::from_xyz(0.0, 0.20, 0.0).with_scale(Vec3::new(1.02, 0.24, 1.92)),
     ));
     parent.spawn((
         Mesh3d(meshes.hood.clone()),
         MeshMaterial3d(body.clone()),
-        Transform::from_xyz(0.0, 0.38, z(-1.12)).with_scale(Vec3::new(0.88, 0.16, 1.05)),
+        Transform::from_xyz(0.0, ride + 0.38, z(-1.30)).with_scale(Vec3::new(
+            1.0,
+            1.0,
+            hood / 1.55,
+        )),
     ));
     parent.spawn((
         Mesh3d(meshes.trunk.clone()),
         MeshMaterial3d(body.clone()),
-        Transform::from_xyz(0.0, 0.40, z(1.28)).with_scale(Vec3::new(0.88, 0.16, 0.95)),
+        Transform::from_xyz(0.0, ride + 0.38, z(1.52)),
     ));
     parent.spawn((
         Mesh3d(meshes.cabin.clone()),
-        MeshMaterial3d(glass),
-        Transform::from_xyz(0.0, 0.62, z(0.02)).with_scale(Vec3::new(0.76, 0.36, 1.12)),
+        MeshMaterial3d(glass.clone()),
+        Transform::from_xyz(0.0, ride + 0.72, z(0.12)).with_scale(Vec3::new(
+            1.0,
+            cabin_h / 0.62,
+            1.0,
+        )),
     ));
     parent.spawn((
         Mesh3d(meshes.roof.clone()),
         MeshMaterial3d(body.clone()),
-        Transform::from_xyz(0.0, 0.88, z(0.06)).with_scale(Vec3::new(0.72, 0.30, 1.08)),
+        Transform::from_xyz(0.0, ride + 0.72 + cabin_h * 0.5, z(0.12))
+            .with_scale(Vec3::new(1.0, 1.0, 1.0)),
+    ));
+    // Наклонённое лобовое стекло — резкая грань капота.
+    parent.spawn((
+        Mesh3d(meshes.windshield.clone()),
+        MeshMaterial3d(glass.clone()),
+        Transform::from_xyz(0.0, ride + 0.62, z(-0.92))
+            .with_rotation(Quat::from_rotation_x(z(0.55)))
+            .with_scale(Vec3::new(1.0, cabin_h / 0.62, 1.0)),
     ));
     parent.spawn((
         Mesh3d(meshes.grille.clone()),
         MeshMaterial3d(trim.clone()),
-        Transform::from_xyz(0.0, 0.10, z(-2.06))
-            .with_rotation(Quat::from_rotation_z(std::f32::consts::FRAC_PI_2)),
+        Transform::from_xyz(0.0, ride + 0.20, z(-2.12)),
     ));
     for side in [-1.0_f32, 1.0] {
-        // Арки над колёсами.
-        parent.spawn((
-            Mesh3d(meshes.fender.clone()),
-            MeshMaterial3d(body.clone()),
-            Transform::from_xyz(side * 0.94, 0.12, z(-1.32))
-                .with_scale(Vec3::new(0.30, 0.52, 1.24)),
-        ));
-        parent.spawn((
-            Mesh3d(meshes.fender.clone()),
-            MeshMaterial3d(body.clone()),
-            Transform::from_xyz(side * 0.94, 0.12, z(1.38)).with_scale(Vec3::new(0.30, 0.52, 1.24)),
-        ));
-        // Колёса: шина-тор, диск и колпак.
-        for front in [-1.32_f32, 1.38] {
+        // Широкие квадратные арки.
+        for axle in [-1.32_f32, 1.38] {
+            parent.spawn((
+                Mesh3d(meshes.fender.clone()),
+                MeshMaterial3d(body.clone()),
+                Transform::from_xyz(side * 0.96, ride + 0.16, z(axle)),
+            ));
             let mut wheel = parent.spawn((
                 Mesh3d(meshes.tire.clone()),
                 MeshMaterial3d(tire.clone()),
-                Transform::from_xyz(side * 1.00, -0.16, z(front))
+                Transform::from_xyz(side * 1.02, ride - 0.10, z(axle))
                     .with_rotation(Quat::from_rotation_z(std::f32::consts::FRAC_PI_2)),
                 Visibility::default(),
             ));
             if spin_wheels {
-                wheel.insert(crate::WheelSpin { front: front < 0.0 });
+                wheel.insert(crate::WheelSpin { front: axle < 0.0 });
             }
             wheel.with_children(|wheel_parts| {
                 wheel_parts.spawn((
@@ -194,49 +241,43 @@ pub fn spawn_car_body(
                 wheel_parts.spawn((
                     Mesh3d(meshes.hubcap.clone()),
                     MeshMaterial3d(rim.clone()),
-                    Transform::from_xyz(0.0, side * 0.10, 0.0)
-                        .with_rotation(Quat::from_rotation_x(-side * std::f32::consts::FRAC_PI_2)),
+                    Transform::from_xyz(0.0, side * 0.16, 0.0)
+                        .with_rotation(Quat::from_rotation_y(std::f32::consts::FRAC_PI_2)),
                 ));
             });
         }
-        // Фары и стоп-сигналы — тонкие световые полосы.
+        // Строгие прямоугольные фары и стоп-сигналы.
         parent.spawn((
-            Mesh3d(meshes.lamp_slim.clone()),
+            Mesh3d(meshes.headlight.clone()),
             MeshMaterial3d(headlight.clone()),
-            Transform::from_xyz(side * 0.58, 0.30, z(-2.02))
-                .with_rotation(Quat::from_rotation_z(std::f32::consts::FRAC_PI_2)),
+            Transform::from_xyz(side * 0.62, ride + 0.30, z(-2.12)),
         ));
         parent.spawn((
-            Mesh3d(meshes.lamp_slim.clone()),
+            Mesh3d(meshes.taillight.clone()),
             MeshMaterial3d(taillight.clone()),
-            Transform::from_xyz(side * 0.58, 0.34, z(2.08))
-                .with_rotation(Quat::from_rotation_z(std::f32::consts::FRAC_PI_2)),
+            Transform::from_xyz(side * 0.60, ride + 0.34, z(2.12)),
         ));
-        // Зеркала и бамперы.
         parent.spawn((
             Mesh3d(meshes.mirror.clone()),
             MeshMaterial3d(trim.clone()),
-            Transform::from_xyz(side * 1.06, 0.62, z(-0.74)),
+            Transform::from_xyz(side * 1.10, ride + 0.78, z(-0.55)),
+        ));
+        // Массивные бамперы по углам.
+        parent.spawn((
+            Mesh3d(meshes.bumper.clone()),
+            MeshMaterial3d(trim.clone()),
+            Transform::from_xyz(side * 0.52, ride + 0.02, z(-2.16)),
         ));
         parent.spawn((
             Mesh3d(meshes.bumper.clone()),
             MeshMaterial3d(trim.clone()),
-            Transform::from_xyz(side * 0.62, -0.06, z(-2.10))
-                .with_rotation(Quat::from_rotation_z(std::f32::consts::FRAC_PI_2)),
-        ));
-        parent.spawn((
-            Mesh3d(meshes.bumper.clone()),
-            MeshMaterial3d(trim.clone()),
-            Transform::from_xyz(side * 0.62, -0.06, z(2.12))
-                .with_rotation(Quat::from_rotation_z(std::f32::consts::FRAC_PI_2)),
+            Transform::from_xyz(side * 0.52, ride + 0.02, z(2.16)),
         ));
     }
 }
 
-/// Полицейская ливрея и оборудование: белые двери, боковые полосы,
-/// световая планка на хромированном основании, отбойник и прожекторы.
-/// Красные/синие лампы самой планки добавляет вызывающий код — у них
-/// маркеры сирены.
+/// Полицейская ливрея и оборудование: белые двери, боковые полосы, массивный
+/// кенгурятник, прожекторы и хромированное основание блочной люстры.
 pub fn spawn_police_extras(
     parent: &mut ChildSpawnerCommands,
     meshes: &CarMeshes,
@@ -248,48 +289,42 @@ pub fn spawn_police_extras(
 ) {
     let z = |value: f32| value * front_sign;
     for side in [-1.0_f32, 1.0] {
-        // Белые двери — узнаваемая полицейская раскраска.
+        // Белые двери — строгая чёрно-белая ливрея.
         parent.spawn((
             Mesh3d(meshes.panel.clone()),
             MeshMaterial3d(white.clone()),
-            Transform::from_xyz(side * 1.00, 0.24, z(0.30)).with_scale(Vec3::new(0.12, 0.32, 1.30)),
+            Transform::from_xyz(side * 1.02, 0.26, z(0.10)),
         ));
-        // Контрастная полоса вдоль борта.
         parent.spawn((
             Mesh3d(meshes.bar.clone()),
             MeshMaterial3d(stripe.clone()),
-            Transform::from_xyz(side * 1.04, 0.48, z(0.10))
-                .with_rotation(Quat::from_rotation_z(std::f32::consts::FRAC_PI_2))
-                .with_scale(Vec3::new(3.6, 1.0, 1.0)),
+            Transform::from_xyz(side * 1.06, 0.52, z(0.10)).with_scale(Vec3::new(1.4, 1.0, 1.0)),
         ));
         // Прожектор у стойки.
         parent.spawn((
             Mesh3d(meshes.post.clone()),
             MeshMaterial3d(spotlight.clone()),
-            Transform::from_xyz(side * 0.86, 0.72, z(-0.86)),
+            Transform::from_xyz(side * 0.92, 0.86, z(-0.70)).with_scale(Vec3::new(1.0, 0.6, 1.0)),
         ));
-        // Отбойник спереди: две стойки и две перекладины.
+        // Массивный кенгурятник: две стойки.
         parent.spawn((
             Mesh3d(meshes.post.clone()),
             MeshMaterial3d(chrome.clone()),
-            Transform::from_xyz(side * 0.58, 0.16, z(-2.24)).with_scale(Vec3::new(1.0, 2.2, 1.0)),
+            Transform::from_xyz(side * 0.62, 0.30, z(-2.34)).with_scale(Vec3::new(1.4, 1.7, 1.4)),
         ));
     }
-    for height in [-0.02_f32, 0.34] {
+    // Поперечины кенгурятника.
+    for height in [0.10, 0.52] {
         parent.spawn((
-            Mesh3d(meshes.bar.clone()),
+            Mesh3d(meshes.grille.clone()),
             MeshMaterial3d(chrome.clone()),
-            Transform::from_xyz(0.0, height, z(-2.28))
-                .with_rotation(Quat::from_rotation_z(std::f32::consts::FRAC_PI_2))
-                .with_scale(Vec3::new(1.9, 1.0, 1.0)),
+            Transform::from_xyz(0.0, height, z(-2.38)).with_scale(Vec3::new(1.5, 1.2, 1.6)),
         ));
     }
-    // Хромированное основание световой планки.
+    // Хромированное основание блочной люстры.
     parent.spawn((
         Mesh3d(meshes.bar.clone()),
         MeshMaterial3d(chrome.clone()),
-        Transform::from_xyz(0.0, 1.10, z(-0.05))
-            .with_rotation(Quat::from_rotation_z(std::f32::consts::FRAC_PI_2))
-            .with_scale(Vec3::new(2.6, 1.0, 1.0)),
+        Transform::from_xyz(0.0, 1.28, z(-0.05)).with_scale(Vec3::new(1.65, 1.0, 1.0)),
     ));
 }

@@ -7,7 +7,7 @@ use super::{PlayerProbe, TrafficBodies, WantedState};
 const ROAD_SPACING: f32 = 48.0;
 const ROAD_HALF_WIDTH: f32 = 5.5;
 const ROAD_LANE_OFFSET: f32 = 2.1;
-const CITY_LIMIT: f32 = 208.0;
+const CITY_LIMIT: f32 = crate::district_layout::WORLD_EDGE - 5.0;
 const NORTH_LIMIT: f32 = crate::NORTH_BEACH_START;
 const BUILDING_HALF: f32 = 14.0;
 const RESPONSE_LEVEL: u8 = 4;
@@ -44,18 +44,19 @@ fn reserve_vehicle_city_collision(position: Vec2, yaw: f32) -> bool {
     }
 
     let vehicle = reserve_vehicle_body(position, yaw);
-    let hits_building = (-4_i32..=3).any(|grid_x| {
-        (-4_i32..=3).any(|grid_z| {
-            let center = Vec2::new(
-                grid_x as f32 * ROAD_SPACING + ROAD_SPACING * 0.5,
-                grid_z as f32 * ROAD_SPACING + ROAD_SPACING * 0.5,
-            );
-            bodies_overlap(
-                &vehicle,
-                &Body::new(center, BUILDING_HALF, BUILDING_HALF, 0.0),
-            )
-        })
-    });
+    let hits_building =
+        (crate::district_layout::GRID_MIN..=crate::district_layout::GRID_MAX).any(|grid_x| {
+            (crate::district_layout::GRID_MIN..=crate::district_layout::GRID_MAX).any(|grid_z| {
+                let center = Vec2::new(
+                    grid_x as f32 * ROAD_SPACING + ROAD_SPACING * 0.5,
+                    grid_z as f32 * ROAD_SPACING + ROAD_SPACING * 0.5,
+                );
+                bodies_overlap(
+                    &vehicle,
+                    &Body::new(center, BUILDING_HALF, BUILDING_HALF, 0.0),
+                )
+            })
+        });
     hits_building
         || super::city_neon::central_park_collision_bodies()
             .iter()
@@ -174,6 +175,7 @@ pub(super) fn spawn_reserve_cruisers(
                 blue_material.clone(),
                 false,
                 -1.0,
+                crate::models::CarStyle::Sedan,
             );
             parent.spawn((
                 Mesh3d(lightbar_mesh.clone()),

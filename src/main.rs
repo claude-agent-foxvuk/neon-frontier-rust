@@ -30,7 +30,7 @@ const WORLD_EDGE: f32 = district_layout::WORLD_EDGE;
 const NORTH_BEACH_START: f32 = district_layout::NORTH_BEACH_START;
 const NORTH_BEACH_WIDTH: f32 = 340.0 / 3.0;
 const NORTH_WATER_START: f32 = NORTH_BEACH_START + NORTH_BEACH_WIDTH;
-const CITY_GROUND_SIZE: f32 = 430.0;
+const CITY_GROUND_SIZE: f32 = 830.0;
 const NORTH_WATER_DEPTH: f32 = 120.0;
 const NORTH_WATER_FAR_EDGE: f32 = NORTH_WATER_START + NORTH_WATER_DEPTH;
 const PLAYER_HEADLIGHT_LOCAL_Z: f32 = -2.02;
@@ -94,6 +94,42 @@ struct PlayerPistol;
 struct PlayerMuzzle;
 
 #[derive(Component)]
+struct ServiceMarker {
+    spray: bool,
+}
+
+#[derive(Component)]
+struct CarSmoke;
+
+#[derive(Component)]
+struct ExplosionFlash {
+    timer: f32,
+}
+
+#[derive(Resource)]
+struct PaintPalette(Vec<Handle<StandardMaterial>>);
+
+#[derive(Resource)]
+struct EffectsAssets {
+    flash: Handle<Mesh>,
+    flash_mat: Handle<StandardMaterial>,
+}
+
+/// Точки сервиса: (автосервис, оружейный тайник).
+const SERVICE_SPRAY: Vec2 = Vec2::new(120.0, -72.0);
+const SERVICE_STASH: Vec2 = Vec2::new(-72.0, 120.0);
+const SPRAY_PRICE: u32 = 250;
+const STASH_PRICE: u32 = 200;
+
+/// Трамплины на магистралях.
+const RAMP_SPOTS: [Vec2; 4] = [
+    Vec2::new(192.0, -96.0),
+    Vec2::new(-192.0, 96.0),
+    Vec2::new(96.0, 192.0),
+    Vec2::new(-96.0, -192.0),
+];
+
+#[derive(Component)]
 struct HeadlightFlare;
 
 #[derive(Component)]
@@ -139,6 +175,12 @@ struct Game {
     braking: bool,
     shake: f32,
     mission_timer: f32,
+    car_health: f32,
+    jump_t: f32,
+    jump_duration: f32,
+    jump_speed: f32,
+    service_cooldown: f32,
+    explosion_t: f32,
     weapon: ui::Weapon,
     mag: u32,
     reload: f32,
@@ -183,6 +225,12 @@ impl Default for Game {
             braking: false,
             shake: 0.0,
             mission_timer: 180.0,
+            car_health: 100.0,
+            jump_t: 0.0,
+            jump_duration: 0.0,
+            jump_speed: 0.0,
+            service_cooldown: 0.0,
+            explosion_t: 0.0,
             weapon: ui::Weapon::Fists,
             mag: ui::WEAPON_MAG_SIZE,
             reload: 0.0,
@@ -212,18 +260,6 @@ fn reset_run(game: &mut Game) {
     game.mission_timer = missions::mission_timer(0);
     game.started = true;
 }
-
-pub(crate) const OBJECTIVES: [Vec3; 3] = [
-    Vec3::new(96.0, 1.3, 0.0),
-    Vec3::new(96.0, 1.3, -144.0),
-    Vec3::new(-144.0, 1.3, -144.0),
-];
-
-const ALTERNATE_OBJECTIVES: [Vec3; 3] = [
-    Vec3::new(-96.0, 1.3, 0.0),
-    Vec3::new(-96.0, 1.3, 144.0),
-    Vec3::new(144.0, 1.3, 144.0),
-];
 
 fn day_phase(world_time: f32) -> f32 {
     world_time.rem_euclid(1.0)
@@ -403,28 +439,36 @@ fn setup(
         perceptual_roughness: 0.82,
         ..default()
     });
-    let building_colors = [
-        Color::srgb(0.86, 0.90, 0.94),
-        Color::srgb(0.94, 0.78, 0.82),
-        Color::srgb(0.76, 0.92, 0.94),
-        Color::srgb(0.88, 0.82, 0.96),
+    // Фасады по районам: тёмные башни даунтауна, плоские склады, тёплые
+    // жилые дома и светлая набережная.
+    let district_palette: [(&str, Color, f32, f32); 8] = [
+        ("downtown-a", Color::srgb(0.30, 0.38, 0.52), 0.55, 0.32),
+        ("downtown-b", Color::srgb(0.22, 0.30, 0.46), 0.60, 0.28),
+        ("industrial-a", Color::srgb(0.44, 0.46, 0.48), 0.12, 0.86),
+        ("industrial-b", Color::srgb(0.36, 0.40, 0.42), 0.12, 0.88),
+        ("residential-a", Color::srgb(0.72, 0.52, 0.40), 0.05, 0.82),
+        ("residential-b", Color::srgb(0.64, 0.46, 0.38), 0.05, 0.84),
+        ("waterfront-a", Color::srgb(0.82, 0.88, 0.90), 0.18, 0.62),
+        ("waterfront-b", Color::srgb(0.68, 0.82, 0.86), 0.18, 0.60),
     ];
     let facade_scales = [
         Vec2::new(3.0, 4.6),
-        Vec2::new(4.8, 5.6),
-        Vec2::new(2.6, 6.4),
-        Vec2::new(5.2, 3.4),
+        Vec2::new(4.4, 5.4),
+        Vec2::new(5.2, 3.0),
+        Vec2::new(4.2, 3.2),
     ];
-    let buildings: Vec<_> = building_colors
+    let district_materials: Vec<_> = district_palette
         .into_iter()
         .enumerate()
-        .map(|(index, color)| {
+        .map(|(index, (_, color, metallic, roughness))| {
             materials.add(StandardMaterial {
                 base_color: color,
                 base_color_texture: Some(surfaces.facade.clone()),
-                uv_transform: bevy::math::Affine2::from_scale(facade_scales[index]),
-                metallic: 0.08,
-                perceptual_roughness: 0.82,
+                uv_transform: bevy::math::Affine2::from_scale(
+                    facade_scales[index % facade_scales.len()],
+                ),
+                metallic,
+                perceptual_roughness: roughness,
                 ..default()
             })
         })
@@ -539,7 +583,7 @@ fn setup(
             CITY_GROUND_SIZE,
         )),
     ));
-    for n in -4..=4 {
+    for n in -8..=8 {
         let c = n as f32 * ROAD_SPACING;
         commands.spawn((
             Mesh3d(cube.clone()),
@@ -551,18 +595,21 @@ fn setup(
             MeshMaterial3d(asphalt.clone()),
             Transform::from_xyz(0.0, 0.02, c).with_scale(Vec3::new(CITY_GROUND_SIZE, 0.04, 11.0)),
         ));
-        for dash in -20..=20 {
-            let d = dash as f32 * 10.0;
-            commands.spawn((
-                Mesh3d(cube.clone()),
-                MeshMaterial3d(stripe.clone()),
-                Transform::from_xyz(c, 0.05, d).with_scale(Vec3::new(0.18, 0.03, 4.0)),
-            ));
-            commands.spawn((
-                Mesh3d(cube.clone()),
-                MeshMaterial3d(stripe.clone()),
-                Transform::from_xyz(d, 0.06, c).with_scale(Vec3::new(4.0, 0.03, 0.18)),
-            ));
+        // Разметка — только на магистральных улицах, чтобы город оставался лёгким.
+        if n % 4 == 0 {
+            for dash in -33..=33 {
+                let d = dash as f32 * 12.0;
+                commands.spawn((
+                    Mesh3d(cube.clone()),
+                    MeshMaterial3d(stripe.clone()),
+                    Transform::from_xyz(c, 0.05, d).with_scale(Vec3::new(0.18, 0.03, 5.0)),
+                ));
+                commands.spawn((
+                    Mesh3d(cube.clone()),
+                    MeshMaterial3d(stripe.clone()),
+                    Transform::from_xyz(d, 0.06, c).with_scale(Vec3::new(5.0, 0.03, 0.18)),
+                ));
+            }
         }
     }
 
@@ -570,7 +617,7 @@ fn setup(
     let side_curb_mesh = meshes.add(Cuboid::new(CITY_GROUND_SIZE, 0.18, 0.18));
     let crosswalk_x_mesh = meshes.add(Cuboid::new(0.42, 0.035, 6.2));
     let crosswalk_z_mesh = meshes.add(Cuboid::new(6.2, 0.035, 0.42));
-    for road in -4..=4 {
+    for road in -8..=8 {
         let c = road as f32 * ROAD_SPACING;
         for side in [-1.0, 1.0] {
             commands.spawn((
@@ -597,8 +644,8 @@ fn setup(
             ));
         }
     }
-    for intersection_x in [-192.0, -96.0, 0.0, 96.0, 192.0] {
-        for intersection_z in [-192.0, -96.0, 0.0, 96.0, 192.0] {
+    for intersection_x in [-96.0, 0.0, 96.0] {
+        for intersection_z in [-96.0, 0.0, 96.0] {
             for offset in [-3.3, -1.1, 1.1, 3.3] {
                 for side in [-1.0, 1.0] {
                     commands.spawn((
@@ -624,77 +671,50 @@ fn setup(
         }
     }
 
-    for x in -4_i32..=3 {
-        for z in -4_i32..=3 {
+    for x in district_layout::GRID_MIN..=district_layout::GRID_MAX {
+        for z in district_layout::GRID_MIN..=district_layout::GRID_MAX {
             let px = x as f32 * ROAD_SPACING + ROAD_SPACING * 0.5;
             let pz = z as f32 * ROAD_SPACING + ROAD_SPACING * 0.5;
-            let height = 8.0 + (((x + 3) * 7 + (z + 3) * 11).rem_euclid(6)) as f32 * 4.0;
-            let color_index = (((x + 3) + 2 * (z + 3)).rem_euclid(4)) as usize;
             let lot = district_layout::lot_at_grid(x, z).expect("bounded city grid");
             let (half_x, half_z) = match lot.kind {
                 district_layout::LotKind::Park => continue,
                 district_layout::LotKind::Building { half_x, half_z } => (half_x, half_z),
             };
+            let height = district_layout::building_height(x, z);
+            let district_offset = match lot.district {
+                district_layout::District::Downtown => 0,
+                district_layout::District::Industrial => 2,
+                district_layout::District::Residential => 4,
+                district_layout::District::Waterfront => 6,
+            };
+            let tint = ((x + 8) + 3 * (z + 8)).rem_euclid(2) as usize;
+            let facade = district_materials[district_offset + tint].clone();
             game.buildings.push(Vec2::new(px, pz));
             commands.spawn((
                 Mesh3d(cube.clone()),
-                MeshMaterial3d(buildings[color_index].clone()),
+                MeshMaterial3d(facade.clone()),
                 Transform::from_xyz(px, height / 2.0, pz).with_scale(Vec3::new(
                     half_x * 2.0,
                     height,
                     half_z * 2.0,
                 )),
             ));
-            for trim_x in [-1.0, 1.0] {
-                for trim_z in [-1.0, 1.0] {
-                    commands.spawn((
-                        Mesh3d(building_trim_mesh.clone()),
-                        MeshMaterial3d(building_trim_material.clone()),
-                        Transform::from_xyz(
-                            px + trim_x * (half_x - 0.05),
-                            height / 2.0,
-                            pz + trim_z * (half_z - 0.05),
-                        )
-                        .with_scale(Vec3::new(1.0, height, 1.0)),
-                    ));
+            if lot.district == district_layout::District::Downtown {
+                // Башни даунтауна: угловые рёбра и антенны на крышах.
+                for trim_x in [-1.0, 1.0] {
+                    for trim_z in [-1.0, 1.0] {
+                        commands.spawn((
+                            Mesh3d(building_trim_mesh.clone()),
+                            MeshMaterial3d(building_trim_material.clone()),
+                            Transform::from_xyz(
+                                px + trim_x * (half_x - 0.05),
+                                height / 2.0,
+                                pz + trim_z * (half_z - 0.05),
+                            )
+                            .with_scale(Vec3::new(1.0, height, 1.0)),
+                        ));
+                    }
                 }
-            }
-            let store = (((x + 3) + (z + 3)).rem_euclid(3)) as usize;
-            for (side_x, side_z, width) in [
-                (0.0, -1.0, half_x * 1.6),
-                (0.0, 1.0, half_x * 1.6),
-                (-1.0, 0.0, half_z * 1.6),
-                (1.0, 0.0, half_z * 1.6),
-            ] {
-                commands.spawn((
-                    Mesh3d(storefront_mesh.clone()),
-                    MeshMaterial3d(storefront_materials[store].clone()),
-                    Transform::from_xyz(
-                        px + side_x * (half_x + 0.12),
-                        2.3,
-                        pz + side_z * (half_z + 0.12),
-                    )
-                    .with_scale(Vec3::new(
-                        if side_x == 0.0 { width } else { 1.0 },
-                        1.0,
-                        if side_z == 0.0 { width } else { 1.0 },
-                    )),
-                ));
-            }
-            let tall = height > 16.0;
-            for corner in 0..2 {
-                let sign = if corner == 0 { -1.0 } else { 1.0 };
-                commands.spawn((
-                    Mesh3d(roof_prop_mesh.clone()),
-                    MeshMaterial3d(roof_prop_material.clone()),
-                    Transform::from_xyz(
-                        px + sign * half_x * 0.55,
-                        height + 0.5,
-                        pz - sign * half_z * 0.55,
-                    ),
-                ));
-            }
-            if tall {
                 commands.spawn((
                     Mesh3d(roof_tank_mesh.clone()),
                     MeshMaterial3d(roof_prop_material.clone()),
@@ -706,7 +726,139 @@ fn setup(
                     Transform::from_xyz(px + half_x * 0.7, height + 2.2, pz + half_z * 0.7),
                 ));
             }
+            if lot.district == district_layout::District::Industrial {
+                // Склады: широкие погрузочные ворота и вентиляция.
+                commands.spawn((
+                    Mesh3d(storefront_mesh.clone()),
+                    MeshMaterial3d(building_trim_material.clone()),
+                    Transform::from_xyz(px, 1.4, pz - half_z - 0.12).with_scale(Vec3::new(
+                        half_x * 1.1,
+                        2.6,
+                        1.0,
+                    )),
+                ));
+                commands.spawn((
+                    Mesh3d(roof_prop_mesh.clone()),
+                    MeshMaterial3d(roof_prop_material.clone()),
+                    Transform::from_xyz(px + half_x * 0.3, height + 0.5, pz),
+                ));
+            } else {
+                // Витрины на первом этаже — кроме складов.
+                let store =
+                    ((x + 8) + (z + 8)).rem_euclid(storefront_materials.len() as i32) as usize;
+                for (side_x, side_z, width) in [(0.0, -1.0, half_x * 1.5), (0.0, 1.0, half_x * 1.5)]
+                {
+                    commands.spawn((
+                        Mesh3d(storefront_mesh.clone()),
+                        MeshMaterial3d(storefront_materials[store].clone()),
+                        Transform::from_xyz(
+                            px + side_x * (half_x + 0.12),
+                            2.3,
+                            pz + side_z * (half_z + 0.12),
+                        )
+                        .with_scale(Vec3::new(width, 1.0, 1.0)),
+                    ));
+                }
+                if lot.district == district_layout::District::Residential {
+                    // Балконы жилых кварталов.
+                    commands.spawn((
+                        Mesh3d(roof_prop_mesh.clone()),
+                        MeshMaterial3d(roof_prop_material.clone()),
+                        Transform::from_xyz(px, 3.4, pz + half_z + 0.18).with_scale(Vec3::new(
+                            half_x * 0.8,
+                            0.24,
+                            0.5,
+                        )),
+                    ));
+                }
+            }
         }
+    }
+
+    // Палитра красок для автосервиса.
+    let palette: Vec<_> = [
+        Color::srgb(0.80, 0.16, 0.14),
+        Color::srgb(0.12, 0.42, 0.78),
+        Color::srgb(0.92, 0.72, 0.16),
+        Color::srgb(0.20, 0.62, 0.36),
+        Color::srgb(0.58, 0.24, 0.72),
+        Color::srgb(0.90, 0.90, 0.92),
+    ]
+    .into_iter()
+    .map(|color| {
+        materials.add(StandardMaterial {
+            base_color: color,
+            metallic: 0.62,
+            perceptual_roughness: 0.30,
+            ..default()
+        })
+    })
+    .collect();
+    commands.insert_resource(PaintPalette(palette));
+
+    // Дым из капота и материал вспышки взрыва.
+    let smoke_mesh = meshes.add(Sphere::new(1.0));
+    let smoke_material = materials.add(StandardMaterial {
+        base_color: Color::srgba(0.35, 0.35, 0.36, 0.55),
+        alpha_mode: bevy::prelude::AlphaMode::Blend,
+        perceptual_roughness: 1.0,
+        ..default()
+    });
+    let flash_mesh = meshes.add(Sphere::new(1.0));
+    let flash_material = materials.add(StandardMaterial {
+        base_color: Color::srgb(1.0, 0.62, 0.18),
+        emissive: LinearRgba::rgb(9.0, 4.0, 0.8),
+        ..default()
+    });
+    commands.spawn((
+        Mesh3d(smoke_mesh),
+        MeshMaterial3d(smoke_material),
+        Transform::from_translation(game.car + Vec3::new(0.0, 1.35, -1.2)),
+        Visibility::Hidden,
+        CarSmoke,
+    ));
+    commands.insert_resource(EffectsAssets {
+        flash: flash_mesh,
+        flash_mat: flash_material,
+    });
+
+    // Точки сервиса: светящиеся маркеры над автосервисом и тайником.
+    let service_mesh = meshes.add(Cylinder::new(1.6, 5.2));
+    let service_glow = [
+        materials.add(StandardMaterial {
+            base_color: Color::srgb(0.16, 0.86, 0.52),
+            emissive: LinearRgba::rgb(0.2, 3.0, 1.2),
+            ..default()
+        }),
+        materials.add(StandardMaterial {
+            base_color: Color::srgb(0.92, 0.62, 0.16),
+            emissive: LinearRgba::rgb(3.2, 1.8, 0.2),
+            ..default()
+        }),
+    ];
+    for (index, spot) in [SERVICE_SPRAY, SERVICE_STASH].into_iter().enumerate() {
+        commands.spawn((
+            Mesh3d(service_mesh.clone()),
+            MeshMaterial3d(service_glow[index].clone()),
+            Transform::from_xyz(spot.x, 2.6, spot.y),
+            ServiceMarker { spray: index == 0 },
+        ));
+    }
+
+    // Трамплины на магистралях.
+    let ramp_mesh = meshes.add(Cuboid::new(5.2, 0.35, 7.0));
+    let ramp_material = materials.add(StandardMaterial {
+        base_color: Color::srgb(0.72, 0.42, 0.16),
+        metallic: 0.35,
+        perceptual_roughness: 0.55,
+        ..default()
+    });
+    for spot in RAMP_SPOTS {
+        commands.spawn((
+            Mesh3d(ramp_mesh.clone()),
+            MeshMaterial3d(ramp_material.clone()),
+            Transform::from_xyz(spot.x, 0.18, spot.y).with_rotation(Quat::from_rotation_x(-0.18)),
+        ));
     }
 
     spawn_world_boundaries(&mut commands, &mut meshes, &mut materials);
@@ -840,6 +992,7 @@ fn setup(
                 taillight.clone(),
                 true,
                 1.0,
+                crate::models::CarStyle::Muscle,
             );
             for side in [-1.0_f32, 1.0] {
                 parent.spawn((
@@ -872,6 +1025,92 @@ fn setup(
                 ));
             }
         });
+
+    // Палитра красок для автосервиса.
+    let palette: Vec<_> = [
+        Color::srgb(0.80, 0.16, 0.14),
+        Color::srgb(0.12, 0.42, 0.78),
+        Color::srgb(0.92, 0.72, 0.16),
+        Color::srgb(0.20, 0.62, 0.36),
+        Color::srgb(0.58, 0.24, 0.72),
+        Color::srgb(0.90, 0.90, 0.92),
+    ]
+    .into_iter()
+    .map(|color| {
+        materials.add(StandardMaterial {
+            base_color: color,
+            metallic: 0.62,
+            perceptual_roughness: 0.30,
+            ..default()
+        })
+    })
+    .collect();
+    commands.insert_resource(PaintPalette(palette));
+
+    // Дым из капота и материал вспышки взрыва.
+    let smoke_mesh = meshes.add(Sphere::new(1.0));
+    let smoke_material = materials.add(StandardMaterial {
+        base_color: Color::srgba(0.35, 0.35, 0.36, 0.55),
+        alpha_mode: bevy::prelude::AlphaMode::Blend,
+        perceptual_roughness: 1.0,
+        ..default()
+    });
+    let flash_mesh = meshes.add(Sphere::new(1.0));
+    let flash_material = materials.add(StandardMaterial {
+        base_color: Color::srgb(1.0, 0.62, 0.18),
+        emissive: LinearRgba::rgb(9.0, 4.0, 0.8),
+        ..default()
+    });
+    commands.spawn((
+        Mesh3d(smoke_mesh),
+        MeshMaterial3d(smoke_material),
+        Transform::from_translation(game.car + Vec3::new(0.0, 1.35, -1.2)),
+        Visibility::Hidden,
+        CarSmoke,
+    ));
+    commands.insert_resource(EffectsAssets {
+        flash: flash_mesh,
+        flash_mat: flash_material,
+    });
+
+    // Точки сервиса: светящиеся маркеры над автосервисом и тайником.
+    let service_mesh = meshes.add(Cylinder::new(1.6, 5.2));
+    let service_glow = [
+        materials.add(StandardMaterial {
+            base_color: Color::srgb(0.16, 0.86, 0.52),
+            emissive: LinearRgba::rgb(0.2, 3.0, 1.2),
+            ..default()
+        }),
+        materials.add(StandardMaterial {
+            base_color: Color::srgb(0.92, 0.62, 0.16),
+            emissive: LinearRgba::rgb(3.2, 1.8, 0.2),
+            ..default()
+        }),
+    ];
+    for (index, spot) in [SERVICE_SPRAY, SERVICE_STASH].into_iter().enumerate() {
+        commands.spawn((
+            Mesh3d(service_mesh.clone()),
+            MeshMaterial3d(service_glow[index].clone()),
+            Transform::from_xyz(spot.x, 2.6, spot.y),
+            ServiceMarker { spray: index == 0 },
+        ));
+    }
+
+    // Трамплины на магистралях.
+    let ramp_mesh = meshes.add(Cuboid::new(5.2, 0.35, 7.0));
+    let ramp_material = materials.add(StandardMaterial {
+        base_color: Color::srgb(0.72, 0.42, 0.16),
+        metallic: 0.35,
+        perceptual_roughness: 0.55,
+        ..default()
+    });
+    for spot in RAMP_SPOTS {
+        commands.spawn((
+            Mesh3d(ramp_mesh.clone()),
+            MeshMaterial3d(ramp_material.clone()),
+            Transform::from_xyz(spot.x, 0.18, spot.y).with_rotation(Quat::from_rotation_x(-0.18)),
+        ));
+    }
 
     spawn_world_boundaries(&mut commands, &mut meshes, &mut materials);
 
@@ -1122,7 +1361,8 @@ fn setup(
             shadow_maps_enabled: false,
             ..default()
         },
-        Transform::from_translation(OBJECTIVES[0]).with_scale(mission_marker_scale(0.0)),
+        Transform::from_translation(missions::current_target(0))
+            .with_scale(mission_marker_scale(0.0)),
         MissionMarker,
     ));
     commands.spawn((
@@ -1598,6 +1838,8 @@ fn snapshot_from_game(game: &Game) -> save::Snapshot {
         credits: game.credits,
         driving: game.driving,
         bloom: game.bloom,
+        car_health: game.car_health,
+        mag: game.mag,
         world_time: game.world_time,
         world: city_life::WorldSnapshot::default(),
     }
@@ -1645,6 +1887,9 @@ fn load_game(
     game.stage = stage;
     game.mission_timer = missions::mission_timer(stage);
     game.credits = snapshot.credits;
+    game.car_health = snapshot.car_health;
+    game.mag = snapshot.mag;
+    game.reload = 0.0;
     game.driving = snapshot.driving;
     game.paused = false;
     game.bloom = snapshot.bloom;
@@ -1680,6 +1925,7 @@ fn controls(
     mut probe: ResMut<city_life::PlayerProbe>,
     mut restore: ResMut<city_life::WorldRestore>,
     mut hijack_request: ResMut<city_life::HijackRequest>,
+    bandit_status: Res<city_life::BanditStatus>,
     mut audio_cues: ResMut<audio::AudioCue>,
     mut game: ResMut<Game>,
 ) {
@@ -1689,8 +1935,14 @@ fn controls(
         return;
     }
 
-    if mouse_buttons.just_pressed(MouseButton::Left) && !game.paused {
-        game.mouse_captured = true;
+    let mut attack_pressed = false;
+    if mouse_buttons.just_pressed(MouseButton::Left) && game.started && !game.paused {
+        if !game.mouse_captured {
+            game.mouse_captured = true;
+        } else {
+            // ЛКМ — универсальная атака: выстрел с оружием или удар кулаком.
+            attack_pressed = true;
+        }
     }
     if game.paused {
         game.mouse_captured = false;
@@ -1774,7 +2026,7 @@ fn controls(
         game.reload = 1.25;
         audio_cues.reload = true;
     }
-    if !game.driving && game.fire_cooldown <= 0.0 && keys.just_pressed(KeyCode::KeyF) {
+    if !game.driving && game.fire_cooldown <= 0.0 && attack_pressed {
         match game.weapon {
             ui::Weapon::Fists => {
                 game.punch_cooldown = PUNCH_COOLDOWN;
@@ -1867,9 +2119,14 @@ fn controls(
         let solid = vehicle_solid_obstacles(&game.buildings, &blockers, start);
         let separated =
             physics::resolve_body_overlaps(player_vehicle_body(start, game.yaw), &solid).center;
-        let moved = physics::move_with_slide(separated, intended, |point| {
-            collides_vehicle_with_bodies(point, game.yaw, &game.buildings, &blockers)
-        });
+        let moved = if game.jump_t > 0.0 {
+            // В воздухе машина не цепляется за препятствия.
+            separated + intended
+        } else {
+            physics::move_with_slide(separated, intended, |point| {
+                collides_vehicle_with_bodies(point, game.yaw, &game.buildings, &blockers)
+            })
+        };
         let (speed, lateral) = impact_response(
             game.speed,
             game.lateral_speed,
@@ -1878,11 +2135,31 @@ fn controls(
         );
         if game.speed.abs() > 1.0 && speed.abs() < game.speed.abs() * 0.5 {
             audio_cues.impact = true;
+            game.car_health -= (game.speed.abs() - speed.abs()) * 1.1;
+            game.shake = (game.shake + 0.35).min(1.3);
+            if game.car_health <= 0.0 {
+                // Машину разнесло: вспышка, ремонт на спавне.
+                game.car_health = 100.0;
+                game.car = SPAWN_CAR;
+                game.speed = 0.0;
+                game.lateral_speed = 0.0;
+                game.explosion_t = 0.9;
+                game.shake = 1.3;
+                game.notice =
+                    i18n::t(game.settings.language, i18n::Message::ExplosionNotice).to_string();
+                game.notice_timer = 3.5;
+            }
         }
         game.speed = speed;
         game.lateral_speed = lateral;
         game.car.x = moved.x;
         game.car.z = moved.y;
+        if game.jump_t > 0.0 {
+            let t = 1.0 - game.jump_t / game.jump_duration.max(0.01);
+            game.car.y = SPAWN_CAR.y + 4.2 * t * (1.0 - t);
+        } else {
+            game.car.y = SPAWN_CAR.y;
+        }
         game.player = game.car;
     } else {
         let horizontal =
@@ -1933,11 +2210,46 @@ fn controls(
         game.player_vertical_speed = vertical_speed;
         game.player_grounded = grounded;
     }
-    // Миссии: цепочка из двух заданий, затем бесконечный режим фарма.
+    // Трамплины: разгон на рампе даёт прыжок и бонус за длину.
+    game.service_cooldown = (game.service_cooldown - dt).max(0.0);
+    if game.driving && game.jump_t <= 0.0 && game.speed.abs() > 12.0 {
+        let here = Vec2::new(game.car.x, game.car.z);
+        for ramp in RAMP_SPOTS {
+            if here.distance(ramp) < 4.5 {
+                game.jump_duration = 0.85 + game.speed.abs() * 0.035;
+                game.jump_t = game.jump_duration;
+                game.jump_speed = game.speed.abs();
+                audio_cues.impact = true;
+                game.shake = (game.shake + 0.3).min(1.0);
+                break;
+            }
+        }
+    }
+    if game.jump_t > 0.0 {
+        game.jump_t = (game.jump_t - dt).max(0.0);
+        if game.jump_t == 0.0 {
+            let air = game.jump_duration * game.jump_speed;
+            let bonus = (air * 1.6) as u32 / 10 * 10;
+            if bonus > 0 {
+                game.credits += bonus;
+                audio_cues.reward = true;
+                game.notice = i18n::t(game.settings.language, i18n::Message::RampNotice)
+                    .replace("{}", &bonus.to_string());
+                game.notice_timer = 3.0;
+            }
+        }
+    }
+
+    // Миссии: цепочка заданий, затем бесконечный режим фарма.
     {
         let position = if game.driving { game.car } else { game.player };
         let target = missions::current_target(game.stage);
-        if Vec2::new(position.x - target.x, position.z - target.z).length() < 4.0 {
+        let reached = Vec2::new(position.x - target.x, position.z - target.z).length() < 4.0;
+        let plan = missions::stage_plan(game.stage);
+        let def = missions::mission_def(plan.mission_index);
+        let finale_blocked =
+            plan.waypoint + 1 >= def.waypoints.len() && def.bandits > 0 && bandit_status.alive > 0;
+        if reached && !finale_blocked {
             let (next_stage, reward, event) = missions::advance_stage(game.stage);
             game.stage = next_stage;
             game.credits += reward;
@@ -2212,7 +2524,13 @@ fn update_world(
                 (real.elapsed_secs() * 53.0).sin() * shake,
             );
         }
-        camera.look_at(target, Vec3::Y);
+        // GTA-прицеливание: герой смещён влево, центр экрана — точка прицела.
+        let aim_offset = if menu_view || game.driving {
+            Vec3::ZERO
+        } else {
+            Vec3::new(camera_yaw.cos(), 0.0, -camera_yaw.sin()) * 1.15
+        };
+        camera.look_at(target + aim_offset, Vec3::Y);
         if let Projection::Perspective(perspective) = projection.as_mut() {
             let target_fov = if menu_view {
                 0.82
@@ -2252,6 +2570,111 @@ fn write_visibility_local(visibility: &mut Visibility, visible: bool) {
     };
     if *visibility != target {
         *visibility = target;
+    }
+}
+
+/// Точки сервиса: автосервис чинит, красит и сбрасывает розыск за кредиты,
+/// тайник пополняет патроны и лечит.
+fn service_points(
+    time: Res<Time>,
+    mut game: ResMut<Game>,
+    mut wanted: ResMut<city_life::WantedState>,
+    palette: Option<Res<PaintPalette>>,
+    player_roots: Query<&Children, With<CarVisual>>,
+    mut shells: Query<&mut MeshMaterial3d<StandardMaterial>, With<CarShell>>,
+    mut audio_cues: ResMut<audio::AudioCue>,
+) {
+    let dt = time.delta_secs().min(0.05);
+    game.service_cooldown = (game.service_cooldown - dt).max(0.0);
+    if !game.started || game.paused || game.service_cooldown > 0.0 {
+        return;
+    }
+    let lang = game.settings.language;
+    let position = Vec2::new(game.car.x, game.car.z);
+    if game.driving
+        && position.distance(SERVICE_SPRAY) < 6.5
+        && game.credits >= SPRAY_PRICE
+        && (game.car_health < 99.5 || wanted.level > 0)
+    {
+        game.credits -= SPRAY_PRICE;
+        game.car_health = 100.0;
+        wanted.level = 0;
+        game.service_cooldown = 4.0;
+        audio_cues.reward = true;
+        if let (Some(palette), Some(player_children)) = (palette, player_roots.iter().next()) {
+            for child in player_children.iter() {
+                if let Ok(mut shell) = shells.get_mut(child) {
+                    let index = ((game.credits / 7) as usize) % palette.0.len();
+                    shell.0 = palette.0[index].clone();
+                    break;
+                }
+            }
+        }
+        game.notice = i18n::t(lang, i18n::Message::ServiceSprayNotice)
+            .replace("{}", &SPRAY_PRICE.to_string());
+        game.notice_timer = 3.5;
+        return;
+    }
+    let player_position = Vec2::new(
+        if game.driving {
+            game.car.x
+        } else {
+            game.player.x
+        },
+        if game.driving {
+            game.car.z
+        } else {
+            game.player.z
+        },
+    );
+    if player_position.distance(SERVICE_STASH) < 6.5 && game.credits >= STASH_PRICE {
+        game.credits -= STASH_PRICE;
+        game.mag = ui::WEAPON_MAG_SIZE;
+        game.reload = 0.0;
+        game.notice = i18n::t(lang, i18n::Message::ServiceStashNotice)
+            .replace("{}", &STASH_PRICE.to_string());
+        game.notice_timer = 3.5;
+        audio_cues.reward = true;
+    }
+}
+
+/// Дым из капота при сильном уроне и вспышка взрыва.
+fn vehicle_effects(
+    mut commands: Commands,
+    time: Res<Time>,
+    mut game: ResMut<Game>,
+    effects: Option<Res<EffectsAssets>>,
+    mut smoke: Query<(&mut Transform, &mut Visibility), (With<CarSmoke>, Without<ExplosionFlash>)>,
+    mut flashes: Query<(&mut Transform, &mut ExplosionFlash, &mut Visibility), Without<CarSmoke>>,
+    mut last_explosion: Local<f32>,
+) {
+    let dt = time.delta_secs().min(0.05);
+    for (mut transform, mut visibility) in &mut smoke {
+        let damaged = game.car_health < 45.0 && game.started && game.car_health > 0.0;
+        write_visibility_local(&mut visibility, damaged);
+        transform.translation = game.car + Vec3::new(0.0, 1.35, -1.2);
+        if damaged {
+            let pulse = 0.55 + 0.25 * (time.elapsed_secs() * 4.0).sin();
+            transform.scale = Vec3::splat(pulse);
+        }
+    }
+    if game.explosion_t > *last_explosion && effects.is_some() {
+        let effects = effects.unwrap();
+        commands.spawn((
+            Mesh3d(effects.flash.clone()),
+            MeshMaterial3d(effects.flash_mat.clone()),
+            Transform::from_translation(game.car + Vec3::new(0.0, 1.0, 0.0)),
+            Visibility::default(),
+            ExplosionFlash { timer: 0.9 },
+        ));
+    }
+    *last_explosion = game.explosion_t;
+    for (mut transform, mut flash, mut visibility) in &mut flashes {
+        flash.timer = (flash.timer - dt).max(0.0);
+        let t = 1.0 - flash.timer / 0.9;
+        transform.translation = game.car + Vec3::new(0.0, 1.0, 0.0);
+        transform.scale = Vec3::splat(1.0 + t * 7.0);
+        write_visibility_local(&mut visibility, flash.timer > 0.0);
     }
 }
 

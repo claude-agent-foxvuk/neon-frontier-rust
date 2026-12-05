@@ -56,6 +56,8 @@ pub struct Snapshot {
     pub credits: u32,
     pub driving: bool,
     pub bloom: bool,
+    pub car_health: f32,
+    pub mag: u32,
     pub world_time: f32,
     pub world: WorldSnapshot,
 }
@@ -86,34 +88,45 @@ fn record_with_two_flags(values: &[f32], first: bool, second: bool) -> String {
 }
 
 pub fn encode_snapshot(snapshot: &Snapshot) -> String {
-    let mut text = String::from("NEON_FRONTIER_SAVE_V1\n");
-    let player = [snapshot.player.x, snapshot.player.y, snapshot.player.z];
-    text.push_str(&record(&player, None));
-    let car = [snapshot.car.x, snapshot.car.y, snapshot.car.z];
-    text.push_str(&record(&car, None));
-    let motion = [snapshot.yaw, snapshot.speed];
-    text.push_str(&record(&motion, None));
-    text.push_str(&format!("{}\n", snapshot.stage));
-    text.push_str(&format!("{}\n", snapshot.credits));
-    text.push_str(&format!("{}\n", snapshot.driving));
-    text.push_str(&format!("{}\n", snapshot.bloom));
-    let player_motion = [
-        snapshot.steering,
-        snapshot.lateral_speed,
-        snapshot.player_facing_yaw,
-        snapshot.player_vertical_speed,
-        snapshot.punch_cooldown,
-    ];
-    text.push_str(&record(&player_motion, None));
-    text.push_str(&format!("{}\n", snapshot.player_moving));
-    text.push_str(&format!("{}\n", snapshot.player_running));
-    text.push_str(&format!("{}\n", snapshot.player_grounded));
-    let camera = [
-        snapshot.camera_yaw,
-        snapshot.camera_orbit,
-        snapshot.camera_pitch,
-    ];
-    text.push_str(&record(&camera, None));
+    // Схема 2: именованные строки состояния. Старые файлы без метки схемы
+    // намеренно отвергаются — их прогресс несовместим с новой структурой.
+    let mut text = String::from("NEON_FRONTIER_SAVE_V1\nschema = 2\n");
+    text.push_str(&format!(
+        "player = {} {} {}\n",
+        snapshot.player.x, snapshot.player.y, snapshot.player.z
+    ));
+    text.push_str(&format!(
+        "car = {} {} {}\n",
+        snapshot.car.x, snapshot.car.y, snapshot.car.z
+    ));
+    text.push_str(&format!(
+        "motion = {} {} {} {}\n",
+        snapshot.yaw, snapshot.speed, snapshot.steering, snapshot.lateral_speed
+    ));
+    text.push_str(&format!(
+        "pose = {} {} {}\n",
+        snapshot.player_facing_yaw, snapshot.player_vertical_speed, snapshot.punch_cooldown
+    ));
+    text.push_str(&format!(
+        "flags = {} {} {} {}\n",
+        snapshot.player_moving as u8,
+        snapshot.player_running as u8,
+        snapshot.driving as u8,
+        snapshot.bloom as u8
+    ));
+    text.push_str(&format!("grounded = {}\n", snapshot.player_grounded as u8));
+    text.push_str(&format!(
+        "camera = {} {} {}\n",
+        snapshot.camera_yaw, snapshot.camera_orbit, snapshot.camera_pitch
+    ));
+    text.push_str(&format!(
+        "progress = {} {} {}\n",
+        snapshot.stage, snapshot.credits, snapshot.world_time
+    ));
+    text.push_str(&format!(
+        "vehicle = {} {}\n",
+        snapshot.car_health, snapshot.mag
+    ));
     let world = &snapshot.world;
     let status = [world.health, world.wanted_level as f32, world.wanted_timer];
     text.push_str(&record(&status, None));
@@ -175,7 +188,6 @@ pub fn encode_snapshot(snapshot: &Snapshot) -> String {
         ];
         text.push_str(&record(&values, Some(officer.active)));
     }
-    text.push_str(&record(&[snapshot.world_time], None));
     text
 }
 
@@ -233,7 +245,7 @@ fn parse_count(line: &str, limit: usize) -> Option<usize> {
 }
 
 const MAX_RECORDS: usize = 4_096;
-const MAX_WORLD_COORDINATE: f32 = 200.0;
+const MAX_WORLD_COORDINATE: f32 = 430.0;
 const PLAYER_GROUND_Y: f32 = 0.9;
 
 fn valid_position(position: Vec3) -> bool {
@@ -267,6 +279,9 @@ fn valid_snapshot(snapshot: &Snapshot) -> bool {
         && (0.12..=1.05).contains(&snapshot.camera_pitch)
         && snapshot.world_time.is_finite()
         && (0.0..=1.0).contains(&snapshot.world_time)
+        && snapshot.car_health.is_finite()
+        && (0.0..=100.0).contains(&snapshot.car_health)
+        && snapshot.mag <= 12
         && (!snapshot.player_grounded
             || ((snapshot.player.y - PLAYER_GROUND_Y).abs() < 0.001
                 && snapshot.player_vertical_speed.abs() < 0.001))
@@ -412,6 +427,8 @@ fn decode_world(lines: &mut std::str::Lines<'_>) -> Option<WorldSnapshot> {
         credits: 0,
         driving: false,
         bloom: true,
+        car_health: 100.0,
+        mag: 12,
         world_time: DEFAULT_WORLD_TIME,
         world,
     };
@@ -427,54 +444,57 @@ pub fn decode_snapshot(text: &str) -> Option<Snapshot> {
     if lines.next()? != "NEON_FRONTIER_SAVE_V1" {
         return None;
     }
-    let player = parse_numbers(lines.next()?, 3)?;
-    let car = parse_numbers(lines.next()?, 3)?;
-    let motion = parse_numbers(lines.next()?, 2)?;
-    let stage = lines.next()?.parse::<usize>().ok()?;
-    let credits = lines.next()?.parse::<u32>().ok()?;
-    let driving = parse_flag(lines.next()?)?;
-    let bloom = parse_flag(lines.next()?)?;
-
-    let Some(player_motion_line) = lines.next() else {
-        let snapshot = Snapshot {
-            player: Vec3::new(player[0], player[1], player[2]),
-            car: Vec3::new(car[0], car[1], car[2]),
-            yaw: motion[0],
-            speed: motion[1],
-            steering: 0.0,
-            lateral_speed: 0.0,
-            player_facing_yaw: 0.0,
-            player_moving: false,
-            player_running: false,
-            player_vertical_speed: 0.0,
-            player_grounded: true,
-            punch_cooldown: 0.0,
-            camera_yaw: 0.0,
-            camera_orbit: 0.0,
-            camera_pitch: 0.38,
-            stage,
-            credits,
-            driving,
-            bloom,
-            world_time: DEFAULT_WORLD_TIME,
-            world: WorldSnapshot {
-                health: 100.0,
-                ..Default::default()
-            },
-        };
-        return valid_snapshot(&snapshot).then_some(snapshot);
+    // Схема данных 2: файлы старых версий без метки отвергаются намертво,
+    // чтобы чужой прогресс не ломал новую игру.
+    if lines.next()? != "schema = 2" {
+        return None;
+    }
+    let mut fields: Vec<(&str, Vec<f32>)> = Vec::with_capacity(9);
+    for _ in 0..9 {
+        let line = lines.next()?;
+        let (key, values) = parse_key_values(line)?;
+        fields.push((key, values));
+    }
+    let values = |key: &str| -> Option<Vec<f32>> {
+        fields
+            .iter()
+            .find(|(name, _)| *name == key)
+            .map(|(_, values)| values.clone())
     };
-
-    let player_motion = parse_numbers(player_motion_line, 5)?;
-    let player_moving = parse_flag(lines.next()?)?;
-    let player_running = parse_flag(lines.next()?)?;
-    let player_grounded = parse_flag(lines.next()?)?;
-    let camera = parse_numbers(lines.next()?, 3)?;
+    let player = values("player")?;
+    let car = values("car")?;
+    let motion = values("motion")?;
+    let pose = values("pose")?;
+    let flags = values("flags")?;
+    let grounded = values("grounded")?;
+    let camera = values("camera")?;
+    let progress = values("progress")?;
+    let vehicle = values("vehicle")?;
+    if player.len() != 3
+        || car.len() != 3
+        || motion.len() != 4
+        || pose.len() != 3
+        || flags.len() != 4
+        || grounded.len() != 1
+        || camera.len() != 3
+        || progress.len() != 3
+        || vehicle.len() != 2
+    {
+        return None;
+    }
+    let stage = progress[0];
+    if stage < 0.0 || stage > 1_000_000.0 {
+        return None;
+    }
+    let credits = progress[1];
+    if credits < 0.0 || credits > 4_000_000_000.0 {
+        return None;
+    }
+    let mag = vehicle[1];
+    if mag < 0.0 || mag > 12.0 {
+        return None;
+    }
     let world = decode_world(&mut lines)?;
-    let world_time = match lines.next() {
-        Some(value) => parse_numbers(value, 1)?[0],
-        None => DEFAULT_WORLD_TIME,
-    };
     if lines.next().is_some() {
         return None;
     }
@@ -483,43 +503,52 @@ pub fn decode_snapshot(text: &str) -> Option<Snapshot> {
         car: Vec3::new(car[0], car[1], car[2]),
         yaw: motion[0],
         speed: motion[1],
-        steering: player_motion[0],
-        lateral_speed: player_motion[1],
-        player_facing_yaw: player_motion[2],
-        player_moving,
-        player_running,
-        player_vertical_speed: player_motion[3],
-        player_grounded,
-        punch_cooldown: player_motion[4],
+        steering: motion[2],
+        lateral_speed: motion[3],
+        player_facing_yaw: pose[0],
+        player_vertical_speed: pose[1],
+        punch_cooldown: pose[2],
+        player_moving: flags[0] > 0.5,
+        player_running: flags[1] > 0.5,
+        driving: flags[2] > 0.5,
+        bloom: flags[3] > 0.5,
+        player_grounded: grounded[0] > 0.5,
         camera_yaw: camera[0],
         camera_orbit: camera[1],
         camera_pitch: camera[2],
-        stage,
-        credits,
-        driving,
-        bloom,
-        world_time,
+        stage: stage as usize,
+        credits: credits as u32,
+        world_time: progress[2],
+        car_health: vehicle[0],
+        mag: mag as u32,
         world,
     };
-    if valid_snapshot(&snapshot) {
-        Some(snapshot)
-    } else {
-        None
-    }
+    valid_snapshot(&snapshot).then_some(snapshot)
 }
 
+/// Записывает сохранение в основной файл игры.
 pub fn save_snapshot(snapshot: &Snapshot) -> io::Result<()> {
     std::fs::write(SAVE_FILE_NAME, encode_snapshot(snapshot))
 }
 
+/// Читает сохранение; несовместимые файлы отвергаются целиком.
 pub fn load_snapshot() -> io::Result<Snapshot> {
     let text = std::fs::read_to_string(SAVE_FILE_NAME)?;
     decode_snapshot(&text).ok_or_else(|| {
         io::Error::new(
             io::ErrorKind::InvalidData,
-            "Invalid or unsupported save file",
+            "incompatible or damaged save schema",
         )
     })
+}
+
+fn parse_key_values(line: &str) -> Option<(&str, Vec<f32>)> {
+    let (key, rest) = line.split_once('=')?;
+    let values = rest
+        .split_whitespace()
+        .map(|value| value.parse::<f32>().ok())
+        .collect::<Option<Vec<f32>>>()?;
+    Some((key.trim(), values))
 }
 
 #[cfg(test)]
@@ -547,6 +576,8 @@ mod tests {
             credits: 200,
             driving: true,
             bloom: false,
+            car_health: 100.0,
+            mag: 12,
             world_time: 0.73,
             world: WorldSnapshot {
                 health: 64.0,
@@ -586,22 +617,28 @@ mod tests {
         }
     }
 
-    const EMPTY_WORLD_HEADER: &str = concat!(
+    /// Заголовок схемы 2: метка формата, версия и девять именованных строк.
+    const SCHEMA_HEADER: &str = concat!(
         "NEON_FRONTIER_SAVE_V1\n",
-        "0 0.9 0\n",
-        "0 0.65 0\n",
-        "0 0\n",
-        "0\n",
-        "0\n",
-        "false\n",
-        "true\n",
-        "0 0 0 0 0\n",
-        "false\n",
-        "false\n",
-        "true\n",
-        "0 0 0.38\n",
+        "schema = 2\n",
+        "player = 0 0.9 0\n",
+        "car = 0 0.65 6\n",
+        "motion = 0 0 0 0\n",
+        "pose = 0 0 0\n",
+        "flags = 0 0 0 1\n",
+        "grounded = 1\n",
+        "camera = 0 0 0.38\n",
+        "progress = 0 0 0.32\n",
+        "vehicle = 100 12\n",
         "100 0 0\n"
     );
+
+    /// Полностью пустой мир: четыре нулевых счётчика после статуса.
+    fn empty_world_text() -> String {
+        let mut text = String::from(SCHEMA_HEADER);
+        text.push_str("0\n0\n0\n0\n");
+        text
+    }
 
     fn crowded_world() -> Snapshot {
         let mut snapshot = sample();
@@ -739,20 +776,22 @@ mod tests {
 
     #[test]
     fn save_decoder_accepts_an_empty_world() {
-        let mut text = String::from(EMPTY_WORLD_HEADER);
-        text.push_str("0\n0\n0\n0\n");
-        let decoded = decode_snapshot(&text).expect("an empty world decodes");
+        let decoded = decode_snapshot(&empty_world_text()).expect("an empty world decodes");
         assert!(decoded.world.traffic.is_empty());
         assert!(decoded.world.citizens.is_empty());
         assert!(decoded.world.patrols.is_empty());
         assert!(decoded.world.officers.is_empty());
         assert_eq!(decoded.world.health, 100.0);
         assert_eq!(decoded.stage, 0);
+        assert_eq!(decoded.car_health, 100.0);
+        assert_eq!(decoded.mag, 12);
         assert_eq!(decoded.world_time, DEFAULT_WORLD_TIME);
     }
 
     #[test]
-    fn old_core_v1_save_decodes_with_defaults_for_new_fields() {
+    fn old_saves_from_previous_versions_are_rejected_outright() {
+        // Файлы старых схем должны намертво отвергаться: чужой прогресс
+        // не должен ломать новую игру.
         let old_file = concat!(
             "NEON_FRONTIER_SAVE_V1\n",
             "12.5 0.9 -18.25\n",
@@ -763,16 +802,19 @@ mod tests {
             "true\n",
             "false\n"
         );
-        let decoded = decode_snapshot(old_file).expect("older V1 file decodes");
-        assert_eq!(decoded.player, Vec3::new(12.5, 0.9, -18.25));
-        assert_eq!(decoded.car, Vec3::new(14.0, 0.65, -20.0));
-        assert_eq!(decoded.yaw, 1.25);
-        assert_eq!(decoded.speed, 8.5);
-        assert!(decoded.driving);
-        assert!(!decoded.bloom);
-        assert_eq!(decoded.world_time, DEFAULT_WORLD_TIME);
-        assert_eq!(decoded.world.health, 100.0);
-        assert!(decoded.world.traffic.is_empty());
+        assert_eq!(decode_snapshot(old_file), None);
+        assert_eq!(decode_snapshot(""), None);
+        assert_eq!(decode_snapshot("NEON_FRONTIER_SAVE_V1\nschema = 3\n"), None);
+    }
+
+    #[test]
+    fn new_saves_carry_vehicle_damage_and_magazine() {
+        let mut snapshot = sample();
+        snapshot.car_health = 42.5;
+        snapshot.mag = 7;
+        let decoded = decode_snapshot(&encode_snapshot(&snapshot)).expect("save decodes");
+        assert_eq!(decoded.car_health, 42.5);
+        assert_eq!(decoded.mag, 7);
     }
 
     #[test]
@@ -785,11 +827,11 @@ mod tests {
         padded.push_str("0\n");
         assert!(decode_snapshot(&padded).is_none());
 
-        let mut missing_records = String::from(EMPTY_WORLD_HEADER);
+        let mut missing_records = String::from(SCHEMA_HEADER);
         missing_records.push_str("2\n");
         assert!(decode_snapshot(&missing_records).is_none());
 
-        let mut absurd_count = String::from(EMPTY_WORLD_HEADER);
+        let mut absurd_count = String::from(SCHEMA_HEADER);
         absurd_count.push_str("5000\n");
         assert!(decode_snapshot(&absurd_count).is_none());
     }

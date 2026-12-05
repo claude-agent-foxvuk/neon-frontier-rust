@@ -700,10 +700,10 @@ pub fn weapon_line(lang: Language, weapon: Weapon, mag: u32, reloading: bool) ->
 }
 
 pub const MINIMAP_SIZE: f32 = 176.0;
-const MINIMAP_X_MIN: f32 = -235.0;
-const MINIMAP_X_MAX: f32 = 235.0;
-const MINIMAP_Z_MIN: f32 = -235.0;
-const MINIMAP_Z_MAX: f32 = 420.0;
+const MINIMAP_X_MIN: f32 = -425.0;
+const MINIMAP_X_MAX: f32 = 425.0;
+const MINIMAP_Z_MIN: f32 = -425.0;
+const MINIMAP_Z_MAX: f32 = 660.0;
 const MINIMAP_ROAD_WIDTH: f32 = 11.0;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -713,6 +713,9 @@ pub enum MiniKind {
     Park,
     Sand,
     Water,
+    Downtown,
+    Industrial,
+    Service,
 }
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -762,25 +765,38 @@ pub fn minimap_rects() -> Vec<MiniRect> {
         MINIMAP_Z_MAX,
         MiniKind::Ground,
     ));
-    for road in -4_i32..=4 {
+    // Районы под дорогами: даунтаун и промзона читаются с одного взгляда.
+    rects.push(mini_rect(-96.0, -96.0, 96.0, 96.0, MiniKind::Downtown));
+    rects.push(mini_rect(
+        -384.0,
+        -144.0,
+        -96.0,
+        216.0,
+        MiniKind::Industrial,
+    ));
+    for road in -8_i32..=8 {
         let center = road as f32 * 48.0;
         let half = MINIMAP_ROAD_WIDTH * 0.5;
         rects.push(mini_rect(
             center - half,
-            -198.0,
+            -384.0,
             center + half,
-            198.0,
+            384.0,
             MiniKind::Road,
         ));
         rects.push(mini_rect(
-            -198.0,
+            -384.0,
             center - half,
-            198.0,
+            384.0,
             center + half,
             MiniKind::Road,
         ));
     }
     rects.push(mini_rect(10.0, 10.0, 38.0, 38.0, MiniKind::Park));
+    rects.push(mini_rect(-278.0, 298.0, -250.0, 326.0, MiniKind::Park));
+    // Точки сервиса: автосервис и оружейный тайник.
+    rects.push(mini_rect(112.0, -80.0, 128.0, -64.0, MiniKind::Service));
+    rects.push(mini_rect(-80.0, 112.0, -64.0, 128.0, MiniKind::Service));
     rects.push(mini_rect(
         MINIMAP_X_MIN,
         crate::NORTH_BEACH_START,
@@ -805,6 +821,9 @@ pub fn minimap_rect_color(kind: MiniKind) -> Color {
         MiniKind::Park => Color::srgba(0.16, 0.42, 0.26, 0.95),
         MiniKind::Sand => Color::srgba(0.72, 0.58, 0.34, 0.95),
         MiniKind::Water => Color::srgba(0.06, 0.24, 0.42, 0.95),
+        MiniKind::Downtown => Color::srgba(0.16, 0.10, 0.30, 0.85),
+        MiniKind::Industrial => Color::srgba(0.22, 0.22, 0.24, 0.85),
+        MiniKind::Service => Color::srgba(0.20, 0.75, 0.45, 0.95),
     }
 }
 
@@ -1062,10 +1081,19 @@ mod tests {
                 .iter()
                 .filter(|rect| rect.kind == MiniKind::Road)
                 .count(),
-            18
+            34
         );
         assert!(rects.iter().any(|rect| rect.kind == MiniKind::Park));
         assert!(rects.iter().any(|rect| rect.kind == MiniKind::Sand));
+        assert!(rects.iter().any(|rect| rect.kind == MiniKind::Downtown));
+        assert!(rects.iter().any(|rect| rect.kind == MiniKind::Industrial));
+        assert_eq!(
+            rects
+                .iter()
+                .filter(|rect| rect.kind == MiniKind::Service)
+                .count(),
+            2
+        );
         assert!(rects.iter().any(|rect| rect.kind == MiniKind::Water));
         assert_eq!(rects[0].kind, MiniKind::Ground);
         let scale_x = minimap_scale_x();
@@ -1075,7 +1103,7 @@ mod tests {
             .find(|rect| rect.kind == MiniKind::Road)
             .unwrap();
         assert!((road.w - MINIMAP_ROAD_WIDTH * scale_x).abs() < 1.0e-3);
-        assert!((road.h - 396.0 * scale_z).abs() < 1.0e-3);
+        assert!((road.h - 768.0 * scale_z).abs() < 1.0e-3);
     }
 
     #[test]

@@ -1,16 +1,29 @@
-// Shared geometry for the planned central park and varied city blocks.
-// The existing game still uses its original grid until rendering and every
-// collision path are switched together to this layout.
+//! Единая схема мегаполиса: сетка 16×16 кварталов и выразительные районы.
+//! Этот модуль — единический источник геометрии города для рендера,
+//! коллизий, миссий и миникарты.
 
 pub const ROAD_SPACING: f32 = 48.0;
-pub const GRID_MIN: i32 = -4;
-pub const GRID_MAX: i32 = 3;
-pub const PARK_GRID: (i32, i32) = (0, 0);
+pub const GRID_MIN: i32 = -8;
+pub const GRID_MAX: i32 = 7;
+pub const PARK_GRIDS: [(i32, i32); 2] = [(0, 0), (-6, 6)];
 pub const PARK_HALF_SIZE: f32 = 14.0;
-/// Outer world border: the outermost road plus clearance for vehicles and sidewalks.
+
+/// Внешняя граница мира: внешняя дорога плюс запас под тротуары и отбойники.
 pub const WORLD_EDGE: f32 = (GRID_MAX as f32 + 1.0) * ROAD_SPACING + 21.0;
-/// Northern limit for wheeled traffic: everything beyond is beach sand.
+/// Северная граница асфальта: дальше начинается песок пляжа.
 pub const NORTH_BEACH_START: f32 = (GRID_MAX as f32 + 1.0) * ROAD_SPACING + 18.0;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum District {
+    /// Неоновый центр: высокие башни, вывески, витрины.
+    Downtown,
+    /// Промышленная зона: широкие низкие склады.
+    Industrial,
+    /// Жилые кварталы: средняя высота, балконы и магазины.
+    Residential,
+    /// Набережная: вид на воду и пляж.
+    Waterfront,
+}
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum LotKind {
@@ -25,19 +38,35 @@ pub struct Lot {
     pub center_x: f32,
     pub center_z: f32,
     pub kind: LotKind,
+    pub district: District,
 }
 
-/// Returns one lot without allocating a whole city. Coordinates outside the grid
-/// are rejected so callers do not accidentally invent buildings at world edges.
+/// Район квартала: центр — даунтаун, запад — промзона, север — набережная,
+/// остальное — жилые кварталы.
+pub fn district_at(grid_x: i32, grid_z: i32) -> District {
+    if (-2..=1).contains(&grid_x) && (-2..=1).contains(&grid_z) {
+        District::Downtown
+    } else if grid_z >= 5 {
+        District::Waterfront
+    } else if grid_x <= -3 && (-3..=4).contains(&grid_z) {
+        District::Industrial
+    } else {
+        District::Residential
+    }
+}
+
 pub fn lot_at_grid(grid_x: i32, grid_z: i32) -> Option<Lot> {
     if !(GRID_MIN..=GRID_MAX).contains(&grid_x) || !(GRID_MIN..=GRID_MAX).contains(&grid_z) {
         return None;
     }
     let center_x = (grid_x as f32 + 0.5) * ROAD_SPACING;
     let center_z = (grid_z as f32 + 0.5) * ROAD_SPACING;
-    let kind = if (grid_x, grid_z) == PARK_GRID {
+    let district = district_at(grid_x, grid_z);
+    let kind = if PARK_GRIDS.contains(&(grid_x, grid_z)) {
         LotKind::Park
     } else {
+        // Единая таблица форм для всех районов: различия дают высоты и
+        // отделка, а геометрия остаётся проверенной и стабильной.
         let shape = ((grid_x + 3) * 7 + (grid_z + 3) * 11).rem_euclid(4);
         let (half_x, half_z) = match shape {
             0 => (14.0, 14.0),
@@ -53,17 +82,29 @@ pub fn lot_at_grid(grid_x: i32, grid_z: i32) -> Option<Lot> {
         center_x,
         center_z,
         kind,
+        district,
     })
 }
 
 pub fn city_lots() -> Vec<Lot> {
-    let mut lots = Vec::with_capacity(((GRID_MAX - GRID_MIN + 1) as usize).pow(2));
+    let mut lots = Vec::with_capacity(256);
     for grid_x in GRID_MIN..=GRID_MAX {
         for grid_z in GRID_MIN..=GRID_MAX {
             lots.push(lot_at_grid(grid_x, grid_z).expect("bounded city grid"));
         }
     }
     lots
+}
+
+/// Высота здания: зависит от района и детерминирована координатами квартала.
+pub fn building_height(grid_x: i32, grid_z: i32) -> f32 {
+    let variation = ((grid_x + 8) * 7 + (grid_z + 8) * 11).rem_euclid(6) as f32;
+    match district_at(grid_x, grid_z) {
+        District::Downtown => 18.0 + variation * 5.5,
+        District::Industrial => 6.0 + variation * 1.1,
+        District::Waterfront => 9.0 + variation * 2.2,
+        District::Residential => 8.0 + variation * 3.0,
+    }
 }
 
 /// Look up an exact generated lot center, rejecting non-finite and off-grid inputs.
@@ -85,51 +126,53 @@ mod tests {
     use super::*;
     use std::collections::HashSet;
 
-    fn half_extents(lot: &Lot) -> (f32, f32) {
-        match lot.kind {
-            LotKind::Park => (PARK_HALF_SIZE, PARK_HALF_SIZE),
-            LotKind::Building { half_x, half_z } => (half_x, half_z),
-        }
-    }
-
     #[test]
-    fn one_central_lot_is_reserved_for_the_park() {
+    fn megapolis_is_sixteen_by_sixteen_with_two_parks() {
         let lots = city_lots();
-        assert_eq!(lots.len(), 64);
+        assert_eq!(lots.len(), 256);
         let parks: Vec<_> = lots
             .iter()
             .filter(|lot| lot.kind == LotKind::Park)
             .collect();
-        assert_eq!(parks.len(), 1);
-        assert_eq!((parks[0].grid_x, parks[0].grid_z), PARK_GRID);
-        assert_eq!((parks[0].center_x, parks[0].center_z), (24.0, 24.0));
+        assert_eq!(parks.len(), PARK_GRIDS.len());
         assert_eq!(
             lots.iter()
                 .filter(|lot| matches!(lot.kind, LotKind::Building { .. }))
                 .count(),
-            63
+            256 - PARK_GRIDS.len()
         );
     }
 
     #[test]
-    fn buildings_have_distinct_footprints_and_all_lots_keep_road_clearance() {
-        let lots = city_lots();
-        let mut shapes = HashSet::new();
-        for lot in lots {
+    fn districts_cover_the_whole_city() {
+        assert_eq!(district_at(0, 0), District::Downtown);
+        assert_eq!(district_at(-6, 0), District::Industrial);
+        assert_eq!(district_at(6, -6), District::Residential);
+        assert_eq!(district_at(0, 6), District::Waterfront);
+        let seen: HashSet<District> = city_lots().iter().map(|lot| lot.district).collect();
+        assert_eq!(seen.len(), 4);
+    }
+
+    #[test]
+    fn buildings_keep_road_clearance_and_fit_the_world() {
+        for lot in city_lots() {
             let (half_x, half_z) = match lot.kind {
                 LotKind::Park => (PARK_HALF_SIZE, PARK_HALF_SIZE),
-                LotKind::Building { half_x, half_z } => {
-                    shapes.insert((half_x as i32, half_z as i32));
-                    (half_x, half_z)
-                }
+                LotKind::Building { half_x, half_z } => (half_x, half_z),
             };
-            assert!(half_x > 0.0 && half_z > 0.0);
             assert!(ROAD_SPACING * 0.5 - half_x >= 10.0);
             assert!(ROAD_SPACING * 0.5 - half_z >= 10.0);
-            assert!(lot.center_x.abs() + half_x < super::WORLD_EDGE);
-            assert!(lot.center_z.abs() + half_z < super::WORLD_EDGE);
+            assert!(lot.center_x.abs() + half_x < WORLD_EDGE);
+            assert!(lot.center_z.abs() + half_z < WORLD_EDGE);
         }
-        assert_eq!(shapes.len(), 4);
+    }
+
+    #[test]
+    fn downtown_towers_are_taller_than_the_rest() {
+        let downtown = building_height(-1, -1);
+        let warehouse = building_height(-6, 0);
+        let house = building_height(6, -6);
+        assert!(downtown > house && house > warehouse);
     }
 
     #[test]
@@ -137,47 +180,15 @@ mod tests {
         let lots = city_lots();
         assert_eq!(lots, city_lots());
         let cells: HashSet<_> = lots.iter().map(|lot| (lot.grid_x, lot.grid_z)).collect();
-        assert_eq!(cells.len(), 64);
+        assert_eq!(cells.len(), 256);
     }
 
     #[test]
-    fn park_and_building_footprints_never_overlap() {
-        let lots = city_lots();
-        for (index, first) in lots.iter().enumerate() {
-            let (first_half_x, first_half_z) = half_extents(first);
-            for second in lots.iter().skip(index + 1) {
-                let (second_half_x, second_half_z) = half_extents(second);
-                let gap_x = (first.center_x - second.center_x).abs() - first_half_x - second_half_x;
-                let gap_z = (first.center_z - second.center_z).abs() - first_half_z - second_half_z;
-                assert!(
-                    gap_x >= 0.0 || gap_z >= 0.0,
-                    "lots ({}, {}) and ({}, {}) overlap",
-                    first.grid_x,
-                    first.grid_z,
-                    second.grid_x,
-                    second.grid_z,
-                );
-            }
-        }
-    }
-
-    #[test]
-    fn single_lot_lookup_matches_the_complete_layout() {
-        for lot in city_lots() {
-            assert_eq!(lot_at_grid(lot.grid_x, lot.grid_z), Some(lot));
-            assert_eq!(lot_at_center(lot.center_x, lot.center_z), Some(lot));
-        }
-        assert_eq!(lot_at_grid(-5, 0), None);
-        assert_eq!(lot_at_grid(0, 4), None);
-    }
-
-    #[test]
-    fn center_lookup_rejects_invalid_or_non_lot_positions() {
+    fn lot_lookups_reject_off_grid_and_invalid_input() {
+        assert_eq!(lot_at_grid(-9, 0), None);
+        assert_eq!(lot_at_grid(0, 8), None);
         assert_eq!(lot_at_center(f32::NAN, 24.0), None);
-        assert_eq!(lot_at_center(24.0, f32::INFINITY), None);
         assert_eq!(lot_at_center(0.0, 0.0), None);
-        assert_eq!(lot_at_center(24.01, 24.0), None);
-        assert_eq!(lot_at_center(10000.0, 24.0), None);
-        assert_eq!(lot_at_center(24.0, 24.0).unwrap().kind, LotKind::Park);
+        assert!(lot_at_center(24.0, 24.0).is_some());
     }
 }

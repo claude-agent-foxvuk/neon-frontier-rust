@@ -146,6 +146,16 @@ impl Default for PlayerProbe {
     }
 }
 
+/// Миссионные бандиты: враждебные цели для зачистки в промзоне и финале.
+#[derive(Component)]
+pub(crate) struct MissionBandit;
+
+/// Сколько бандитов осталось в живых — читается игрой для завершения миссии.
+#[derive(Resource, Default)]
+pub struct BanditStatus {
+    pub alive: usize,
+}
+
 /// Запрос на угон ближайшей машины: выставляется игрой по E и поглощается
 /// системой `hijack_nearest_vehicle`.
 #[derive(Resource, Default)]
@@ -424,6 +434,82 @@ pub(super) fn hijack_nearest_vehicle(
     game.notice_timer = 3.0;
 }
 
+/// Живой мир миссий: бандиты появляются у цели задания и стреляют по игроку,
+/// а погоня поддерживает принудительный уровень розыска.
+pub(super) fn update_mission_world(
+    time: Res<Time>,
+    mut game: ResMut<crate::Game>,
+    mut wanted: ResMut<WantedState>,
+    mut probe: ResMut<PlayerProbe>,
+    mut status: ResMut<BanditStatus>,
+    mut bandits: Query<
+        (&mut Transform, &mut Visibility, &mut Citizen),
+        With<MissionBandit>,
+    >,
+    mut last_mission: Local<usize>,
+) {
+    let dt = time.delta_secs().clamp(0.0, 0.05);
+    let plan = crate::missions::stage_plan(game.stage);
+    let def = crate::missions::mission_def(plan.mission_index);
+    if game.started {
+        if let Some(level) = def.forced_wanted {
+            if wanted.level < level {
+                wanted.level = level;
+            }
+        }
+    }
+
+    let active = game.started && def.bandits > 0;
+    if active && *last_mission != plan.mission_index {
+        // Новая миссия с бандитами — выставляем отряд у цели.
+        *last_mission = plan.mission_index;
+        if let Some(anchor) = def.waypoints.last() {
+            for (index, (mut transform, _, mut citizen)) in bandits.iter_mut().enumerate() {
+                let offset = Vec3::new(
+                    (index as f32 * 1.9).sin() * 6.0,
+                    0.0,
+                    (index as f32 * 2.7).cos() * 6.0,
+                );
+                let position = *anchor + offset;
+                transform.translation = position;
+                citizen.origin = position;
+                citizen.dead = false;
+                citizen.health = CITIZEN_HEALTH;
+                citizen.knocked = 0.0;
+                citizen.displacement = Vec3::ZERO;
+            }
+        }
+    }
+    if !active {
+        *last_mission = usize::MAX;
+    }
+
+    let player = Vec2::new(probe.position.x, probe.position.z);
+    let mut alive = 0;
+    for (transform, mut visibility, mut citizen) in &mut bandits {
+        if !active {
+            // Скрытые бандиты неуязвимы и не участвуют в игре.
+            citizen.dead = false;
+            citizen.health = CITIZEN_HEALTH;
+            *visibility = Visibility::Hidden;
+            continue;
+        }
+        if citizen.dead {
+            *visibility = Visibility::Hidden;
+            continue;
+        }
+        alive += 1;
+        *visibility = Visibility::Visible;
+        // Бандиты пугают игрока: урон на дистанции при прямой видимости.
+        let bandit = Vec2::new(transform.translation.x, transform.translation.z);
+        let distance = bandit.distance(player);
+        if distance < 16.0 && police_line_of_sight_clear(bandit, player) {
+            probe.health = (probe.health - dt * 5.0).max(0.0);
+        }
+    }
+    status.alive = alive;
+}
+
 fn traffic_rotation(along_x: bool, direction: f32) -> Quat {
     let forward = (if along_x { Vec3::X } else { Vec3::Z }) * direction;
     Quat::from_rotation_y(forward.x.atan2(forward.z))
@@ -454,8 +540,8 @@ fn pedestrian_rotation(along_x: bool, direction: f32) -> Quat {
 
 fn streetlight_positions() -> Vec<Vec3> {
     let mut positions = Vec::with_capacity(36);
-    for road_x in [-192.0, -96.0, 0.0, 96.0, 192.0] {
-        for road_z in [-192.0, -96.0, 0.0, 96.0, 192.0] {
+    for road_x in [-384.0, -192.0, 0.0, 192.0, 384.0] {
+        for road_z in [-384.0, -192.0, 0.0, 192.0, 384.0] {
             for side_x in [-1.0, 1.0] {
                 for side_z in [-1.0, 1.0] {
                     positions.push(Vec3::new(road_x + side_x * 7.4, 0.0, road_z + side_z * 7.4));
@@ -468,8 +554,8 @@ fn streetlight_positions() -> Vec<Vec3> {
 
 fn intersection_light_positions() -> Vec<Vec3> {
     let mut positions = Vec::with_capacity(9);
-    for road_x in [-192.0, -96.0, 0.0, 96.0, 192.0] {
-        for road_z in [-192.0, -96.0, 0.0, 96.0, 192.0] {
+    for road_x in [-384.0, -192.0, 0.0, 192.0, 384.0] {
+        for road_z in [-384.0, -192.0, 0.0, 192.0, 384.0] {
             positions.push(Vec3::new(road_x, 5.5, road_z));
         }
     }
@@ -644,11 +730,11 @@ fn spawn_city_life(
     .collect();
 
     for road in 0..9 {
-        let lane = road as f32 * ROAD_SPACING - 192.0;
+        let lane = road as f32 * ROAD_SPACING * 2.0 - 384.0;
         for slot in 0..2 {
             let direction = if (road + slot) % 2 == 0 { 1.0 } else { -1.0 };
             let along_x = Vec3::new(
-                -162.0 + road as f32 * 36.0 + slot as f32 * 13.0,
+                -324.0 + road as f32 * 72.0 + slot as f32 * 13.0,
                 0.48,
                 lane + CAR_LANE_OFFSET,
             );
@@ -678,13 +764,14 @@ fn spawn_city_life(
                     traffic_taillight.clone(),
                     false,
                     -1.0,
+                    crate::models::CarStyle::Sedan,
                 );
             });
             let direction_z = -direction;
             let along_z = Vec3::new(
                 lane - CAR_LANE_OFFSET,
                 0.48,
-                -154.0 + road as f32 * 34.0 + slot as f32 * 13.0,
+                -306.0 + road as f32 * 68.0 + slot as f32 * 13.0,
             );
         commands
             .spawn((
@@ -713,6 +800,7 @@ fn spawn_city_life(
                     traffic_taillight.clone(),
                     false,
                     -1.0,
+                    crate::models::CarStyle::Sedan,
                 );
             });
         }
@@ -722,12 +810,12 @@ fn spawn_city_life(
         let road = (index % 10) as f32;
         let side = if (index / 10) % 2 == 0 { 1.0 } else { -1.0 };
         let slot = (index / 10) as f32 * 7.5;
-        let lane = road * ROAD_SPACING - 192.0;
+        let lane = road * ROAD_SPACING * 2.0 - 384.0;
         let along_x = (index / 3) % 2 == 0;
         let origin = if along_x {
-            Vec3::new(-144.0 + road * 31.0 + slot, 0.82, lane + side * SIDEWALK_OFFSET)
+            Vec3::new(-300.0 + road * 62.0 + slot, 0.82, lane + side * SIDEWALK_OFFSET)
         } else {
-            Vec3::new(lane + side * SIDEWALK_OFFSET, 0.82, -144.0 + road * 31.0 + slot)
+            Vec3::new(lane + side * SIDEWALK_OFFSET, 0.82, -300.0 + road * 62.0 + slot)
         };
         let clothing = citizen_materials[index % citizen_materials.len()].clone();
         commands
@@ -854,6 +942,7 @@ fn spawn_city_life(
                 red_light.clone(),
                 false,
                 -1.0,
+                crate::models::CarStyle::Sedan,
             );
             crate::models::spawn_police_extras(
                 parent,
@@ -877,7 +966,7 @@ fn spawn_city_life(
                     } else {
                         blue_light.clone()
                     }),
-                    Transform::from_translation(Vec3::new(lamp_offset, 1.22, 0.05))
+                    Transform::from_translation(Vec3::new(lamp_offset, 1.40, 0.05))
                         .with_scale(Vec3::new(0.9, 1.0, 1.0)),
                     Visibility::Hidden,
                     PoliceSirenLight { phase },
@@ -1046,5 +1135,44 @@ fn spawn_city_life(
             MeshMaterial3d(window_materials[index % window_materials.len()].clone()),
             Transform::from_translation(position).with_rotation(rotation),
         ));
+    }
+
+    // Бандиты миссий: скрываются до своей миссии, их позиции выставляет
+    // `update_mission_world` рядом с целью текущего задания.
+    let bandit_material = materials.add(Color::srgb(0.52, 0.12, 0.12));
+    for index in 0..5 {
+        commands
+            .spawn((
+                Mesh3d(human.torso.clone()),
+                MeshMaterial3d(bandit_material.clone()),
+                Transform::from_xyz(-288.0, 0.82, 24.0),
+                Visibility::Hidden,
+                Citizen {
+                    origin: Vec3::new(-288.0, 0.82, 24.0),
+                    phase: index as f32 * 1.3,
+                    speed: 0.0,
+                    range: 0.0,
+                    along_x: true,
+                    displacement: Vec3::ZERO,
+                    knock_velocity: Vec3::ZERO,
+                    knocked: 0.0,
+                    health: CITIZEN_HEALTH,
+                    dead: false,
+                },
+                MissionBandit,
+            ))
+            .with_children(|bandit| {
+                bandit.spawn((
+                    Mesh3d(human.head.clone()),
+                    MeshMaterial3d(citizen_skin.clone()),
+                    Transform::from_xyz(0.0, 0.62, 0.0),
+                ));
+                bandit.spawn((
+                    Mesh3d(officer_gun_mesh.clone()),
+                    MeshMaterial3d(officer_gun_material.clone()),
+                    Transform::from_xyz(0.28, 0.32, 0.30)
+                        .with_rotation(Quat::from_rotation_x(std::f32::consts::FRAC_PI_2)),
+                ));
+            });
     }
 }

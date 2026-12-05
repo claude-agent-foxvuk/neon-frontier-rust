@@ -345,8 +345,8 @@ mod base {
 }
 
 pub use base::{
-    CitizenSave, HijackRequest, OfficerSave, PatrolSave, PlayerProbe, TrafficBodies, TrafficSave,
-    WantedState, WorldRestore, WorldSnapshot, WorldState,
+    BanditStatus, CitizenSave, HijackRequest, OfficerSave, PatrolSave, PlayerProbe, TrafficBodies,
+    TrafficSave, WantedState, WorldRestore, WorldSnapshot, WorldState,
 };
 
 pub struct CityLifePlugin;
@@ -355,7 +355,8 @@ impl Plugin for CityLifePlugin {
     fn build(&self, app: &mut App) {
         <base::CityLifePlugin as Plugin>::build(&base::CityLifePlugin, app);
         base::add_followup_systems(app);
-        app.init_resource::<city_events::CityEvents>()
+        app.init_resource::<base::BanditStatus>()
+            .init_resource::<city_events::CityEvents>()
             .init_resource::<graphics_settings::GraphicsProfile>()
             .add_systems(PreUpdate, menu_clock::pause_menu_clock)
             .add_systems(

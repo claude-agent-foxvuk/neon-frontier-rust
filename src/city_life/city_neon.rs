@@ -70,9 +70,9 @@ struct NeonDetail {
 }
 
 fn city_neon_details() -> Vec<NeonDetail> {
-    let mut details = Vec::with_capacity(216);
-    for grid_x in -4_i32..=3 {
-        for grid_z in -4_i32..=3 {
+    let mut details = Vec::with_capacity(640);
+    for grid_x in crate::district_layout::GRID_MIN..=crate::district_layout::GRID_MAX {
+        for grid_z in crate::district_layout::GRID_MIN..=crate::district_layout::GRID_MAX {
             let lot =
                 crate::district_layout::lot_at_grid(grid_x, grid_z).expect("bounded city grid");
             let (half_x, half_z) = match lot.kind {
@@ -81,23 +81,10 @@ fn city_neon_details() -> Vec<NeonDetail> {
             };
             let x = lot.center_x;
             let z = lot.center_z;
-            let height = 8.0 + (((grid_x + 3) * 7 + (grid_z + 3) * 11).rem_euclid(6)) as f32 * 4.0;
+            let height = crate::district_layout::building_height(grid_x, grid_z);
             let color = (grid_x + 3 + (grid_z + 3) * 2).rem_euclid(3) as usize;
             for side in [-1.0_f32, 1.0] {
-                details.push(NeonDetail {
-                    position: Vec3::new(x, height + 0.18, z + side * half_z),
-                    rotation: Quat::IDENTITY,
-                    color,
-                    sign: false,
-                    length: half_x * 2.0,
-                });
-                details.push(NeonDetail {
-                    position: Vec3::new(x + side * half_x, height + 0.18, z),
-                    rotation: Quat::from_rotation_y(std::f32::consts::FRAC_PI_2),
-                    color,
-                    sign: false,
-                    length: half_z * 2.0,
-                });
+                // Вывески — на всех зданиях города.
                 details.push(NeonDetail {
                     position: Vec3::new(x, 5.1, z + side * (half_z + 0.17)),
                     rotation: Quat::IDENTITY,
@@ -105,6 +92,23 @@ fn city_neon_details() -> Vec<NeonDetail> {
                     sign: true,
                     length: 8.0,
                 });
+                // Неоновые карнизы — только на башнях даунтауна.
+                if lot.district == crate::district_layout::District::Downtown {
+                    details.push(NeonDetail {
+                        position: Vec3::new(x, height + 0.18, z + side * half_z),
+                        rotation: Quat::IDENTITY,
+                        color,
+                        sign: false,
+                        length: half_x * 2.0,
+                    });
+                    details.push(NeonDetail {
+                        position: Vec3::new(x + side * half_x, height + 0.18, z),
+                        rotation: Quat::from_rotation_y(std::f32::consts::FRAC_PI_2),
+                        color,
+                        sign: false,
+                        length: half_z * 2.0,
+                    });
+                }
             }
         }
     }
@@ -548,22 +552,29 @@ mod tests {
     use crate::physics::{Body, bodies_overlap};
 
     #[test]
-    fn every_building_has_four_roof_strips_and_two_facade_signs() {
+    fn every_building_gets_signs_and_only_downtown_gets_roof_strips() {
         let details = city_neon_details();
-        assert_eq!(details.len(), 63 * 6);
-        assert_eq!(details.iter().filter(|detail| detail.sign).count(), 63 * 2);
-        assert_eq!(details.iter().filter(|detail| !detail.sign).count(), 63 * 4);
+        let buildings = 256 - crate::district_layout::PARK_GRIDS.len();
+        let downtown_buildings = 15;
+        assert_eq!(
+            details.iter().filter(|detail| detail.sign).count(),
+            buildings * 2
+        );
+        assert_eq!(
+            details.iter().filter(|detail| !detail.sign).count(),
+            downtown_buildings * 4
+        );
         assert!(details.iter().all(|detail| detail.color < 3));
         assert!(details.iter().all(|detail| detail.position.is_finite()));
     }
 
     #[test]
-    fn signs_are_above_street_level_and_roof_trims_above_each_roof() {
+    fn signs_are_above_street_level_and_roof_trims_follow_building_heights() {
         for detail in city_neon_details() {
             if detail.sign {
                 assert_eq!(detail.position.y, 5.1);
             } else {
-                assert!(detail.position.y > 8.0);
+                assert!(detail.position.y > 17.0);
             }
         }
     }
@@ -625,8 +636,8 @@ mod tests {
 
     #[test]
     fn north_shore_has_a_compact_beach_and_non_traversable_reduced_water() {
-        let building_edge = 168.0 + BUILDING_HALF;
-        let sidewalk_outer_edge = 199.2;
+        let building_edge = 360.0 + BUILDING_HALF;
+        let sidewalk_outer_edge = 391.2;
         assert!(building_edge < NORTH_BEACH_START);
         assert!(sidewalk_outer_edge < NORTH_BEACH_START);
         assert!((NORTH_WATER_START - NORTH_BEACH_START - 340.0 / 3.0).abs() < 1.0e-3);
@@ -655,7 +666,7 @@ mod tests {
 mod district_neon_tests {
     use super::*;
     #[test]
-    fn roof_strips_match_the_actual_building_edges_and_skip_park() {
+    fn roof_strips_match_downtown_buildings_and_signs_cover_everything() {
         let details = city_neon_details();
         for lot in crate::district_layout::city_lots() {
             if let crate::district_layout::LotKind::Building { half_x, half_z } = lot.kind {
@@ -667,17 +678,20 @@ mod district_neon_tests {
                             && (detail.position.z - lot.center_z).abs() <= half_z + 0.01
                     })
                     .collect();
-                assert_eq!(roof.len(), 4);
-                assert!(
-                    roof.iter()
-                        .filter(|detail| (detail.position.x - lot.center_x).abs() < 0.01)
-                        .all(|detail| (detail.length - 2.0 * half_x).abs() < 0.01)
-                );
-                assert!(
-                    roof.iter()
-                        .filter(|detail| (detail.position.z - lot.center_z).abs() < 0.01)
-                        .all(|detail| (detail.length - 2.0 * half_z).abs() < 0.01)
-                );
+                let signs = details
+                    .iter()
+                    .filter(|detail| {
+                        detail.sign
+                            && (detail.position.x - lot.center_x).abs() <= half_x + 0.5
+                            && (detail.position.z - lot.center_z).abs() <= half_z + 0.5
+                    })
+                    .count();
+                assert_eq!(signs, 2);
+                if lot.district == crate::district_layout::District::Downtown {
+                    assert_eq!(roof.len(), 4);
+                } else {
+                    assert_eq!(roof.len(), 0);
+                }
             }
         }
         assert!(
