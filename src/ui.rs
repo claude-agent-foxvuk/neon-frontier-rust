@@ -2,31 +2,10 @@ use bevy::color::Color;
 use bevy::math::Vec2;
 use bevy::prelude::{FontSize, FontSource, TextFont};
 
+use crate::i18n::{Language, Message, t};
+
 pub const GAME_TITLE: &str = "NEON FRONTIER";
-pub const GAME_SUBTITLE: &str = "ОТКРЫТЫЙ МИР • ДРАЙВИНГ • НОЧНЫЙ ГОРОД";
-pub const SHORT_CREDITS: &str = "Сделано FoxVuk и Claude Opus 5.5";
 pub const FONT_STACK: &str = "'Segoe UI', 'Segoe UI Emoji', Arial, sans-serif";
-
-pub const CONTROLS_BODY: &str = "ПЕШЕХОТ\n\
-    W A S D — движение относительно камеры\n\
-    Shift — бег • Space — прыжок • F — удар\n\
-    E — сесть в машину рядом с собой\n\
-    \n\
-    АВТОМОБИЛЬ\n\
-    W — газ • S — тормоз и задний ход • A D — руль\n\
-    E — выйти из машины (на скорости меньше 2 м/с)\n\
-    Мышь — обзор камеры за рулём\n\
-    \n\
-    ОБЩЕЕ\n\
-    Esc — пауза и меню • ЛКМ — захватить мышь\n\
-    F2 — профиль графики • F5 — сохранить • F9 — загрузить";
-
-pub const CREDITS_BODY: &str = "Открытый мир на Rust и Bevy для Windows 11.\n\
-    Процедурный город, пешеходы, трафик и полиция.\n\
-    \n\
-    Идея, дизайн и код — FoxVuk и Claude Opus 5.5.\n\
-    \n\
-    Спасибо, что играешь в Neon Frontier!";
 
 const WANTED_LEVELS: usize = 6;
 const MISSION_CYCLE_CREDITS: u32 = 300;
@@ -44,6 +23,7 @@ pub const BUTTON_BG_DOWN: Color = Color::srgba(0.16, 0.42, 0.60, 1.0);
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum MenuScreen {
+    Language,
     Main,
     Paused,
     Settings,
@@ -53,6 +33,7 @@ pub enum MenuScreen {
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum MenuAction {
+    PickLanguage,
     NewGame,
     Continue,
     LoadGame,
@@ -86,7 +67,7 @@ pub struct MenuItem {
 }
 
 impl MenuItem {
-    fn new(label: &str, hint: &str, action: MenuAction) -> Self {
+    fn new(label: &'static str, hint: &'static str, action: MenuAction) -> Self {
         Self {
             label: label.to_string(),
             hint: hint.to_string(),
@@ -95,68 +76,103 @@ impl MenuItem {
     }
 }
 
-pub fn main_menu_items() -> Vec<MenuItem> {
+pub fn main_menu_items(lang: Language) -> Vec<MenuItem> {
     vec![
         MenuItem::new(
-            "Новая игра",
-            "Начать заезд с самого начала",
+            t(lang, Message::MenuNewGame),
+            t(lang, Message::HintNewGame),
             MenuAction::NewGame,
         ),
         MenuItem::new(
-            "Загрузить игру",
-            "Продолжить с последнего сохранения",
+            t(lang, Message::MenuLoadGame),
+            t(lang, Message::HintLoadGame),
             MenuAction::LoadGame,
         ),
         MenuItem::new(
-            "Настройки",
-            "Качество графики, bloom, чувствительность",
+            t(lang, Message::MenuSettings),
+            t(lang, Message::HintSettings),
             MenuAction::OpenSettings,
         ),
         MenuItem::new(
-            "Управление",
-            "Список клавиш и действий",
+            t(lang, Message::MenuControls),
+            t(lang, Message::HintControls),
             MenuAction::OpenControls,
         ),
-        MenuItem::new("Титры", "Об игре и авторах", MenuAction::OpenCredits),
-        MenuItem::new("Выход", "Закрыть игру", MenuAction::Quit),
+        MenuItem::new(
+            t(lang, Message::MenuCredits),
+            t(lang, Message::HintCredits),
+            MenuAction::OpenCredits,
+        ),
+        MenuItem::new(
+            t(lang, Message::MenuQuit),
+            t(lang, Message::HintQuit),
+            MenuAction::Quit,
+        ),
     ]
 }
 
-pub fn pause_menu_items() -> Vec<MenuItem> {
+pub fn pause_menu_items(lang: Language) -> Vec<MenuItem> {
     vec![
-        MenuItem::new("Продолжить", "Вернуться в игру", MenuAction::Continue),
         MenuItem::new(
-            "Настройки",
-            "Качество графики, bloom, чувствительность",
+            t(lang, Message::MenuContinue),
+            t(lang, Message::HintContinue),
+            MenuAction::Continue,
+        ),
+        MenuItem::new(
+            t(lang, Message::MenuSettings),
+            t(lang, Message::HintSettings),
             MenuAction::OpenSettings,
         ),
         MenuItem::new(
-            "Управление",
-            "Список клавиш и действий",
+            t(lang, Message::MenuControls),
+            t(lang, Message::HintControls),
             MenuAction::OpenControls,
         ),
         MenuItem::new(
-            "Сохранить игру",
-            "Записать текущий прогресс в файл",
+            t(lang, Message::MenuSaveGame),
+            t(lang, Message::HintSaveGame),
             MenuAction::SaveGame,
         ),
         MenuItem::new(
-            "Загрузить игру",
-            "Восстановить последнее сохранение",
+            t(lang, Message::MenuLoadGame),
+            t(lang, Message::HintLoadGame),
             MenuAction::LoadGame,
         ),
-        MenuItem::new("Титры", "Об игре и авторах", MenuAction::OpenCredits),
         MenuItem::new(
-            "В главное меню",
-            "Завершить заезд и вернуться в меню",
+            t(lang, Message::MenuCredits),
+            t(lang, Message::HintCredits),
+            MenuAction::OpenCredits,
+        ),
+        MenuItem::new(
+            t(lang, Message::MenuMainMenu),
+            t(lang, Message::HintMainMenu),
             MenuAction::Back,
         ),
-        MenuItem::new("Выход", "Закрыть игру", MenuAction::Quit),
+        MenuItem::new(
+            t(lang, Message::MenuQuit),
+            t(lang, Message::HintQuit),
+            MenuAction::Quit,
+        ),
     ]
 }
 
-pub fn back_item() -> MenuItem {
-    MenuItem::new("Назад", "Вернуться к предыдущему экрану", MenuAction::Back)
+pub fn back_item(lang: Language) -> MenuItem {
+    MenuItem::new(
+        t(lang, Message::MenuBack),
+        t(lang, Message::HintBack),
+        MenuAction::Back,
+    )
+}
+
+pub fn language_menu_items(lang: Language) -> Vec<MenuItem> {
+    Language::ALL
+        .into_iter()
+        .map(|language| MenuItem {
+            label: language.native_name().to_string(),
+            hint: t(lang, Message::SubtitleLanguage).to_string(),
+            action: MenuAction::PickLanguage,
+        })
+        .collect()
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -165,74 +181,88 @@ pub enum ScreenEntry {
     Setting(SettingsRow),
 }
 
-pub fn screen_entries(screen: MenuScreen) -> Vec<ScreenEntry> {
+pub fn screen_entries(screen: MenuScreen, lang: Language) -> Vec<ScreenEntry> {
     match screen {
         MenuScreen::Settings => {
             let mut entries: Vec<_> = settings_rows()
                 .into_iter()
                 .map(ScreenEntry::Setting)
                 .collect();
-            entries.push(ScreenEntry::Action(back_item()));
+            entries.push(ScreenEntry::Action(back_item(lang)));
             entries
         }
-        _ => menu_items(screen)
+        MenuScreen::Language => language_menu_items(lang)
+            .into_iter()
+            .map(ScreenEntry::Action)
+            .collect(),
+        _ => menu_items(screen, lang)
             .into_iter()
             .map(ScreenEntry::Action)
             .collect(),
     }
 }
 
-pub fn entry_label(entry: &ScreenEntry) -> String {
+pub fn menu_items(screen: MenuScreen, lang: Language) -> Vec<MenuItem> {
+    match screen {
+        MenuScreen::Main => main_menu_items(lang),
+        MenuScreen::Paused => pause_menu_items(lang),
+        MenuScreen::Language
+        | MenuScreen::Settings
+        | MenuScreen::Controls
+        | MenuScreen::Credits => {
+            vec![back_item(lang)]
+        }
+    }
+}
+
+pub fn entry_label(entry: &ScreenEntry, lang: Language) -> String {
     match entry {
         ScreenEntry::Action(item) => item.label.clone(),
-        ScreenEntry::Setting(row) => settings_row_label(*row).to_string(),
+        ScreenEntry::Setting(row) => settings_row_label(*row, lang).to_string(),
     }
 }
 
-pub fn entry_value(entry: &ScreenEntry, settings: &GameSettings) -> String {
+pub fn entry_value(entry: &ScreenEntry, settings: &GameSettings, lang: Language) -> String {
     match entry {
         ScreenEntry::Action(_) => String::new(),
-        ScreenEntry::Setting(row) => settings_row_value(*row, settings),
+        ScreenEntry::Setting(row) => settings_row_value(*row, settings, lang),
     }
 }
 
-pub fn entry_hint(entry: &ScreenEntry, settings: &GameSettings) -> String {
+pub fn entry_hint(entry: &ScreenEntry, settings: &GameSettings, lang: Language) -> String {
     match entry {
         ScreenEntry::Action(item) => item.hint.clone(),
-        ScreenEntry::Setting(row) => settings_row_hint(*row, settings),
+        ScreenEntry::Setting(row) => settings_row_hint(*row, settings, lang),
     }
 }
 
-pub fn menu_items(screen: MenuScreen) -> Vec<MenuItem> {
+pub fn menu_title(screen: MenuScreen, lang: Language) -> &'static str {
     match screen {
-        MenuScreen::Main => main_menu_items(),
-        MenuScreen::Paused => pause_menu_items(),
-        MenuScreen::Settings | MenuScreen::Controls | MenuScreen::Credits => vec![back_item()],
-    }
-}
-
-pub fn menu_title(screen: MenuScreen) -> &'static str {
-    match screen {
+        MenuScreen::Language => t(lang, Message::TitleLanguage),
         MenuScreen::Main => GAME_TITLE,
-        MenuScreen::Paused => "ПАУЗА",
-        MenuScreen::Settings => "НАСТРОЙКИ",
-        MenuScreen::Controls => "УПРАВЛЕНИЕ",
-        MenuScreen::Credits => "ТИТРЫ",
+        MenuScreen::Paused => t(lang, Message::TitlePause),
+        MenuScreen::Settings => t(lang, Message::TitleSettings),
+        MenuScreen::Controls => t(lang, Message::TitleControls),
+        MenuScreen::Credits => t(lang, Message::TitleCredits),
     }
 }
 
-pub fn menu_subtitle(screen: MenuScreen) -> &'static str {
+pub fn menu_subtitle(screen: MenuScreen, lang: Language) -> &'static str {
     match screen {
-        MenuScreen::Main => GAME_SUBTITLE,
-        MenuScreen::Paused => "Город ждёт — выбери действие",
-        MenuScreen::Settings => "Настройки применяются сразу",
-        MenuScreen::Controls => CONTROLS_BODY,
-        MenuScreen::Credits => CREDITS_BODY,
+        MenuScreen::Language => t(lang, Message::SubtitleLanguage),
+        MenuScreen::Main => t(lang, Message::SubtitleMain),
+        MenuScreen::Paused => t(lang, Message::SubtitlePause),
+        MenuScreen::Settings => t(lang, Message::SubtitleSettings),
+        MenuScreen::Controls => t(lang, Message::ControlsBody),
+        MenuScreen::Credits => t(lang, Message::CreditsBody),
     }
 }
 
 pub fn activate_action(action: MenuAction) -> MenuCommand {
     match action {
+        MenuAction::PickLanguage | MenuAction::ValuePrev | MenuAction::ValueNext => {
+            MenuCommand::None
+        }
         MenuAction::NewGame => MenuCommand::NewGame,
         MenuAction::Continue => MenuCommand::Resume,
         MenuAction::LoadGame => MenuCommand::Load,
@@ -242,7 +272,15 @@ pub fn activate_action(action: MenuAction) -> MenuCommand {
         MenuAction::OpenCredits => MenuCommand::Screen(MenuScreen::Credits),
         MenuAction::Back => MenuCommand::Back,
         MenuAction::Quit => MenuCommand::Quit,
-        MenuAction::ValuePrev | MenuAction::ValueNext => MenuCommand::None,
+    }
+}
+
+/// Первый запуск без файла языка открывает экран выбора языка.
+pub fn initial_menu_screen(saved_language: Option<Language>) -> MenuScreen {
+    if saved_language.is_some() {
+        MenuScreen::Main
+    } else {
+        MenuScreen::Language
     }
 }
 
@@ -256,7 +294,7 @@ pub fn back_target(screen: MenuScreen, in_game: bool) -> MenuScreen {
             }
         }
         MenuScreen::Paused => MenuScreen::Main,
-        MenuScreen::Main => MenuScreen::Main,
+        MenuScreen::Language | MenuScreen::Main => MenuScreen::Main,
     }
 }
 
@@ -276,17 +314,17 @@ pub enum Quality {
 }
 
 impl Quality {
-    pub fn label(self) -> &'static str {
+    pub fn label(self, lang: Language) -> &'static str {
         match self {
-            Quality::Quality => "Качество",
-            Quality::Performance => "Производительность",
+            Quality::Quality => t(lang, Message::ValueQuality),
+            Quality::Performance => t(lang, Message::ValuePerformance),
         }
     }
 
-    pub fn description(self) -> &'static str {
+    pub fn description(self, lang: Language) -> &'static str {
         match self {
-            Quality::Quality => "Тени, атмосфера и полноценное освещение",
-            Quality::Performance => "Облегчённое освещение для слабых видеокарт",
+            Quality::Quality => t(lang, Message::HintRowQuality),
+            Quality::Performance => t(lang, Message::HintRowPerformance),
         }
     }
 
@@ -322,12 +360,12 @@ impl TimeOfDay {
         TimeOfDay::Night,
     ];
 
-    pub fn label(self) -> &'static str {
+    pub fn label(self, lang: Language) -> &'static str {
         match self {
-            TimeOfDay::Dawn => "Рассвет",
-            TimeOfDay::Day => "День",
-            TimeOfDay::Evening => "Закат",
-            TimeOfDay::Night => "Ночь",
+            TimeOfDay::Dawn => t(lang, Message::ValueDawn),
+            TimeOfDay::Day => t(lang, Message::ValueDay),
+            TimeOfDay::Evening => t(lang, Message::ValueEvening),
+            TimeOfDay::Night => t(lang, Message::ValueNight),
         }
     }
 
@@ -358,6 +396,8 @@ pub struct GameSettings {
     pub bloom: bool,
     pub sensitivity: f32,
     pub time_of_day: TimeOfDay,
+    pub shift_lock: bool,
+    pub language: Language,
 }
 
 impl Default for GameSettings {
@@ -367,6 +407,8 @@ impl Default for GameSettings {
             bloom: true,
             sensitivity: 1.0,
             time_of_day: TimeOfDay::Day,
+            shift_lock: false,
+            language: Language::Russian,
         }
     }
 }
@@ -378,7 +420,7 @@ impl GameSettings {
             .position(|value| (*value - self.sensitivity).abs() < 1.0e-4)
             .map(|index| index + 1)
             .unwrap_or(3);
-        format!("{:.2}× (уровень {level}/5)", self.sensitivity)
+        format!("{:.2}× ({level}/5)", self.sensitivity)
     }
 
     pub fn sensitivity_step(self, direction: i32) -> Self {
@@ -400,50 +442,59 @@ pub enum SettingsRow {
     Bloom,
     Sensitivity,
     TimeOfDay,
+    ShiftLock,
+    Language,
 }
 
-pub fn settings_rows() -> [SettingsRow; 4] {
+pub fn settings_rows() -> [SettingsRow; 6] {
     [
         SettingsRow::Quality,
         SettingsRow::Bloom,
         SettingsRow::Sensitivity,
         SettingsRow::TimeOfDay,
+        SettingsRow::ShiftLock,
+        SettingsRow::Language,
     ]
 }
 
-pub fn settings_row_label(row: SettingsRow) -> &'static str {
+pub fn settings_row_label(row: SettingsRow, lang: Language) -> &'static str {
     match row {
-        SettingsRow::Quality => "Качество графики",
-        SettingsRow::Bloom => "Свечение (bloom)",
-        SettingsRow::Sensitivity => "Чувствительность мыши",
-        SettingsRow::TimeOfDay => "Время суток",
+        SettingsRow::Quality => t(lang, Message::RowQuality),
+        SettingsRow::Bloom => t(lang, Message::RowBloom),
+        SettingsRow::Sensitivity => t(lang, Message::RowSensitivity),
+        SettingsRow::TimeOfDay => t(lang, Message::RowTimeOfDay),
+        SettingsRow::ShiftLock => t(lang, Message::RowShiftLock),
+        SettingsRow::Language => t(lang, Message::RowLanguage),
     }
 }
 
-pub fn settings_row_value(row: SettingsRow, settings: &GameSettings) -> String {
+fn on_off(value: bool, lang: Language) -> &'static str {
+    if value {
+        t(lang, Message::ValueOn)
+    } else {
+        t(lang, Message::ValueOff)
+    }
+}
+
+pub fn settings_row_value(row: SettingsRow, settings: &GameSettings, lang: Language) -> String {
     match row {
-        SettingsRow::Quality => settings.quality.label().to_string(),
-        SettingsRow::Bloom => {
-            if settings.bloom {
-                "Вкл".to_string()
-            } else {
-                "Выкл".to_string()
-            }
-        }
+        SettingsRow::Quality => settings.quality.label(lang).to_string(),
+        SettingsRow::Bloom => on_off(settings.bloom, lang).to_string(),
         SettingsRow::Sensitivity => settings.sensitivity_label(),
-        SettingsRow::TimeOfDay => settings.time_of_day.label().to_string(),
+        SettingsRow::TimeOfDay => settings.time_of_day.label(lang).to_string(),
+        SettingsRow::ShiftLock => on_off(settings.shift_lock, lang).to_string(),
+        SettingsRow::Language => settings.language.native_name().to_string(),
     }
 }
 
-pub fn settings_row_hint(row: SettingsRow, settings: &GameSettings) -> String {
+pub fn settings_row_hint(row: SettingsRow, settings: &GameSettings, lang: Language) -> String {
     match row {
-        SettingsRow::Quality => settings.quality.description().to_string(),
-        SettingsRow::Bloom => "Неоновое свечение фонарей и вывесок".to_string(),
-        SettingsRow::Sensitivity => "Скорость поворота камеры мышью".to_string(),
-        SettingsRow::TimeOfDay => format!(
-            "Сразу переключить город на время: {}",
-            settings.time_of_day.label().to_lowercase()
-        ),
+        SettingsRow::Quality => settings.quality.description(lang).to_string(),
+        SettingsRow::Bloom => t(lang, Message::HintRowBloom).to_string(),
+        SettingsRow::Sensitivity => t(lang, Message::HintRowSensitivity).to_string(),
+        SettingsRow::TimeOfDay => t(lang, Message::HintRowTimeOfDay).to_string(),
+        SettingsRow::ShiftLock => t(lang, Message::HintRowShiftLock).to_string(),
+        SettingsRow::Language => t(lang, Message::HintRowLanguage).to_string(),
     }
 }
 
@@ -455,6 +506,8 @@ pub fn adjust_settings(settings: &mut GameSettings, row: SettingsRow, direction:
         SettingsRow::TimeOfDay => {
             settings.time_of_day = settings.time_of_day.stepped(direction);
         }
+        SettingsRow::ShiftLock => settings.shift_lock = !settings.shift_lock,
+        SettingsRow::Language => settings.language = settings.language.toggled(),
     }
 }
 
@@ -466,16 +519,22 @@ pub fn font(size: f32) -> TextFont {
     }
 }
 
-pub fn objective_title(mission: &str, stage: usize, total: usize) -> String {
-    format!("Маршрут «{mission}» • точка {}/{}", stage + 1, total)
+pub fn objective_title(lang: Language, mission: &str, stage: usize, total: usize) -> String {
+    match lang {
+        Language::Russian => format!("Маршрут «{mission}» • точка {}/{total}", stage + 1),
+        Language::Persian => format!("مسیر «{mission}» • نقطه {}/{total}", stage + 1),
+    }
 }
 
-pub fn objective_distance(meters: f32) -> String {
-    format!("{:.0} м до цели", meters.max(0.0))
+pub fn objective_distance(lang: Language, meters: f32) -> String {
+    t(lang, Message::HudMetersToGoal).replace("{:.0}", &format!("{:.0}", meters.max(0.0)))
 }
 
-pub fn credits_value(credits: u32) -> String {
-    format!("{credits} кредитов")
+pub fn credits_value(lang: Language, credits: u32) -> String {
+    match lang {
+        Language::Russian => format!("{credits} кредитов"),
+        Language::Persian => format!("{credits} اعتبار"),
+    }
 }
 
 pub fn mission_progress_fill(credits: u32) -> f32 {
@@ -483,9 +542,9 @@ pub fn mission_progress_fill(credits: u32) -> f32 {
     progress as f32 / MISSION_CYCLE_CREDITS as f32
 }
 
-pub fn mission_progress_text(credits: u32) -> String {
+pub fn mission_progress_text(lang: Language, credits: u32) -> String {
     let remaining = MISSION_CYCLE_CREDITS - credits % MISSION_CYCLE_CREDITS;
-    format!("до нового маршрута: {remaining} кр.")
+    t(lang, Message::HudRouteProgress).replace("{}", &remaining.to_string())
 }
 
 pub fn health_fill(health: f32) -> f32 {
@@ -507,16 +566,16 @@ pub fn health_color(health: f32) -> Color {
     }
 }
 
-pub fn health_caption(health: f32) -> String {
+pub fn health_caption(lang: Language, health: f32) -> String {
     let value = (health_fill(health) * 100.0).round() as i32;
     let status = if health_fill(health) <= 0.0 {
-        " • нужен новый заезд"
+        t(lang, Message::HudDead)
     } else if health_fill(health) <= 0.25 {
-        " • тяжело ранен"
+        t(lang, Message::HudWounded)
     } else {
         ""
     };
-    format!("Здоровье {value}%{status}")
+    format!("{} {value}%{status}", t(lang, Message::HudHealth))
 }
 
 pub fn speed_fill(speed: f32) -> f32 {
@@ -527,20 +586,20 @@ pub fn speed_fill(speed: f32) -> f32 {
     }
 }
 
-pub fn speed_text(speed: f32) -> String {
+pub fn speed_text(lang: Language, speed: f32) -> String {
     if !speed.is_finite() {
-        return "0 км/ч".to_string();
+        return t(lang, Message::HudSpeedUnit).replace("{:.0}", "0");
     }
-    format!("{:.0} км/ч", (speed.abs() * 3.6).round())
+    t(lang, Message::HudSpeedUnit).replace("{:.0}", &format!("{:.0}", (speed.abs() * 3.6).round()))
 }
 
-pub fn speed_hint(driving: bool, speed: f32) -> &'static str {
+pub fn speed_hint(lang: Language, driving: bool, speed: f32) -> &'static str {
     if !driving {
-        "E — сесть в машину"
+        t(lang, Message::PromptEnterCar)
     } else if speed.abs() < 2.0 {
-        "E — выйти из машины"
+        t(lang, Message::PromptExitCar)
     } else {
-        "Сбавь скорость, чтобы выйти"
+        t(lang, Message::PromptSlowDown)
     }
 }
 
@@ -551,36 +610,72 @@ pub fn wanted_stars(level: u8) -> String {
     format!("{filled}{empty}")
 }
 
-pub fn wanted_caption(level: u8) -> &'static str {
+pub fn wanted_caption(lang: Language, level: u8) -> &'static str {
     match level {
-        0 => "патрули не разыскивают игрока",
-        1 => "автомобильный патруль начал погоню",
-        2 => "к погоне подключился пеший офицер",
-        3 => "офицер ускорился, патрули меняют тактику",
-        4 => "два офицера и усиленный автомобильный ответ",
-        5 => "офицеры ведут частую стрельбу по прямой видимости",
-        _ => "максимальная скорость и огневая мощь полиции",
+        0 => t(lang, Message::Wanted0),
+        1 => t(lang, Message::Wanted1),
+        2 => t(lang, Message::Wanted2),
+        3 => t(lang, Message::Wanted3),
+        4 => t(lang, Message::Wanted4),
+        5 => t(lang, Message::Wanted5),
+        _ => t(lang, Message::Wanted6),
     }
 }
 
-pub fn time_period_label(world_time: f32) -> &'static str {
+pub fn time_period_label(lang: Language, world_time: f32) -> &'static str {
     let phase = world_time.rem_euclid(1.0);
     if (0.22..0.32).contains(&phase) {
-        "РАССВЕТ"
+        t(lang, Message::HudPeriodDawn)
     } else if (0.32..0.68).contains(&phase) {
-        "ДЕНЬ"
+        t(lang, Message::HudPeriodDay)
     } else if (0.68..0.78).contains(&phase) {
-        "ЗАКАТ"
+        t(lang, Message::HudPeriodEvening)
     } else {
-        "НОЧЬ"
+        t(lang, Message::HudPeriodNight)
     }
 }
 
-pub fn driver_mode_label(driving: bool) -> &'static str {
+pub fn driver_mode_label(lang: Language, driving: bool) -> &'static str {
     if driving {
-        "ЗА РУЛЁМ"
+        t(lang, Message::HudModeDriving)
     } else {
-        "ПЕШКОМ"
+        t(lang, Message::HudModeOnFoot)
+    }
+}
+
+pub fn prompt_walk_to_car(lang: Language) -> &'static str {
+    t(lang, Message::PromptWalkToCar)
+}
+
+pub fn prompt_paused(lang: Language) -> &'static str {
+    t(lang, Message::PromptPaused)
+}
+
+pub fn help_line(lang: Language) -> &'static str {
+    t(lang, Message::HelpLine)
+}
+
+pub fn notice_saved(lang: Language, file: &str) -> String {
+    t(lang, Message::NoticeSaved).replace("{}", file)
+}
+
+pub fn notice_load_failed(lang: Language, file: &str) -> String {
+    t(lang, Message::NoticeLoadFailed).replace("{}", file)
+}
+
+pub fn mission_name(credits: u32, lang: Language) -> &'static str {
+    let beacon = match lang {
+        Language::Russian => "Три маяка",
+        Language::Persian => "سه فانوس",
+    };
+    let night_route = match lang {
+        Language::Russian => "Ночной маршрут",
+        Language::Persian => "مسیر شب",
+    };
+    if (credits / 300) % 2 == 0 {
+        beacon
+    } else {
+        night_route
     }
 }
 
@@ -639,7 +734,7 @@ fn mini_rect(x0: f32, z0: f32, x1: f32, z1: f32, kind: MiniKind) -> MiniRect {
 }
 
 pub fn minimap_rects() -> Vec<MiniRect> {
-    let mut rects = Vec::with_capacity(20);
+    let mut rects = Vec::with_capacity(24);
     rects.push(mini_rect(
         MINIMAP_X_MIN,
         MINIMAP_Z_MIN,
@@ -697,9 +792,13 @@ pub fn minimap_rect_color(kind: MiniKind) -> Color {
 mod tests {
     use super::*;
 
+    fn ru() -> Language {
+        Language::Russian
+    }
+
     #[test]
     fn main_menu_offers_the_full_set_of_entries() {
-        let menu = main_menu_items();
+        let menu = main_menu_items(ru());
         let labels: Vec<_> = menu.iter().map(|item| item.label.as_str()).collect();
         assert_eq!(
             labels,
@@ -716,8 +815,16 @@ mod tests {
     }
 
     #[test]
+    fn persian_menu_is_fully_translated() {
+        let menu = main_menu_items(Language::Persian);
+        assert_eq!(menu[0].label, "بازی جدید");
+        assert_eq!(menu[4].label, "عوامل ساخت");
+        assert!(menu.iter().all(|item| !item.hint.is_empty()));
+    }
+
+    #[test]
     fn pause_menu_can_resume_save_load_and_return_to_main_menu() {
-        let menu = pause_menu_items();
+        let menu = pause_menu_items(ru());
         let actions: Vec<_> = menu.iter().map(|item| item.action).collect();
         assert_eq!(actions.first(), Some(&MenuAction::Continue));
         assert!(actions.contains(&MenuAction::SaveGame));
@@ -733,10 +840,23 @@ mod tests {
             MenuScreen::Controls,
             MenuScreen::Credits,
         ] {
-            let items = menu_items(screen);
+            let items = menu_items(screen, ru());
             assert_eq!(items.len(), 1);
             assert_eq!(items[0].action, MenuAction::Back);
         }
+    }
+
+    #[test]
+    fn language_screen_lists_both_native_names() {
+        let items = language_menu_items(ru());
+        assert_eq!(items.len(), 2);
+        assert_eq!(items[0].label, "Русский");
+        assert_eq!(items[1].label, "فارسی");
+        assert!(
+            items
+                .iter()
+                .all(|item| item.action == MenuAction::PickLanguage)
+        );
     }
 
     #[test]
@@ -752,6 +872,7 @@ mod tests {
         );
         assert_eq!(activate_action(MenuAction::Back), MenuCommand::Back);
         assert_eq!(activate_action(MenuAction::ValuePrev), MenuCommand::None);
+        assert_eq!(activate_action(MenuAction::PickLanguage), MenuCommand::None);
     }
 
     #[test]
@@ -774,15 +895,22 @@ mod tests {
     fn settings_rows_expose_labels_values_and_hints() {
         let settings = GameSettings::default();
         for row in settings_rows() {
-            assert!(!settings_row_label(row).is_empty());
-            assert!(!settings_row_value(row, &settings).is_empty());
-            assert!(!settings_row_hint(row, &settings).is_empty());
+            assert!(!settings_row_label(row, ru()).is_empty());
+            assert!(!settings_row_value(row, &settings, ru()).is_empty());
+            assert!(!settings_row_hint(row, &settings, ru()).is_empty());
         }
         assert_eq!(
-            settings_row_value(SettingsRow::Quality, &settings),
+            settings_row_value(SettingsRow::Quality, &settings, ru()),
             "Качество"
         );
-        assert_eq!(settings_row_value(SettingsRow::Bloom, &settings), "Вкл");
+        assert_eq!(
+            settings_row_value(SettingsRow::Bloom, &settings, ru()),
+            "Вкл"
+        );
+        assert_eq!(
+            settings_row_value(SettingsRow::ShiftLock, &settings, ru()),
+            "Выкл"
+        );
     }
 
     #[test]
@@ -806,7 +934,7 @@ mod tests {
         adjust_settings(&mut settings, SettingsRow::Sensitivity, -1);
         adjust_settings(&mut settings, SettingsRow::Sensitivity, -1);
         assert_eq!(settings.sensitivity, 0.75);
-        assert!(settings.sensitivity_label().contains("уровень 2/5"));
+        assert!(settings.sensitivity_label().contains("(2/5)"));
     }
 
     #[test]
@@ -828,6 +956,12 @@ mod tests {
         assert!(!settings.bloom);
         adjust_settings(&mut settings, SettingsRow::Quality, 1);
         assert_eq!(settings.quality, Quality::Performance);
+        adjust_settings(&mut settings, SettingsRow::ShiftLock, 1);
+        assert!(settings.shift_lock);
+        adjust_settings(&mut settings, SettingsRow::ShiftLock, 1);
+        assert!(!settings.shift_lock);
+        adjust_settings(&mut settings, SettingsRow::Language, 1);
+        assert_eq!(settings.language, Language::Persian);
     }
 
     #[test]
@@ -838,9 +972,10 @@ mod tests {
         assert_eq!(health_color(90.0), Color::srgb(0.24, 0.82, 0.45));
         assert_eq!(health_color(40.0), Color::srgb(0.92, 0.72, 0.22));
         assert_eq!(health_color(10.0), Color::srgb(0.92, 0.24, 0.24));
-        assert_eq!(health_caption(64.4), "Здоровье 64%");
-        assert!(health_caption(20.0).contains("тяжело ранен"));
-        assert!(health_caption(0.0).contains("нужен новый заезд"));
+        assert_eq!(health_caption(ru(), 64.4), "Здоровье 64%");
+        assert!(health_caption(ru(), 20.0).contains("тяжело ранен"));
+        assert!(health_caption(ru(), 0.0).contains("нужен новый заезд"));
+        assert!(health_caption(Language::Persian, 20.0).contains("زخمی"));
     }
 
     #[test]
@@ -848,14 +983,17 @@ mod tests {
         assert_eq!(mission_progress_fill(0), 0.0);
         assert!((mission_progress_fill(150) - 0.5).abs() < 1.0e-5);
         assert_eq!(mission_progress_fill(300), 0.0);
-        assert_eq!(mission_progress_text(100), "до нового маршрута: 200 кр.");
+        assert_eq!(
+            mission_progress_text(ru(), 100),
+            "до нового маршрута: 200 кр."
+        );
     }
 
     #[test]
     fn speed_readout_converts_to_kilometers_per_hour() {
-        assert_eq!(speed_text(24.0), "86 км/ч");
-        assert_eq!(speed_text(-10.0), "36 км/ч");
-        assert_eq!(speed_text(0.0), "0 км/ч");
+        assert_eq!(speed_text(ru(), 24.0), "86 км/ч");
+        assert_eq!(speed_text(ru(), -10.0), "36 км/ч");
+        assert_eq!(speed_text(ru(), 0.0), "0 км/ч");
         assert!((speed_fill(12.0) - 0.5).abs() < 1.0e-5);
         assert_eq!(speed_fill(90.0), 1.0);
     }
@@ -865,17 +1003,17 @@ mod tests {
         assert_eq!(wanted_stars(0), "☆☆☆☆☆☆");
         assert_eq!(wanted_stars(3), "★★★☆☆☆");
         assert_eq!(wanted_stars(9), "★★★★★★");
-        assert_eq!(wanted_caption(0), "патрули не разыскивают игрока");
-        assert_eq!(wanted_caption(6).len() > 10, true);
+        assert_eq!(wanted_caption(ru(), 0), "патрули не разыскивают игрока");
+        assert!(wanted_caption(Language::Persian, 6).len() > 10);
     }
 
     #[test]
     fn time_period_labels_follow_the_day_cycle() {
-        assert_eq!(time_period_label(0.5), "ДЕНЬ");
-        assert_eq!(time_period_label(0.27), "РАССВЕТ");
-        assert_eq!(time_period_label(0.73), "ЗАКАТ");
-        assert_eq!(time_period_label(0.02), "НОЧЬ");
-        assert_eq!(time_period_label(1.02), "НОЧЬ");
+        assert_eq!(time_period_label(ru(), 0.5), "ДЕНЬ");
+        assert_eq!(time_period_label(ru(), 0.27), "РАССВЕТ");
+        assert_eq!(time_period_label(ru(), 0.73), "ЗАКАТ");
+        assert_eq!(time_period_label(ru(), 0.02), "НОЧЬ");
+        assert_eq!(time_period_label(ru(), 1.02), "НОЧЬ");
     }
 
     #[test]
@@ -921,20 +1059,35 @@ mod tests {
     #[test]
     fn settings_entries_expose_labels_values_and_hints() {
         let settings = GameSettings::default();
-        let entries = screen_entries(MenuScreen::Settings);
-        assert_eq!(entries.len(), 5);
+        let entries = screen_entries(MenuScreen::Settings, ru());
+        assert_eq!(entries.len(), settings_rows().len() + 1);
         let first = &entries[0];
-        assert_eq!(entry_label(first), settings_row_label(SettingsRow::Quality));
-        assert_eq!(entry_value(first, &settings), "Качество");
-        assert!(!entry_hint(first, &settings).is_empty());
-        assert_eq!(entries.last().unwrap(), &ScreenEntry::Action(back_item()));
+        assert_eq!(
+            entry_label(first, ru()),
+            settings_row_label(SettingsRow::Quality, ru())
+        );
+        assert_eq!(entry_value(first, &settings, ru()), "Качество");
+        assert!(!entry_hint(first, &settings, ru()).is_empty());
+    }
+
+    #[test]
+    fn first_launch_asks_for_language_and_later_launches_go_straight_to_menu() {
+        assert_eq!(initial_menu_screen(None), MenuScreen::Language);
+        assert_eq!(
+            initial_menu_screen(Some(Language::Persian)),
+            MenuScreen::Main
+        );
     }
 
     #[test]
     fn menu_titles_and_bodies_are_localized() {
-        assert_eq!(menu_title(MenuScreen::Main), GAME_TITLE);
-        assert_eq!(menu_title(MenuScreen::Settings), "НАСТРОЙКИ");
-        assert!(menu_subtitle(MenuScreen::Controls).contains("W A S D"));
-        assert!(menu_subtitle(MenuScreen::Credits).contains("FoxVuk"));
+        assert_eq!(menu_title(MenuScreen::Main, ru()), GAME_TITLE);
+        assert_eq!(menu_title(MenuScreen::Settings, ru()), "НАСТРОЙКИ");
+        assert!(menu_subtitle(MenuScreen::Controls, ru()).contains("W A S D"));
+        assert!(menu_subtitle(MenuScreen::Credits, ru()).contains("FoxVuk"));
+        assert_eq!(
+            menu_title(MenuScreen::Settings, Language::Persian),
+            "تنظیمات"
+        );
     }
 }

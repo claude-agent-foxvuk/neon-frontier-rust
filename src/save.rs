@@ -5,7 +5,36 @@ use std::io;
 use crate::city_life::{CitizenSave, OfficerSave, PatrolSave, TrafficSave, WorldSnapshot};
 
 pub const SAVE_FILE_NAME: &str = "neon_frontier_save.txt";
+pub const LANGUAGE_FILE_NAME: &str = "neon_frontier_language.txt";
 const DEFAULT_WORLD_TIME: f32 = 0.32;
+
+/// Язык хранится отдельным файлом рядом с сохранением, чтобы существующий
+/// формат `NEON_FRONTIER_SAVE_V1` не менялся.
+pub fn encode_language(language: crate::i18n::Language) -> String {
+    format!("{}\n", language.code())
+}
+
+pub fn decode_language(text: &str) -> Option<crate::i18n::Language> {
+    crate::i18n::Language::from_code(text)
+}
+
+pub fn save_language_at(path: &str, language: crate::i18n::Language) -> io::Result<()> {
+    std::fs::write(path, encode_language(language))
+}
+
+pub fn load_language_at(path: &str) -> Option<crate::i18n::Language> {
+    std::fs::read_to_string(path)
+        .ok()
+        .and_then(|text| decode_language(&text))
+}
+
+pub fn save_language(language: crate::i18n::Language) -> io::Result<()> {
+    save_language_at(LANGUAGE_FILE_NAME, language)
+}
+
+pub fn load_language() -> Option<crate::i18n::Language> {
+    load_language_at(LANGUAGE_FILE_NAME)
+}
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Snapshot {
@@ -631,6 +660,31 @@ mod tests {
             },
         ];
         snapshot
+    }
+
+    #[test]
+    fn language_file_round_trips_ru_and_fa() {
+        use crate::i18n::Language;
+        for language in [Language::Russian, Language::Persian] {
+            let encoded = encode_language(language);
+            assert_eq!(decode_language(&encoded), Some(language));
+        }
+        assert_eq!(decode_language(" garbage "), None);
+        assert_eq!(decode_language(""), None);
+    }
+
+    #[test]
+    fn language_file_round_trips_on_disk_separately_from_the_save() {
+        use crate::i18n::Language;
+        let path = std::env::temp_dir().join("neon_frontier_language_test.txt");
+        let path = path.to_str().expect("temp path is utf-8");
+        save_language_at(path, Language::Persian).expect("language saves");
+        assert_eq!(load_language_at(path), Some(Language::Persian));
+        save_language_at(path, Language::Russian).expect("language overwrites");
+        assert_eq!(load_language_at(path), Some(Language::Russian));
+        let _ = std::fs::remove_file(path);
+        assert_eq!(load_language_at(path), None);
+        assert_ne!(LANGUAGE_FILE_NAME, SAVE_FILE_NAME);
     }
 
     #[test]

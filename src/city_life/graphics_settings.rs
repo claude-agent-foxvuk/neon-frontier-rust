@@ -21,10 +21,11 @@ pub(super) fn toggle_graphics_profile(
 ) {
     if keys.just_pressed(KeyCode::F2) {
         game.settings.quality = game.settings.quality.toggled();
+        let lang = game.settings.language;
         game.notice = if game.settings.quality.shadows_enabled() {
-            "Графика: качество, тени и атмосфера включены".to_string()
+            crate::i18n::t(lang, crate::i18n::Message::NoticeGraphicsQuality).to_string()
         } else {
-            "Графика: производительность, тени и атмосфера выключены".to_string()
+            crate::i18n::t(lang, crate::i18n::Message::NoticeGraphicsPerformance).to_string()
         };
         game.notice_timer = 3.0;
     }

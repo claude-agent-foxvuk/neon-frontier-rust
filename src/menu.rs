@@ -3,6 +3,7 @@ use bevy::picking::hover::Hovered;
 use bevy::prelude::*;
 
 use crate::city_life::{PlayerProbe, WantedState, WorldRestore, WorldState};
+use crate::i18n::{Language, Message, t};
 use crate::ui::{
     self, ACCENT_AMBER, ACCENT_CYAN, ACCENT_MAGENTA, BUTTON_BG, BUTTON_BG_DOWN, BUTTON_BG_HOVER,
     MenuAction, MenuCommand, MenuScreen, PANEL_BG, PANEL_BORDER, ScreenEntry, SettingsRow,
@@ -23,6 +24,9 @@ pub struct HudRoot;
 
 #[derive(Component)]
 struct FadeRoot;
+
+#[derive(Component)]
+struct HurtRoot;
 
 #[derive(Component, Clone, Copy)]
 struct MenuEntryTag {
@@ -62,6 +66,7 @@ enum HudSlot {
     Prompt,
     Notice,
     Help,
+    ShiftLock,
 }
 
 #[derive(Component, Clone, Copy)]
@@ -88,7 +93,10 @@ struct InterfaceState {
     menu_root: Option<Entity>,
     hud_root: Option<Entity>,
     fade_root: Option<Entity>,
+    hurt_root: Option<Entity>,
     fade: f32,
+    hurt: f32,
+    last_health: f32,
     hud_visible: bool,
     menu_visible: bool,
 }
@@ -214,7 +222,7 @@ fn bar_fill(width_percent: f32, color: Color) -> (Node, BackgroundColor) {
     )
 }
 
-fn setup_interface(mut commands: Commands, mut state: ResMut<InterfaceState>) {
+fn setup_interface(mut commands: Commands, mut state: ResMut<InterfaceState>, game: Res<Game>) {
     let menu_root = commands
         .spawn((full_screen_node(), Visibility::Hidden, MenuRoot))
         .id();
@@ -246,13 +254,27 @@ fn setup_interface(mut commands: Commands, mut state: ResMut<InterfaceState>) {
             FadeRoot,
         ))
         .id();
+    let hurt_root = commands
+        .spawn((
+            Node {
+                position_type: PositionType::Absolute,
+                width: Val::Percent(100.0),
+                height: Val::Percent(100.0),
+                ..default()
+            },
+            BackgroundColor(Color::srgba(0.6, 0.02, 0.02, 0.0)),
+            Visibility::Hidden,
+            HurtRoot,
+        ))
+        .id();
     state.menu_root = Some(menu_root);
     state.hud_root = Some(hud_root);
     state.fade_root = Some(fade_root);
-    build_hud_tree(&mut commands, hud_root);
+    state.hurt_root = Some(hurt_root);
+    build_hud_tree(&mut commands, hud_root, game.settings.language);
 }
 
-fn build_hud_tree(commands: &mut Commands, root: Entity) {
+fn build_hud_tree(commands: &mut Commands, root: Entity, lang: Language) {
     commands.entity(root).with_children(|screen| {
         screen
             .spawn(Node {
@@ -363,6 +385,9 @@ fn build_hud_tree(commands: &mut Commands, root: Entity) {
                     right
                         .spawn(text_row("", 13.0, ACCENT_CYAN))
                         .insert(HudSlot::Mode);
+                    right
+                        .spawn(text_row("", 12.0, ACCENT_MAGENTA))
+                        .insert(HudSlot::ShiftLock);
                 });
             });
 
@@ -388,12 +413,7 @@ fn build_hud_tree(commands: &mut Commands, root: Entity) {
                         BorderColor::all(Color::srgba(0.22, 0.62, 0.86, 0.30)),
                     ))
                     .with_children(|hint| {
-                        hint.spawn(text_row(
-                            "WASD — движение • Shift — бег • Space — прыжок\n\
-                             F — удар • E — машина • F5/F9 — сохранение • Esc — пауза",
-                            12.0,
-                            TEXT_SECONDARY,
-                        ));
+                        hint.spawn(text_row(t(lang, Message::HelpLine), 12.0, TEXT_SECONDARY));
                     });
                 bottom
                     .spawn(Node {
@@ -500,7 +520,8 @@ fn build_hud_tree(commands: &mut Commands, root: Entity) {
 
 fn build_menu_tree(commands: &mut Commands, root: Entity, game: &Game) {
     let screen = game.menu_screen;
-    let entries = ui::screen_entries(screen);
+    let lang = game.settings.language;
+    let entries = ui::screen_entries(screen, lang);
     commands.entity(root).with_children(|menu| {
         menu.spawn((
             card_node(MENU_PANEL_WIDTH),
@@ -509,10 +530,10 @@ fn build_menu_tree(commands: &mut Commands, root: Entity, game: &Game) {
         ))
         .with_children(|panel| {
             panel
-                .spawn(text_row(menu_title(screen), 34.0, ACCENT_CYAN))
+                .spawn(text_row(menu_title(screen, lang), 34.0, ACCENT_CYAN))
                 .insert(MenuTitleGlow(0.29, 0.86, 1.0));
             if !matches!(screen, MenuScreen::Controls | MenuScreen::Credits) {
-                panel.spawn(text_row(menu_subtitle(screen), 13.0, TEXT_SECONDARY));
+                panel.spawn(text_row(menu_subtitle(screen, lang), 13.0, TEXT_SECONDARY));
             }
             panel
                 .spawn(Node {
@@ -523,7 +544,7 @@ fn build_menu_tree(commands: &mut Commands, root: Entity, game: &Game) {
                 })
                 .with_children(|list| {
                     for (index, entry) in entries.iter().enumerate() {
-                        spawn_menu_entry(list, index, entry);
+                        spawn_menu_entry(list, index, entry, lang);
                     }
                 });
             panel
@@ -533,11 +554,15 @@ fn build_menu_tree(commands: &mut Commands, root: Entity, game: &Game) {
                 .spawn(text_row("", 13.0, ACCENT_AMBER))
                 .insert(MenuNoticeText);
             panel.spawn(text_row(
-                "↑ ↓ — выбор • Enter — подтвердить • Esc — назад",
+                t(lang, Message::MenuNavHint),
                 12.0,
                 TEXT_SECONDARY,
             ));
-            panel.spawn(text_row(ui::SHORT_CREDITS, 11.0, TEXT_SECONDARY));
+            panel.spawn(text_row(
+                t(lang, Message::CreditsLine),
+                11.0,
+                TEXT_SECONDARY,
+            ));
         });
 
         if matches!(screen, MenuScreen::Controls | MenuScreen::Credits) {
@@ -547,13 +572,18 @@ fn build_menu_tree(commands: &mut Commands, root: Entity, game: &Game) {
                 BorderColor::all(PANEL_BORDER),
             ))
             .with_children(|body| {
-                body.spawn(text_row(menu_subtitle(screen), 14.0, TEXT_PRIMARY));
+                body.spawn(text_row(menu_subtitle(screen, lang), 14.0, TEXT_PRIMARY));
             });
         }
     });
 }
 
-fn spawn_menu_entry(list: &mut ChildSpawnerCommands, index: usize, entry: &ScreenEntry) {
+fn spawn_menu_entry(
+    list: &mut ChildSpawnerCommands,
+    index: usize,
+    entry: &ScreenEntry,
+    lang: Language,
+) {
     let is_setting = matches!(entry, ScreenEntry::Setting(_));
     let action = match entry {
         ScreenEntry::Action(item) => item.action,
@@ -600,7 +630,7 @@ fn spawn_menu_entry(list: &mut ChildSpawnerCommands, index: usize, entry: &Scree
                     labels.spawn(text_row(&item.label, 18.0, TEXT_PRIMARY));
                     labels.spawn(text_row(&item.hint, 13.0, TEXT_SECONDARY));
                 } else {
-                    labels.spawn(text_row(&entry_label(entry), 18.0, TEXT_PRIMARY));
+                    labels.spawn(text_row(&entry_label(entry, lang), 18.0, TEXT_PRIMARY));
                     labels
                         .spawn(text_row("", 15.0, ACCENT_AMBER))
                         .insert(MenuValueText {
@@ -675,7 +705,7 @@ fn menu_input(
         return;
     };
 
-    let entries = ui::screen_entries(screen);
+    let entries = ui::screen_entries(screen, game.settings.language);
     let len = entries.len();
     if keys.just_pressed(KeyCode::ArrowUp) || keys.just_pressed(KeyCode::KeyW) {
         game.menu_index = move_selection(game.menu_index, len, -1);
@@ -717,6 +747,11 @@ fn menu_input(
         return;
     }
     if let Some(action) = game.pending_action.take() {
+        if screen == MenuScreen::Language && action == MenuAction::PickLanguage {
+            let language = Language::ALL[game.menu_index.min(Language::ALL.len() - 1)];
+            pick_language(&mut game, language);
+            return;
+        }
         apply_menu_action(
             action,
             screen,
@@ -729,11 +764,31 @@ fn menu_input(
     }
 }
 
+/// Выбор языка: сохраняется отдельным файлом и сразу применяется.
+fn pick_language(game: &mut Game, language: Language) {
+    game.settings.language = language;
+    if crate::save::save_language(language).is_err() {
+        game.notice = t(language, Message::NoticeSaveFailed).to_string();
+        game.notice_timer = 3.5;
+    }
+    game.menu_screen = MenuScreen::Main;
+    game.menu_index = 0;
+}
+
 fn apply_settings_change(game: &mut Game, row: SettingsRow, direction: i32) {
     ui::adjust_settings(&mut game.settings, row, direction);
     game.bloom = game.settings.bloom;
-    if row == SettingsRow::TimeOfDay {
-        game.world_time = game.settings.time_of_day.world_time();
+    match row {
+        SettingsRow::TimeOfDay => {
+            game.world_time = game.settings.time_of_day.world_time();
+        }
+        SettingsRow::Language => {
+            let language = game.settings.language;
+            let _ = crate::save::save_language(language);
+            game.notice = t(language, Message::NoticeLanguageChanged).to_string();
+            game.notice_timer = 3.0;
+        }
+        _ => {}
     }
 }
 
@@ -766,16 +821,17 @@ fn apply_menu_action(
                 game.menu_index = 0;
                 game.mouse_captured = false;
             } else {
-                game.notice = format!("Не удалось загрузить {}", crate::save::SAVE_FILE_NAME);
+                game.notice =
+                    ui::notice_load_failed(game.settings.language, crate::save::SAVE_FILE_NAME);
                 game.notice_timer = 3.5;
             }
         }
         MenuCommand::Save => {
             let saved = save_game(game, &world.snapshot).is_ok();
             game.notice = if saved {
-                format!("Сохранение записано: {}", crate::save::SAVE_FILE_NAME)
+                ui::notice_saved(game.settings.language, crate::save::SAVE_FILE_NAME)
             } else {
-                "Не удалось записать сохранение".to_string()
+                t(game.settings.language, Message::NoticeSaveFailed).to_string()
             };
             game.notice_timer = 3.5;
         }
@@ -912,7 +968,8 @@ fn style_menu(
         ),
     >,
 ) {
-    let entries = ui::screen_entries(game.menu_screen);
+    let lang = game.settings.language;
+    let entries = ui::screen_entries(game.menu_screen, lang);
     let settings = game.settings;
     for (row, mut background, mut border, hovered) in &mut rows {
         let selected = row.index == game.menu_index;
@@ -933,12 +990,15 @@ fn style_menu(
         }
     }
     for (value_text, mut text) in &mut value_texts {
-        write_text(&mut text, ui::settings_row_value(value_text.row, &settings));
+        write_text(
+            &mut text,
+            ui::settings_row_value(value_text.row, &settings, lang),
+        );
     }
     for mut hint in &mut hints {
         let value = entries
             .get(game.menu_index.min(entries.len().saturating_sub(1)))
-            .map(|entry| entry_hint(entry, &settings))
+            .map(|entry| entry_hint(entry, &settings, lang))
             .unwrap_or_default();
         write_text(&mut hint, value);
     }
@@ -961,6 +1021,7 @@ fn update_hud_panels(
     game: Res<Game>,
     wanted: Res<WantedState>,
     probe: Res<PlayerProbe>,
+    mut state: ResMut<InterfaceState>,
     mut slots: Query<(&HudSlot, &mut Text), (Without<MenuHintText>, Without<MenuNoticeText>)>,
     mut fills: Query<(&HudFill, &mut Node), Without<MiniDot>>,
     mut speed_panel: Query<
@@ -985,43 +1046,57 @@ fn update_hud_panels(
     >,
 ) {
     if !game.started {
+        state.last_health = probe.health;
         return;
     }
+    if probe.health < state.last_health - 0.01 {
+        state.hurt = 1.0;
+    }
+    state.last_health = probe.health;
+    let lang = game.settings.language;
     let position = if game.driving { game.car } else { game.player };
     let target = mission_target(game.stage, game.credits);
     let distance = Vec2::new(position.x - target.x, position.z - target.z).length();
     for (slot, mut text) in &mut slots {
         let value = match slot {
             HudSlot::Objective => ui::objective_title(
-                crate::mission_name(game.credits),
+                lang,
+                ui::mission_name(game.credits, lang),
                 game.stage,
                 OBJECTIVES.len(),
             ),
-            HudSlot::Distance => ui::objective_distance(distance),
-            HudSlot::Credits => ui::credits_value(game.credits),
-            HudSlot::Health => ui::health_caption(probe.health),
+            HudSlot::Distance => ui::objective_distance(lang, distance),
+            HudSlot::Credits => ui::credits_value(lang, game.credits),
+            HudSlot::Health => ui::health_caption(lang, probe.health),
             HudSlot::WantedStars => ui::wanted_stars(wanted.level),
-            HudSlot::WantedCaption => ui::wanted_caption(wanted.level).to_string(),
+            HudSlot::WantedCaption => ui::wanted_caption(lang, wanted.level).to_string(),
             HudSlot::Clock => {
                 format!(
                     "{} • {}",
                     crate::clock_label(game.world_time),
-                    ui::time_period_label(game.world_time)
+                    ui::time_period_label(lang, game.world_time)
                 )
             }
-            HudSlot::Mode => ui::driver_mode_label(game.driving).to_string(),
-            HudSlot::Speed => ui::speed_text(game.speed),
+            HudSlot::Mode => ui::driver_mode_label(lang, game.driving).to_string(),
+            HudSlot::Speed => ui::speed_text(lang, game.speed),
             HudSlot::Prompt => {
                 if game.paused {
-                    "Пауза — Esc или «Продолжить»".to_string()
+                    ui::prompt_paused(lang).to_string()
                 } else if !game.driving && game.player.distance(game.car) >= 4.5 {
-                    "Подойди к бирюзовой машине, чтобы сесть".to_string()
+                    ui::prompt_walk_to_car(lang).to_string()
                 } else {
-                    ui::speed_hint(game.driving, game.speed).to_string()
+                    ui::speed_hint(lang, game.driving, game.speed).to_string()
                 }
             }
             HudSlot::Notice => game.notice.clone(),
-            HudSlot::Help => ui::mission_progress_text(game.credits),
+            HudSlot::Help => ui::mission_progress_text(lang, game.credits),
+            HudSlot::ShiftLock => {
+                if game.settings.shift_lock {
+                    t(lang, Message::ShiftLockHudOn).to_string()
+                } else {
+                    String::new()
+                }
+            }
         };
         write_text(&mut text, value);
     }
@@ -1069,19 +1144,42 @@ fn update_hud_panels(
 fn fade_overlay(
     real: Res<Time<Real>>,
     mut state: ResMut<InterfaceState>,
-    mut fades: Query<(&mut Visibility, &mut BackgroundColor), With<FadeRoot>>,
+    mut fades: Query<(&mut Visibility, &mut BackgroundColor), (With<FadeRoot>, Without<HurtRoot>)>,
+    mut hurts: Query<(&mut Visibility, &mut BackgroundColor), (With<HurtRoot>, Without<FadeRoot>)>,
 ) {
-    if state.fade <= 0.0 {
-        for (mut visibility, _) in &mut fades {
-            write_visibility(&mut visibility, Visibility::Hidden);
-        }
-        return;
+    let dt = real.delta_secs().max(0.0);
+    if state.fade > 0.0 {
+        state.fade = (state.fade - dt * 2.6).max(0.0);
     }
-    state.fade = (state.fade - real.delta_secs() * 2.6).max(0.0);
-    let alpha = state.fade * 0.85;
+    let fade_alpha = state.fade * 0.85;
     for (mut visibility, mut background) in &mut fades {
-        write_visibility(&mut visibility, Visibility::Visible);
-        let target = BackgroundColor(Color::srgba(0.0, 0.0, 0.0, alpha));
+        write_visibility(
+            &mut visibility,
+            if fade_alpha > 0.001 {
+                Visibility::Visible
+            } else {
+                Visibility::Hidden
+            },
+        );
+        let target = BackgroundColor(Color::srgba(0.0, 0.0, 0.0, fade_alpha));
+        if background.0 != target.0 {
+            *background = target;
+        }
+    }
+    if state.hurt > 0.0 {
+        state.hurt = (state.hurt - dt * 1.7).max(0.0);
+    }
+    let hurt_alpha = state.hurt * state.hurt * 0.42;
+    for (mut visibility, mut background) in &mut hurts {
+        write_visibility(
+            &mut visibility,
+            if hurt_alpha > 0.002 {
+                Visibility::Visible
+            } else {
+                Visibility::Hidden
+            },
+        );
+        let target = BackgroundColor(Color::srgba(0.62, 0.03, 0.03, hurt_alpha));
         if background.0 != target.0 {
             *background = target;
         }

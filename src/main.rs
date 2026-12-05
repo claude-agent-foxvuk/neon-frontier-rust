@@ -1,5 +1,6 @@
 mod city_life;
 mod district_layout;
+mod i18n;
 mod menu;
 mod physics;
 mod procedural;
@@ -80,10 +81,15 @@ struct CarBrakeLight;
 #[derive(Component)]
 struct HeadlightFlare;
 
+#[derive(Component)]
+struct CarReverseLight;
+
 #[derive(Resource)]
 struct VehicleFxLights {
     dim: Handle<StandardMaterial>,
     bright: Handle<StandardMaterial>,
+    reverse_off: Handle<StandardMaterial>,
+    reverse_on: Handle<StandardMaterial>,
 }
 
 #[derive(Component)]
@@ -202,14 +208,6 @@ pub(crate) fn mission_target(stage: usize, credits: u32) -> Vec3 {
     objectives[stage]
 }
 
-pub(crate) fn mission_name(credits: u32) -> &'static str {
-    if (credits / 300) % 2 == 0 {
-        "Три маяка"
-    } else {
-        "Ночной маршрут"
-    }
-}
-
 fn day_phase(world_time: f32) -> f32 {
     world_time.rem_euclid(1.0)
 }
@@ -281,8 +279,12 @@ fn game_atmosphere_settings() -> AtmosphereSettings {
 }
 
 fn main() {
+    let saved_language = save::load_language();
+    let mut game = Game::default();
+    game.settings.language = saved_language.unwrap_or_default();
+    game.menu_screen = ui::initial_menu_screen(saved_language);
     App::new()
-        .insert_resource(Game::default())
+        .insert_resource(game)
         .add_plugins(DefaultPlugins)
         .add_plugins(city_life::CityLifePlugin)
         .add_plugins(menu::InterfacePlugin)
@@ -442,9 +444,21 @@ fn setup(
         emissive: LinearRgba::rgb(7.5, 0.22, 0.12),
         ..default()
     });
+    let reverse_off = materials.add(StandardMaterial {
+        base_color: Color::srgb(0.32, 0.34, 0.36),
+        perceptual_roughness: 0.55,
+        ..default()
+    });
+    let reverse_on = materials.add(StandardMaterial {
+        base_color: Color::srgb(0.95, 0.95, 0.90),
+        emissive: LinearRgba::rgb(4.4, 4.4, 3.8),
+        ..default()
+    });
     commands.insert_resource(VehicleFxLights {
         dim: taillight.clone(),
         bright: brake_glow.clone(),
+        reverse_off: reverse_off.clone(),
+        reverse_on: reverse_on.clone(),
     });
     let player_mat = materials.add(Color::srgb(0.94, 0.61, 0.22));
     let skin_mat = materials.add(Color::srgb(0.96, 0.78, 0.62));
@@ -638,6 +652,8 @@ fn setup(
         }
     }
 
+    spawn_world_boundaries(&mut commands, &mut meshes, &mut materials);
+
     commands
         .spawn((
             Transform::from_translation(game.player),
@@ -777,6 +793,13 @@ fn setup(
                     CarBrakeLight,
                 ));
                 parent.spawn((
+                    Mesh3d(cube.clone()),
+                    MeshMaterial3d(reverse_off.clone()),
+                    Transform::from_xyz(side * 0.30, 0.10, PLAYER_TAILLIGHT_LOCAL_Z + 0.01)
+                        .with_scale(Vec3::new(0.22, 0.10, 0.10)),
+                    CarReverseLight,
+                ));
+                parent.spawn((
                     SpotLight {
                         color: Color::srgb(1.0, 0.95, 0.84),
                         intensity: 0.0,
@@ -908,6 +931,92 @@ fn setup(
     ));
 }
 
+/// Visible world boundaries: a wooden bulkhead along the sand line and metal
+/// guardrails on the land edges, so the invisible collision limits read clearly.
+fn spawn_world_boundaries(
+    commands: &mut Commands,
+    meshes: &mut Assets<Mesh>,
+    materials: &mut Assets<StandardMaterial>,
+) {
+    let post_mesh = meshes.add(Cuboid::new(0.22, 1.0, 0.22));
+    let rail_mesh = meshes.add(Cuboid::new(1.0, 0.12, 0.12));
+    let wood = materials.add(StandardMaterial {
+        base_color: Color::srgb(0.46, 0.31, 0.16),
+        perceptual_roughness: 0.88,
+        ..default()
+    });
+    let metal = materials.add(StandardMaterial {
+        base_color: Color::srgb(0.52, 0.57, 0.62),
+        metallic: 0.85,
+        perceptual_roughness: 0.38,
+        ..default()
+    });
+
+    // Sand-line bulkhead (the car limit at the beach).
+    commands.spawn((
+        Mesh3d(rail_mesh.clone()),
+        MeshMaterial3d(wood.clone()),
+        Transform::from_xyz(0.0, 0.38, NORTH_BEACH_START).with_scale(Vec3::new(
+            CITY_GROUND_SIZE,
+            2.4,
+            1.4,
+        )),
+    ));
+    let mut x = -CITY_GROUND_SIZE * 0.5 + 4.0;
+    while x < CITY_GROUND_SIZE * 0.5 {
+        commands.spawn((
+            Mesh3d(post_mesh.clone()),
+            MeshMaterial3d(wood.clone()),
+            Transform::from_xyz(x, 0.45, NORTH_BEACH_START).with_scale(Vec3::splat(1.15)),
+        ));
+        x += 24.0;
+    }
+
+    // Metal guardrails on the east, west and south edges.
+    for edge in [-WORLD_EDGE, WORLD_EDGE] {
+        for height in [0.55, 0.92] {
+            commands.spawn((
+                Mesh3d(rail_mesh.clone()),
+                MeshMaterial3d(metal.clone()),
+                Transform::from_xyz(edge, height, 0.0).with_scale(Vec3::new(
+                    1.4,
+                    1.0,
+                    CITY_GROUND_SIZE,
+                )),
+            ));
+        }
+        let mut z = -CITY_GROUND_SIZE * 0.5 + 4.0;
+        while z < CITY_GROUND_SIZE * 0.5 {
+            commands.spawn((
+                Mesh3d(post_mesh.clone()),
+                MeshMaterial3d(metal.clone()),
+                Transform::from_xyz(edge, 0.55, z),
+            ));
+            z += 16.0;
+        }
+    }
+    for height in [0.55, 0.92] {
+        commands.spawn((
+            Mesh3d(rail_mesh.clone()),
+            MeshMaterial3d(metal.clone()),
+            Transform::from_xyz(0.0, height, -WORLD_EDGE).with_scale(Vec3::new(
+                CITY_GROUND_SIZE,
+                1.0,
+                1.4,
+            )),
+        ));
+    }
+    let mut x = -CITY_GROUND_SIZE * 0.5 + 4.0;
+    while x < CITY_GROUND_SIZE * 0.5 {
+        commands.spawn((
+            Mesh3d(post_mesh.clone()),
+            MeshMaterial3d(metal.clone()),
+            Transform::from_xyz(x, 0.55, -WORLD_EDGE),
+        ));
+        x += 16.0;
+    }
+}
+
 fn building_body(center: Vec2) -> physics::Body {
     let (half_x, half_z) = match district_layout::lot_at_center(center.x, center.y) {
         Some(district_layout::Lot {
@@ -997,6 +1106,81 @@ fn vehicle_overlaps_any(position: Vec2, yaw: f32, obstacles: &[physics::Body]) -
     obstacles
         .iter()
         .any(|obstacle| physics::bodies_overlap(&vehicle, obstacle))
+}
+
+/// Bodies that can hold the car inside them: nearby buildings, park objects
+/// and traffic. Used to push the car out when a bad frame leaves it embedded.
+fn vehicle_solid_obstacles(
+    buildings: &[Vec2],
+    blockers: &[physics::Body],
+    near: Vec2,
+) -> Vec<physics::Body> {
+    let mut solids: Vec<physics::Body> = blockers.to_vec();
+    solids.extend(city_life::central_park_collision_bodies());
+    for center in buildings {
+        if center.distance(near) < 42.0 {
+            solids.push(building_body(*center));
+        }
+    }
+    solids
+}
+
+/// Turning in place must not rotate the car body into a wall or another car.
+fn vehicle_rotation_allowed(
+    position: Vec3,
+    yaw: f32,
+    buildings: &[Vec2],
+    traffic_bodies: &[physics::Body],
+) -> bool {
+    let center = Vec2::new(position.x, position.z);
+    let body = player_vehicle_body(center, yaw);
+    !buildings
+        .iter()
+        .filter(|building| building.distance(center) < 42.0)
+        .map(|building| building_body(*building))
+        .chain(vehicle_movement_obstacles(traffic_bodies))
+        .any(|obstacle| physics::bodies_overlap(&body, &obstacle))
+}
+
+/// Slide-friendly impact model: grazing and wall slides keep momentum, only
+/// head-on impacts shed speed, and a stuck car settles at zero instead of
+/// jittering between accelerate and impact frames.
+fn impact_response(speed: f32, lateral_speed: f32, moved: Vec2, intended: Vec2) -> (f32, f32) {
+    let intended_len = intended.length();
+    if !speed.is_finite() || !lateral_speed.is_finite() || intended_len <= 0.05 {
+        return (speed, lateral_speed);
+    }
+    let progress = moved.length() / intended_len;
+    let alignment = if moved.length_squared() > 1.0e-6 {
+        moved.normalize().dot(intended.normalize_or_zero())
+    } else {
+        0.0
+    };
+    if progress < 0.4 && alignment < 0.55 {
+        let mut speed = speed * 0.22;
+        if speed.abs() < 0.8 {
+            speed = 0.0;
+        }
+        (speed, lateral_speed * 0.25)
+    } else if progress < 0.8 {
+        (speed * 0.94, lateral_speed * 0.9)
+    } else {
+        (speed, lateral_speed)
+    }
+}
+
+/// Shift Lock (Roblox-style): the character always faces the camera.
+fn facing_yaw_with_shift_lock(
+    shift_lock: bool,
+    camera_yaw: f32,
+    movement_yaw: Option<f32>,
+    current: f32,
+) -> f32 {
+    if shift_lock {
+        camera_yaw
+    } else {
+        movement_yaw.unwrap_or(current)
+    }
 }
 
 fn collides_walking_with_bodies(
@@ -1212,7 +1396,7 @@ fn load_game(
     game.camera_orbit = snapshot.camera_orbit;
     game.camera_pitch = snapshot.camera_pitch;
     game.mouse_captured = false;
-    game.notice = "Сохранение загружено".to_string();
+    game.notice = i18n::t(game.settings.language, i18n::Message::NoticeLoaded).to_string();
     game.notice_timer = 3.0;
     probe.health = snapshot.world.health.clamp(0.0, 100.0);
     probe.position = if game.driving { game.car } else { game.player };
@@ -1258,13 +1442,19 @@ fn controls(
         CursorGrabMode::None
     };
 
+    let dt = time.delta_secs().min(0.05);
     let mouse_delta = mouse_motion
         .read()
         .fold(Vec2::ZERO, |delta, event| delta + event.delta);
     if game.mouse_captured && !game.paused {
         let sensitivity = MOUSE_SENSITIVITY * game.settings.sensitivity;
         if game.driving {
-            game.camera_orbit -= mouse_delta.x * sensitivity;
+            if game.settings.shift_lock {
+                // Shift Lock: the camera snaps back behind the car.
+                game.camera_orbit *= (1.0 - dt * 5.0).max(0.0);
+            } else {
+                game.camera_orbit -= mouse_delta.x * sensitivity;
+            }
         } else {
             game.camera_yaw -= mouse_delta.x * sensitivity;
         }
@@ -1275,20 +1465,19 @@ fn controls(
         game.settings.bloom = !game.settings.bloom;
         game.bloom = game.settings.bloom;
     }
-    let dt = time.delta_secs().min(0.05);
     if keys.just_pressed(KeyCode::F5) {
         let saved = save_game(&game, &world.snapshot).is_ok();
         game.notice = if saved {
-            format!("Сохранение записано: {}", save::SAVE_FILE_NAME)
+            ui::notice_saved(game.settings.language, save::SAVE_FILE_NAME)
         } else {
-            "Не удалось записать сохранение".to_string()
+            i18n::t(game.settings.language, i18n::Message::NoticeSaveFailed).to_string()
         };
         game.notice_timer = 3.0;
     }
     if keys.just_pressed(KeyCode::F9) {
         let loaded = load_game(&mut game, &mut probe, &mut restore).is_ok();
         if !loaded {
-            game.notice = format!("Не удалось загрузить {}", save::SAVE_FILE_NAME);
+            game.notice = ui::notice_load_failed(game.settings.language, save::SAVE_FILE_NAME);
             game.notice_timer = 3.0;
         }
     }
@@ -1365,13 +1554,20 @@ fn controls(
         let blockers = vehicle_movement_obstacles(&traffic.oriented);
         let separated =
             physics::resolve_body_overlaps(player_vehicle_body(start, game.yaw), &blockers).center;
+        let solid = vehicle_solid_obstacles(&game.buildings, &blockers, start);
+        let separated =
+            physics::resolve_body_overlaps(player_vehicle_body(start, game.yaw), &solid).center;
         let moved = physics::move_with_slide(separated, intended, |point| {
             collides_vehicle_with_bodies(point, game.yaw, &game.buildings, &blockers)
         });
-        if moved.distance(start) + 0.02 < intended.length() {
-            game.speed *= 0.28;
-            game.lateral_speed *= 0.25;
-        }
+        let (speed, lateral) = impact_response(
+            game.speed,
+            game.lateral_speed,
+            Vec2::new(moved.x - separated.x, moved.y - separated.y),
+            intended,
+        );
+        game.speed = speed;
+        game.lateral_speed = lateral;
         game.car.x = moved.x;
         game.car.z = moved.y;
         game.player = game.car;
@@ -1407,9 +1603,12 @@ fn controls(
         let movement = Vec3::new(moved.x - start.x, 0.0, moved.y - start.y);
         game.player_moving = movement.length_squared() > 1.0e-6;
         game.player_running = game.player_moving && run > PLAYER_WALK_SPEED;
-        if let Some(yaw) = facing_yaw(movement) {
-            game.player_facing_yaw = yaw;
-        }
+        game.player_facing_yaw = facing_yaw_with_shift_lock(
+            game.settings.shift_lock,
+            game.camera_yaw,
+            facing_yaw(movement),
+            game.player_facing_yaw,
+        );
         let (y, vertical_speed, grounded) = integrate_jump(
             game.player.y,
             game.player_vertical_speed,
@@ -1457,7 +1656,7 @@ fn controls(
         game.camera_yaw = 0.0;
         game.camera_orbit = 0.0;
         game.mouse_captured = false;
-        game.notice = "Здоровье на нуле: игрок вернулся на старт".to_string();
+        game.notice = i18n::t(game.settings.language, i18n::Message::NoticeRespawn).to_string();
         game.notice_timer = 3.0;
         probe.position = game.player;
         probe.forward = walk_direction(0.0, 1.0, game.camera_yaw);
@@ -1700,7 +1899,11 @@ fn update_vehicle_fx(
     mut wheels: Query<(&mut Transform, &WheelSpin)>,
     mut brake_lights: Query<
         &mut MeshMaterial3d<StandardMaterial>,
-        (With<CarBrakeLight>, Without<WheelSpin>),
+        (
+            With<CarBrakeLight>,
+            Without<WheelSpin>,
+            Without<CarReverseLight>,
+        ),
     >,
     mut headlight_flares: Query<
         &mut SpotLight,
@@ -1708,6 +1911,16 @@ fn update_vehicle_fx(
             With<HeadlightFlare>,
             Without<WheelSpin>,
             Without<CarBrakeLight>,
+            Without<CarReverseLight>,
+        ),
+    >,
+    mut reverse_lights: Query<
+        &mut MeshMaterial3d<StandardMaterial>,
+        (
+            With<CarReverseLight>,
+            Without<WheelSpin>,
+            Without<CarBrakeLight>,
+            Without<HeadlightFlare>,
         ),
     >,
 ) {
@@ -1728,6 +1941,18 @@ fn update_vehicle_fx(
             lights.dim.clone()
         };
         for mut material in &mut brake_lights {
+            if material.0 != target {
+                material.0 = target.clone();
+            }
+        }
+    }
+    if let Some(lights) = &lights {
+        let target = if game.speed < -0.2 {
+            lights.reverse_on.clone()
+        } else {
+            lights.reverse_off.clone()
+        };
+        for mut material in &mut reverse_lights {
             if material.0 != target {
                 material.0 = target.clone();
             }
@@ -2063,7 +2288,66 @@ mod tests {
         assert_eq!(mission_target(1, 299), OBJECTIVES[1]);
         assert_eq!(mission_target(0, 300), ALTERNATE_OBJECTIVES[0]);
         assert_eq!(mission_target(0, 600), OBJECTIVES[0]);
-        assert_ne!(mission_name(0), mission_name(300));
+        let ru = i18n::Language::Russian;
+        assert_ne!(ui::mission_name(0, ru), ui::mission_name(300, ru));
+    }
+
+    #[test]
+    fn head_on_impact_stops_cleanly_without_speed_jitter() {
+        let (speed, lateral) = impact_response(12.0, 1.0, Vec2::ZERO, Vec2::new(0.0, 1.0));
+        assert!((speed - 12.0 * 0.22).abs() < 1.0e-4);
+        assert!((lateral - 0.25).abs() < 1.0e-4);
+        let (settled, _) = impact_response(speed, 0.0, Vec2::ZERO, Vec2::new(0.0, 1.0));
+        assert_eq!(settled, 0.0);
+    }
+
+    #[test]
+    fn wall_slides_keep_momentum_and_grazes_only_damp_softly() {
+        let (slide, _) = impact_response(
+            12.0,
+            0.0,
+            Vec2::new(0.6, 1.0).normalize() * 0.8,
+            Vec2::new(0.0, 1.0),
+        );
+        assert!((slide - 12.0).abs() < 1.0e-4);
+        let (graze, _) = impact_response(12.0, 0.0, Vec2::new(0.0, 0.5), Vec2::new(0.0, 1.0));
+        assert!(graze < 12.0 && graze > 10.0);
+    }
+
+    #[test]
+    fn impact_response_tolerates_zero_and_invalid_inputs() {
+        let (speed, lateral) = impact_response(5.0, 2.0, Vec2::ZERO, Vec2::ZERO);
+        assert_eq!((speed, lateral), (5.0, 2.0));
+        let (speed, _) = impact_response(f32::NAN, 0.0, Vec2::new(1.0, 0.0), Vec2::new(1.0, 0.0));
+        assert!(speed.is_nan());
+    }
+
+    #[test]
+    fn turning_in_place_is_blocked_only_by_real_obstacles() {
+        let buildings = vec![Vec2::new(24.0, 24.0)];
+        let open = Vec3::new(0.0, 0.65, 0.0);
+        assert!(vehicle_rotation_allowed(open, 0.0, &buildings, &[]));
+        assert!(vehicle_rotation_allowed(
+            open,
+            std::f32::consts::FRAC_PI_2,
+            &buildings,
+            &[]
+        ));
+        let near_wall = Vec3::new(8.5, 0.65, 24.0);
+        assert!(vehicle_rotation_allowed(near_wall, 0.0, &buildings, &[]));
+        assert!(!vehicle_rotation_allowed(
+            near_wall,
+            std::f32::consts::FRAC_PI_2,
+            &buildings,
+            &[]
+        ));
+    }
+
+    #[test]
+    fn shift_lock_makes_the_character_face_the_camera() {
+        assert_eq!(facing_yaw_with_shift_lock(true, 1.2, Some(0.4), 0.1), 1.2);
+        assert_eq!(facing_yaw_with_shift_lock(false, 1.2, Some(0.4), 0.1), 0.4);
+        assert_eq!(facing_yaw_with_shift_lock(false, 1.2, None, 0.1), 0.1);
     }
 
     #[test]

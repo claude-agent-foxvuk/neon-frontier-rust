@@ -120,38 +120,60 @@ fn display_seconds_ceil(remaining: f32) -> u32 {
     }
 }
 
-fn active_event_notice(state: &CityEvents) -> Option<String> {
+fn event_time_left(lang: crate::i18n::Language, seconds: u32) -> String {
+    crate::i18n::t(lang, crate::i18n::Message::EventTimeLeft).replace("{}", &seconds.to_string())
+}
+
+fn active_event_notice(state: &CityEvents, lang: crate::i18n::Language) -> Option<String> {
+    use crate::i18n::Message;
+    use crate::i18n::t;
     let event = state.active.as_ref()?;
     let remaining = display_seconds_ceil(event.remaining);
+    let time_left = event_time_left(lang, remaining);
     match event.kind {
-        EventKind::EscapePolice => Some(format!(
-            "Событие: скройся от полиции • осталось {remaining} с"
-        )),
+        EventKind::EscapePolice => Some(format!("{} • {time_left}", t(lang, Message::EventEscape))),
         EventKind::TrafficDrive => Some(format!(
-            "Событие: чистая езда {}/20 с • осталось {remaining} с",
+            "{} {}/20 с • {time_left}",
+            t(lang, Message::EventClean),
             event.progress.floor() as u32,
         )),
         EventKind::SpeedDrive => Some(format!(
-            "Событие: скоростная езда у трафика {}/12 с • осталось {remaining} с",
+            "{} {}/12 с • {time_left}",
+            t(lang, Message::EventSpeed),
             event.progress.floor() as u32,
         )),
     }
 }
 
-fn apply_completion_reward(health: &mut f32) -> String {
+fn event_started_notice(kind: EventKind, lang: crate::i18n::Language) -> String {
+    use crate::i18n::Message;
+    use crate::i18n::t;
+    let time_left = event_time_left(lang, 90);
+    match kind {
+        EventKind::EscapePolice => format!("{} • {time_left}", t(lang, Message::EventEscape)),
+        EventKind::TrafficDrive => format!("{} 0/20 с • {time_left}", t(lang, Message::EventClean)),
+        EventKind::SpeedDrive => format!("{} 0/12 с • {time_left}", t(lang, Message::EventSpeed)),
+    }
+}
+
+fn apply_completion_reward(health: &mut f32, lang: crate::i18n::Language) -> String {
+    use crate::i18n::Message;
+    use crate::i18n::t;
     let current = health.clamp(0.0, 100.0);
     let restored = (100.0 - current).min(20.0);
     *health = current + restored;
     if restored > f32::EPSILON {
-        format!("Событие выполнено: здоровье +{restored:.1}")
+        t(lang, Message::EventDoneHealth).replace("{:.1}", &format!("{restored:.1}"))
     } else {
-        "Событие выполнено: здоровье уже полное".to_string()
+        t(lang, Message::EventDoneHealthFull).to_string()
     }
 }
 
-fn apply_speed_reward(credits: &mut u32) -> String {
+fn apply_speed_reward(credits: &mut u32, lang: crate::i18n::Language) -> String {
+    use crate::i18n::Message;
+    use crate::i18n::t;
     *credits = credits.saturating_add(100);
-    "Событие выполнено: +100 кредитов".to_string()
+    t(lang, Message::EventDoneCredits).replace("{}", "100")
 }
 
 pub(super) fn city_event_system(
@@ -180,23 +202,20 @@ pub(super) fn city_event_system(
             .any(|(car, _)| car.distance(position) < 18.0),
         health: probe.health,
     };
+    let lang = game.settings.language;
     if let Some(signal) = advance_event(&mut events, input, time.delta_secs().min(0.05)) {
         game.notice = match signal {
-            EventSignal::Started(EventKind::EscapePolice) => {
-                "Событие: скройся от полиции за 90 секунд".to_string()
+            EventSignal::Started(kind) => event_started_notice(kind, lang),
+            EventSignal::Completed(EventKind::SpeedDrive) => {
+                apply_speed_reward(&mut game.credits, lang)
             }
-            EventSignal::Started(EventKind::TrafficDrive) => {
-                "Событие: проедь 20 секунд без ранений и розыска".to_string()
+            EventSignal::Completed(_) => apply_completion_reward(&mut probe.health, lang),
+            EventSignal::Failed(_) => {
+                crate::i18n::t(lang, crate::i18n::Message::EventFailed).to_string()
             }
-            EventSignal::Started(EventKind::SpeedDrive) => {
-                "Событие: продержись 12 секунд на скорости у трафика".to_string()
-            }
-            EventSignal::Completed(EventKind::SpeedDrive) => apply_speed_reward(&mut game.credits),
-            EventSignal::Completed(_) => apply_completion_reward(&mut probe.health),
-            EventSignal::Failed(_) => "Событие не выполнено".to_string(),
         };
         game.notice_timer = 5.0;
-    } else if let Some(status) = active_event_notice(&events) {
+    } else if let Some(status) = active_event_notice(&events, lang) {
         game.notice = status;
         game.notice_timer = 0.1;
     }
@@ -241,7 +260,7 @@ mod tests {
             Some(EventSignal::Started(EventKind::SpeedDrive))
         );
         assert_eq!(
-            active_event_notice(&state).as_deref(),
+            active_event_notice(&state, crate::i18n::Language::Russian).as_deref(),
             Some("Событие: скоростная езда у трафика 0/12 с • осталось 90 с")
         );
 
@@ -249,7 +268,7 @@ mod tests {
         outside_traffic.near_traffic = false;
         assert_eq!(advance_event(&mut state, outside_traffic, 5.0), None);
         assert!(
-            active_event_notice(&state)
+            active_event_notice(&state, crate::i18n::Language::Russian)
                 .unwrap()
                 .contains("0/12 с • осталось 85 с")
         );
@@ -261,7 +280,7 @@ mod tests {
 
         let mut credits = 200;
         assert_eq!(
-            apply_speed_reward(&mut credits),
+            apply_speed_reward(&mut credits, crate::i18n::Language::Russian),
             "Событие выполнено: +100 кредитов"
         );
         assert_eq!(credits, 300);
@@ -300,13 +319,13 @@ mod tests {
         let mut state = CityEvents::default();
         advance_event(&mut state, input(), 0.1);
         assert_eq!(
-            active_event_notice(&state).as_deref(),
+            active_event_notice(&state, crate::i18n::Language::Russian).as_deref(),
             Some("Событие: чистая езда 0/20 с • осталось 90 с")
         );
 
         advance_event(&mut state, input(), 4.9);
         assert_eq!(
-            active_event_notice(&state).as_deref(),
+            active_event_notice(&state, crate::i18n::Language::Russian).as_deref(),
             Some("Событие: чистая езда 4/20 с • осталось 86 с")
         );
 
@@ -315,7 +334,7 @@ mod tests {
         let mut state = CityEvents::default();
         advance_event(&mut state, police, 0.1);
         assert_eq!(
-            active_event_notice(&state).as_deref(),
+            active_event_notice(&state, crate::i18n::Language::Russian).as_deref(),
             Some("Событие: скройся от полиции • осталось 90 с")
         );
     }
@@ -324,21 +343,21 @@ mod tests {
     fn event_reward_reports_only_health_actually_restored() {
         let mut health = 80.0;
         assert_eq!(
-            apply_completion_reward(&mut health),
+            apply_completion_reward(&mut health, crate::i18n::Language::Russian),
             "Событие выполнено: здоровье +20.0"
         );
         assert_eq!(health, 100.0);
 
         let mut health = 95.0;
         assert_eq!(
-            apply_completion_reward(&mut health),
+            apply_completion_reward(&mut health, crate::i18n::Language::Russian),
             "Событие выполнено: здоровье +5.0"
         );
         assert_eq!(health, 100.0);
 
         let mut health = 100.0;
         assert_eq!(
-            apply_completion_reward(&mut health),
+            apply_completion_reward(&mut health, crate::i18n::Language::Russian),
             "Событие выполнено: здоровье уже полное"
         );
         assert_eq!(health, 100.0);
