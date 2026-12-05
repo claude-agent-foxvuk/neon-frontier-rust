@@ -1,6 +1,6 @@
 use bevy::prelude::*;
 
-use crate::physics::{bodies_overlap, Body};
+use crate::physics::{Body, bodies_overlap};
 
 use super::{PlayerProbe, TrafficBodies, WantedState};
 
@@ -8,7 +8,7 @@ const ROAD_SPACING: f32 = 48.0;
 const ROAD_HALF_WIDTH: f32 = 5.5;
 const ROAD_LANE_OFFSET: f32 = 2.1;
 const CITY_LIMIT: f32 = 160.0;
-const NORTH_LIMIT: f32 = 4_256.0;
+const NORTH_LIMIT: f32 = crate::NORTH_BEACH_START;
 const BUILDING_HALF: f32 = 14.0;
 const RESPONSE_LEVEL: u8 = 4;
 const RESPONSE_TRIGGER_DISTANCE: f32 = 80.0;
@@ -148,9 +148,8 @@ fn reserve_response_step(
                 || occupied
                     .iter()
                     .any(|other| bodies_overlap(&reserve_vehicle_body(point, yaw), other))
-                || player_body.is_some_and(|body| {
-                    bodies_overlap(&reserve_vehicle_body(point, yaw), body)
-                })
+                || player_body
+                    .is_some_and(|body| bodies_overlap(&reserve_vehicle_body(point, yaw), body))
         });
         let candidate_distance = candidate.distance(player);
         if candidate_distance + 1.0e-4 < best_distance {
@@ -262,8 +261,13 @@ pub(super) fn update_reserve_cruiser_visibility(
     let current_cruiser_bodies: Vec<_> = cruisers
         .iter()
         .map(|(_, transform, _)| {
-            let yaw = (transform.rotation * Vec3::X).z.atan2((transform.rotation * Vec3::X).x);
-            reserve_vehicle_body(Vec2::new(transform.translation.x, transform.translation.z), yaw)
+            let yaw = (transform.rotation * Vec3::X)
+                .z
+                .atan2((transform.rotation * Vec3::X).x);
+            reserve_vehicle_body(
+                Vec2::new(transform.translation.x, transform.translation.z),
+                yaw,
+            )
         })
         .collect();
     let mut occupied = traffic_bodies.oriented.clone();
@@ -292,7 +296,9 @@ pub(super) fn update_reserve_cruiser_visibility(
         }
 
         let mut position = Vec2::new(transform.translation.x, transform.translation.z);
-        let mut yaw = (transform.rotation * Vec3::X).z.atan2((transform.rotation * Vec3::X).x);
+        let mut yaw = (transform.rotation * Vec3::X)
+            .z
+            .atan2((transform.rotation * Vec3::X).x);
         if response_active {
             if let Some(player) = player_position {
                 let distance = position.distance(player);
@@ -304,13 +310,8 @@ pub(super) fn update_reserve_cruiser_visibility(
                         transform.translation.z = spawn.y;
                     }
                 }
-                let (next, next_yaw) = reserve_response_step(
-                    position,
-                    player,
-                    dt,
-                    &occupied,
-                    player_body.as_ref(),
-                );
+                let (next, next_yaw) =
+                    reserve_response_step(position, player, dt, &occupied, player_body.as_ref());
                 position = next;
                 yaw = next_yaw;
                 transform.translation.x = next.x;
@@ -332,10 +333,17 @@ mod tests {
     use bevy::ecs::system::RunSystemOnce;
 
     #[test]
-    fn reserve_cruisers_can_use_the_north_coast_without_opening_south_or_side_edges() {
-        let north_beach = Vec2::new(0.0, CITY_LIMIT + 48.0);
+    fn reserve_cruisers_stay_off_the_sand_and_inside_the_city_edges() {
+        let on_sand = Vec2::new(
+            0.0,
+            (crate::NORTH_BEACH_START + crate::NORTH_WATER_START) * 0.5,
+        );
         let north_yaw = std::f32::consts::FRAC_PI_2;
-        assert!(!reserve_vehicle_city_collision(north_beach, north_yaw));
+        assert!(reserve_vehicle_city_collision(on_sand, north_yaw));
+        assert!(!reserve_vehicle_city_collision(
+            Vec2::new(0.0, 140.0),
+            north_yaw
+        ));
         assert!(reserve_vehicle_city_collision(
             Vec2::new(0.0, -CITY_LIMIT - 8.0),
             north_yaw
@@ -351,17 +359,25 @@ mod tests {
     }
 
     #[test]
-    fn high_wanted_reserve_response_spawns_and_moves_north_of_the_city() {
-        let player = Vec2::new(0.0, CITY_LIMIT + 96.0);
+    fn high_wanted_reserve_response_spawns_on_city_roads_near_the_player() {
+        let player = Vec2::new(0.0, 120.0);
         let (spawn, yaw) = reserve_response_spawn(player, &[])
-            .expect("a clear approach road extends from the city toward the north coast");
-        assert!(spawn.y > CITY_LIMIT);
+            .expect("a clear approach road reaches the player inside the city");
+        assert!(spawn.distance(player) <= 56.0);
         assert!(!reserve_vehicle_city_collision(spawn, yaw));
 
         let (next, next_yaw) = reserve_response_step(spawn, player, 0.05, &[], None);
         assert!(next.distance(player) < spawn.distance(player));
-        assert!(next.y > CITY_LIMIT);
         assert!(!reserve_vehicle_city_collision(next, next_yaw));
+    }
+
+    #[test]
+    fn reserve_response_never_follows_the_player_onto_the_sand() {
+        let player_on_beach = Vec2::new(
+            0.0,
+            (crate::NORTH_BEACH_START + crate::NORTH_WATER_START) * 0.5,
+        );
+        assert!(reserve_response_spawn(player_on_beach, &[]).is_none());
     }
 
     #[test]

@@ -1,5 +1,6 @@
 mod city_life;
 mod district_layout;
+mod menu;
 mod physics;
 mod procedural;
 mod save;
@@ -9,15 +10,19 @@ use bevy::{
     camera::Hdr,
     core_pipeline::tonemapping::Tonemapping,
     input::mouse::MouseMotion,
+    light::Atmosphere,
+    light::atmosphere::ScatteringMedium,
+    pbr::AtmosphereSettings,
     post_process::bloom::Bloom,
     prelude::*,
-    window::{CursorGrabMode, CursorOptions, Window},
+    window::{CursorGrabMode, CursorOptions},
 };
 use std::io;
 
 const WORLD_EDGE: f32 = 165.0;
 const NORTH_BEACH_START: f32 = 170.0;
-const NORTH_WATER_START: f32 = 510.0;
+const NORTH_BEACH_WIDTH: f32 = 340.0 / 3.0;
+const NORTH_WATER_START: f32 = NORTH_BEACH_START + NORTH_BEACH_WIDTH;
 const NORTH_WATER_DEPTH: f32 = 120.0;
 const NORTH_WATER_FAR_EDGE: f32 = NORTH_WATER_START + NORTH_WATER_DEPTH;
 const PLAYER_HEADLIGHT_LOCAL_Z: f32 = -2.02;
@@ -61,6 +66,14 @@ struct SunLight;
 struct Star;
 
 #[derive(Component)]
+struct Moon;
+
+#[derive(Component)]
+struct WheelSpin {
+    front: bool,
+}
+
+#[derive(Component)]
 struct Limb {
     phase_offset: f32,
 }
@@ -83,8 +96,12 @@ struct Game {
     driving: bool,
     paused: bool,
     bloom: bool,
+    menu_screen: ui::MenuScreen,
     menu_index: usize,
-    credits_screen: bool,
+    settings: ui::GameSettings,
+    pending_action: Option<ui::MenuAction>,
+    pending_adjust: Option<(ui::SettingsRow, i32)>,
+    wheel_spin: f32,
     stage: usize,
     credits: u32,
     world_time: f32,
@@ -116,8 +133,12 @@ impl Default for Game {
             driving: false,
             paused: false,
             bloom: true,
+            menu_screen: ui::MenuScreen::Main,
             menu_index: 0,
-            credits_screen: false,
+            settings: ui::GameSettings::default(),
+            pending_action: None,
+            pending_adjust: None,
+            wheel_spin: 0.0,
             stage: 0,
             credits: 0,
             world_time: 0.32,
@@ -134,12 +155,16 @@ impl Default for Game {
 
 fn reset_run(game: &mut Game) {
     let buildings = std::mem::take(&mut game.buildings);
+    let settings = game.settings;
     *game = Game::default();
     game.buildings = buildings;
+    game.settings = settings;
+    game.bloom = settings.bloom;
+    game.world_time = settings.time_of_day.world_time();
     game.started = true;
 }
 
-const OBJECTIVES: [Vec3; 3] = [
+pub(crate) const OBJECTIVES: [Vec3; 3] = [
     Vec3::new(48.0, 1.3, 0.0),
     Vec3::new(48.0, 1.3, -96.0),
     Vec3::new(-96.0, 1.3, -96.0),
@@ -151,7 +176,7 @@ const ALTERNATE_OBJECTIVES: [Vec3; 3] = [
     Vec3::new(96.0, 1.3, 96.0),
 ];
 
-fn mission_target(stage: usize, credits: u32) -> Vec3 {
+pub(crate) fn mission_target(stage: usize, credits: u32) -> Vec3 {
     let objectives = if (credits / 300) % 2 == 0 {
         &OBJECTIVES
     } else {
@@ -160,7 +185,7 @@ fn mission_target(stage: usize, credits: u32) -> Vec3 {
     objectives[stage]
 }
 
-fn mission_name(credits: u32) -> &'static str {
+pub(crate) fn mission_name(credits: u32) -> &'static str {
     if (credits / 300) % 2 == 0 {
         "Три маяка"
     } else {
@@ -188,11 +213,21 @@ fn advance_clock(world_time: f32, delta_seconds: f32) -> f32 {
     (world_time + delta_seconds / DAY_LENGTH_SECONDS).rem_euclid(1.0)
 }
 
-fn clock_label(world_time: f32) -> String {
+pub(crate) fn clock_label(world_time: f32) -> String {
     let hours = day_phase(world_time) * 24.0;
     let whole = hours.floor() as u32;
     let minutes = ((hours - whole as f32) * 60.0).floor() as u32;
     format!("{:02}:{:02}", whole.min(23), minutes.min(59))
+}
+
+fn sun_direction(world_time: f32) -> Vec3 {
+    let phase = (day_phase(world_time) - 0.25) * std::f32::consts::TAU;
+    Vec3::new(phase.cos() * 0.45, phase.sin(), phase.cos() * 0.89).normalize()
+}
+
+fn camera_fov(speed: f32) -> f32 {
+    let boost = ui::speed_fill(speed);
+    0.88 + boost * 0.16
 }
 
 fn main() {
@@ -200,8 +235,12 @@ fn main() {
         .insert_resource(Game::default())
         .add_plugins(DefaultPlugins)
         .add_plugins(city_life::CityLifePlugin)
+        .add_plugins(menu::InterfacePlugin)
         .add_systems(Startup, setup)
-        .add_systems(Update, (controls, update_world, update_hud).chain())
+        .add_systems(
+            Update,
+            (controls, update_sky, update_world, update_wheels).chain(),
+        )
         .run();
 }
 
@@ -210,6 +249,7 @@ fn setup(
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
     mut images: ResMut<Assets<Image>>,
+    mut scattering_media: ResMut<Assets<ScatteringMedium>>,
     mut game: ResMut<Game>,
 ) {
     let cube = meshes.add(Cuboid::default());
@@ -287,6 +327,39 @@ fn setup(
         perceptual_roughness: 0.28,
         ..default()
     });
+    let roof_prop_mesh = meshes.add(Cuboid::new(1.6, 1.0, 1.6));
+    let roof_tank_mesh = meshes.add(Cylinder::new(1.1, 1.9));
+    let antenna_mesh = meshes.add(Cuboid::new(0.16, 4.4, 0.16));
+    let roof_prop_material = materials.add(StandardMaterial {
+        base_color: Color::srgb(0.30, 0.35, 0.42),
+        metallic: 0.55,
+        perceptual_roughness: 0.55,
+        ..default()
+    });
+    let antenna_material = materials.add(StandardMaterial {
+        base_color: Color::srgb(0.16, 0.20, 0.26),
+        metallic: 0.75,
+        perceptual_roughness: 0.35,
+        ..default()
+    });
+    let storefront_mesh = meshes.add(Cuboid::new(1.0, 0.24, 0.22));
+    let storefront_materials = [
+        materials.add(StandardMaterial {
+            base_color: Color::srgb(0.98, 0.72, 0.32),
+            emissive: LinearRgba::rgb(3.2, 1.9, 0.55),
+            ..default()
+        }),
+        materials.add(StandardMaterial {
+            base_color: Color::srgb(0.32, 0.86, 1.0),
+            emissive: LinearRgba::rgb(0.45, 2.6, 3.9),
+            ..default()
+        }),
+        materials.add(StandardMaterial {
+            base_color: Color::srgb(1.0, 0.42, 0.72),
+            emissive: LinearRgba::rgb(3.6, 0.7, 1.9),
+            ..default()
+        }),
+    ];
     let body = materials.add(StandardMaterial {
         base_color: Color::srgb(0.03, 0.48, 0.67),
         metallic: 0.65,
@@ -452,6 +525,53 @@ fn setup(
                     ));
                 }
             }
+            let store = (((x + 3) + (z + 3)) % 3) as usize;
+            for (side_x, side_z, width) in [
+                (0.0, -1.0, half_x * 1.6),
+                (0.0, 1.0, half_x * 1.6),
+                (-1.0, 0.0, half_z * 1.6),
+                (1.0, 0.0, half_z * 1.6),
+            ] {
+                commands.spawn((
+                    Mesh3d(storefront_mesh.clone()),
+                    MeshMaterial3d(storefront_materials[store].clone()),
+                    Transform::from_xyz(
+                        px + side_x * (half_x + 0.12),
+                        2.3,
+                        pz + side_z * (half_z + 0.12),
+                    )
+                    .with_scale(Vec3::new(
+                        if side_x == 0.0 { width } else { 1.0 },
+                        1.0,
+                        if side_z == 0.0 { width } else { 1.0 },
+                    )),
+                ));
+            }
+            let tall = height > 16.0;
+            for corner in 0..2 {
+                let sign = if corner == 0 { -1.0 } else { 1.0 };
+                commands.spawn((
+                    Mesh3d(roof_prop_mesh.clone()),
+                    MeshMaterial3d(roof_prop_material.clone()),
+                    Transform::from_xyz(
+                        px + sign * half_x * 0.55,
+                        height + 0.5,
+                        pz - sign * half_z * 0.55,
+                    ),
+                ));
+            }
+            if tall {
+                commands.spawn((
+                    Mesh3d(roof_tank_mesh.clone()),
+                    MeshMaterial3d(roof_prop_material.clone()),
+                    Transform::from_xyz(px, height + 1.2, pz),
+                ));
+                commands.spawn((
+                    Mesh3d(antenna_mesh.clone()),
+                    MeshMaterial3d(antenna_material.clone()),
+                    Transform::from_xyz(px + half_x * 0.7, height + 2.2, pz + half_z * 0.7),
+                ));
+            }
         }
     }
 
@@ -530,22 +650,56 @@ fn setup(
             parent.spawn((
                 Mesh3d(cube.clone()),
                 MeshMaterial3d(body.clone()),
-                Transform::from_scale(Vec3::new(1.9, 0.9, 4.0)),
+                Transform::from_xyz(0.0, -0.08, 0.0).with_scale(Vec3::new(1.94, 0.56, 4.1)),
+            ));
+            parent.spawn((
+                Mesh3d(cube.clone()),
+                MeshMaterial3d(body.clone()),
+                Transform::from_xyz(0.0, 0.30, -1.28).with_scale(Vec3::new(1.86, 0.30, 1.35)),
+            ));
+            parent.spawn((
+                Mesh3d(cube.clone()),
+                MeshMaterial3d(body.clone()),
+                Transform::from_xyz(0.0, 0.30, 1.48).with_scale(Vec3::new(1.86, 0.30, 1.05)),
+            ));
+            parent.spawn((
+                Mesh3d(cube.clone()),
+                MeshMaterial3d(body.clone()),
+                Transform::from_xyz(0.0, 0.62, 0.12).with_scale(Vec3::new(1.68, 0.52, 1.85)),
             ));
             parent.spawn((
                 Mesh3d(cube.clone()),
                 MeshMaterial3d(glass.clone()),
-                Transform::from_xyz(0.0, 0.62, -0.15).with_scale(Vec3::new(1.62, 0.62, 1.9)),
+                Transform::from_xyz(0.0, 0.72, -0.86)
+                    .with_rotation(Quat::from_rotation_x(-0.42))
+                    .with_scale(Vec3::new(1.56, 0.62, 0.12)),
+            ));
+            parent.spawn((
+                Mesh3d(cube.clone()),
+                MeshMaterial3d(glass.clone()),
+                Transform::from_xyz(0.0, 0.72, 1.02)
+                    .with_rotation(Quat::from_rotation_x(0.32))
+                    .with_scale(Vec3::new(1.50, 0.56, 0.12)),
             ));
             for side in [-1.0_f32, 1.0] {
-                for front in [-1.35_f32, 1.35] {
-                    parent.spawn((
-                        Mesh3d(wheel_mesh.clone()),
-                        MeshMaterial3d(rubber.clone()),
-                        Transform::from_xyz(side * 0.95, -0.30, front)
-                            .with_rotation(Quat::from_rotation_z(std::f32::consts::FRAC_PI_2)),
-                    ));
-                }
+                parent.spawn((
+                    Mesh3d(cube.clone()),
+                    MeshMaterial3d(glass.clone()),
+                    Transform::from_xyz(side * 0.85, 0.72, 0.16)
+                        .with_scale(Vec3::new(0.10, 0.40, 1.35)),
+                ));
+                parent.spawn((
+                    Mesh3d(cube.clone()),
+                    MeshMaterial3d(body.clone()),
+                    Transform::from_xyz(side * 0.99, -0.12, 0.0)
+                        .with_scale(Vec3::new(0.12, 0.20, 2.8)),
+                ));
+                parent.spawn((
+                    Mesh3d(cube.clone()),
+                    MeshMaterial3d(rubber.clone()),
+                    Transform::from_xyz(side * 0.72, 0.02, PLAYER_HEADLIGHT_LOCAL_Z + 0.10)
+                        .with_scale(Vec3::new(0.42, 0.22, 0.10)),
+                ));
                 parent.spawn((
                     Mesh3d(cube.clone()),
                     MeshMaterial3d(headlight.clone()),
@@ -558,7 +712,41 @@ fn setup(
                     Transform::from_xyz(side * 0.62, 0.10, PLAYER_TAILLIGHT_LOCAL_Z)
                         .with_scale(Vec3::new(0.34, 0.16, 0.10)),
                 ));
+                for (front, z) in [(true, -1.32_f32), (false, 1.42_f32)] {
+                    parent
+                        .spawn((
+                            Transform::from_xyz(side * 0.96, -0.22, z)
+                                .with_rotation(Quat::from_rotation_z(std::f32::consts::FRAC_PI_2)),
+                            Visibility::default(),
+                            WheelSpin { front },
+                        ))
+                        .with_children(|wheel| {
+                            wheel.spawn((
+                                Mesh3d(wheel_mesh.clone()),
+                                MeshMaterial3d(rubber.clone()),
+                                Transform::default(),
+                            ));
+                            wheel.spawn((
+                                Mesh3d(wheel_mesh.clone()),
+                                MeshMaterial3d(roof_prop_material.clone()),
+                                Transform::from_xyz(0.0, side * 0.06, 0.0)
+                                    .with_scale(Vec3::new(0.92, 0.42, 0.92)),
+                            ));
+                        });
+                }
             }
+            parent.spawn((
+                Mesh3d(cube.clone()),
+                MeshMaterial3d(rubber.clone()),
+                Transform::from_xyz(0.0, -0.16, PLAYER_HEADLIGHT_LOCAL_Z - 0.14)
+                    .with_scale(Vec3::new(1.98, 0.24, 0.24)),
+            ));
+            parent.spawn((
+                Mesh3d(cube.clone()),
+                MeshMaterial3d(rubber.clone()),
+                Transform::from_xyz(0.0, -0.16, PLAYER_TAILLIGHT_LOCAL_Z + 0.14)
+                    .with_scale(Vec3::new(1.98, 0.24, 0.24)),
+            ));
         });
 
     commands.spawn((
@@ -581,9 +769,26 @@ fn setup(
             shadow_maps_enabled: true,
             ..default()
         },
-        Transform::from_xyz(15.0, 30.0, 10.0).looking_at(Vec3::ZERO, Vec3::Y),
+        Transform::from_translation(sun_direction(game.world_time) * 120.0)
+            .looking_at(Vec3::ZERO, Vec3::Y),
         SunLight,
     ));
+    let moon_mesh = meshes.add(Sphere::new(1.0));
+    let moon_material = materials.add(StandardMaterial {
+        base_color: Color::srgb(0.92, 0.95, 1.0),
+        emissive: LinearRgba::rgb(2.6, 2.9, 3.6),
+        perceptual_roughness: 0.85,
+        ..default()
+    });
+    commands.spawn((
+        Mesh3d(moon_mesh),
+        MeshMaterial3d(moon_material),
+        Transform::from_xyz(0.0, 620.0, -680.0).with_scale(Vec3::splat(46.0)),
+        Visibility::Hidden,
+        Moon,
+    ));
+    let scattering_medium = scattering_media.add(ScatteringMedium::earth(256, 128));
+    commands.spawn(Atmosphere::earth(scattering_medium));
     for index in 0..STAR_COUNT {
         let step = index as f32;
         let azimuth = step * 2.399_963;
@@ -606,6 +811,7 @@ fn setup(
     commands.spawn((
         Camera3d::default(),
         Hdr,
+        AtmosphereSettings::default(),
         Tonemapping::TonyMcMapface,
         Bloom::NATURAL,
         DistanceFog {
@@ -621,26 +827,14 @@ fn setup(
         Transform::from_xyz(0.0, 6.0, 14.0).looking_at(game.player, Vec3::Y),
         FollowCamera,
     ));
-    commands.spawn((
-        Text::new("NEON FRONTIER"),
-        ui::hud_font(),
-        TextColor(Color::srgb(0.82, 0.94, 1.0)),
-        Node {
-            position_type: PositionType::Absolute,
-            top: px(14),
-            left: px(14),
-            width: px(540),
-            padding: UiRect::all(px(16)),
-            ..default()
-        },
-        BackgroundColor(Color::srgba(0.015, 0.028, 0.055, 0.88)),
-        ui::Hud,
-    ));
 }
 
 fn building_body(center: Vec2) -> physics::Body {
     let (half_x, half_z) = match district_layout::lot_at_center(center.x, center.y) {
-        Some(district_layout::Lot { kind: district_layout::LotKind::Building { half_x, half_z }, .. }) => (half_x, half_z),
+        Some(district_layout::Lot {
+            kind: district_layout::LotKind::Building { half_x, half_z },
+            ..
+        }) => (half_x, half_z),
         _ => (BUILDING_HALF, BUILDING_HALF),
     };
     physics::Body::new(center, half_x, half_z, 0.0)
@@ -663,7 +857,9 @@ fn collides(pos: Vec2, radius: f32, buildings: &[Vec2]) -> bool {
     buildings
         .iter()
         .any(|center| physics::bodies_overlap(&player, &building_body(*center)))
-        || city_life::central_park_collision_bodies().iter().any(|obstacle| physics::bodies_overlap(&player, obstacle))
+        || city_life::central_park_collision_bodies()
+            .iter()
+            .any(|obstacle| physics::bodies_overlap(&player, obstacle))
 }
 
 fn player_vehicle_body(position: Vec2, yaw: f32) -> physics::Body {
@@ -676,20 +872,22 @@ fn collides_vehicle(pos: Vec2, yaw: f32, buildings: &[Vec2]) -> bool {
     }
     let body = player_vehicle_body(pos, yaw);
     let (sin_yaw, cos_yaw) = body.yaw.sin_cos();
-    let extent_x = physics::VEHICLE_HALF_LENGTH * cos_yaw.abs()
-        + physics::VEHICLE_HALF_WIDTH * sin_yaw.abs();
-    let extent_z = physics::VEHICLE_HALF_LENGTH * sin_yaw.abs()
-        + physics::VEHICLE_HALF_WIDTH * cos_yaw.abs();
+    let extent_x =
+        physics::VEHICLE_HALF_LENGTH * cos_yaw.abs() + physics::VEHICLE_HALF_WIDTH * sin_yaw.abs();
+    let extent_z =
+        physics::VEHICLE_HALF_LENGTH * sin_yaw.abs() + physics::VEHICLE_HALF_WIDTH * cos_yaw.abs();
     if pos.x.abs() + extent_x > WORLD_EDGE
         || pos.y - extent_z < -WORLD_EDGE
-        || pos.y + extent_z > NORTH_WATER_START
+        || pos.y + extent_z > NORTH_BEACH_START
     {
         return true;
     }
     buildings
         .iter()
         .any(|center| physics::bodies_overlap(&body, &building_body(*center)))
-        || city_life::central_park_collision_bodies().iter().any(|obstacle| physics::bodies_overlap(&body, obstacle))
+        || city_life::central_park_collision_bodies()
+            .iter()
+            .any(|obstacle| physics::bodies_overlap(&body, obstacle))
 }
 
 fn blocked_by_traffic(bodies: &[physics::Body], next: Vec3, clearance: f32) -> bool {
@@ -710,8 +908,7 @@ fn vehicle_movement_obstacles(bodies: &[physics::Body]) -> Vec<physics::Body> {
         .iter()
         .copied()
         .filter(|body| {
-            body.half_x > physics::PERSON_HALF_EXTENT
-                || body.half_y > physics::PERSON_HALF_EXTENT
+            body.half_x > physics::PERSON_HALF_EXTENT || body.half_y > physics::PERSON_HALF_EXTENT
         })
         .collect()
 }
@@ -930,6 +1127,7 @@ fn load_game(
     game.driving = snapshot.driving;
     game.paused = false;
     game.bloom = snapshot.bloom;
+    game.settings.bloom = snapshot.bloom;
     game.world_time = snapshot.world_time;
     game.camera_yaw = snapshot.camera_yaw;
     game.camera_orbit = snapshot.camera_orbit;
@@ -954,7 +1152,6 @@ fn controls(
     keys: Res<ButtonInput<KeyCode>>,
     mouse_buttons: Res<ButtonInput<MouseButton>>,
     mut mouse_motion: MessageReader<MouseMotion>,
-    window: Single<&Window>,
     mut cursor_options: Single<&mut CursorOptions>,
     time: Res<Time>,
     traffic: Res<city_life::TrafficBodies>,
@@ -964,63 +1161,16 @@ fn controls(
     mut game: ResMut<Game>,
 ) {
     if !game.started {
-        let options = ui::MENU_OPTIONS.len();
-        if game.credits_screen {
-            if keys.just_pressed(KeyCode::Escape)
-                || keys.just_pressed(KeyCode::Enter)
-                || keys.just_pressed(KeyCode::Space)
-            {
-                game.credits_screen = false;
-            }
-        } else {
-            if keys.just_pressed(KeyCode::ArrowDown) || keys.just_pressed(KeyCode::KeyS) {
-                game.menu_index = (game.menu_index + 1) % options;
-            }
-            if keys.just_pressed(KeyCode::ArrowUp) || keys.just_pressed(KeyCode::KeyW) {
-                game.menu_index = (game.menu_index + options - 1) % options;
-            }
-            let mouse_selected = if mouse_buttons.just_pressed(MouseButton::Left) {
-                window
-                    .cursor_position()
-                    .and_then(ui::menu_index_at_cursor)
-            } else {
-                None
-            };
-            if let Some(index) = mouse_selected {
-                game.menu_index = index;
-            }
-            let activate = keys.just_pressed(KeyCode::Enter)
-                || keys.just_pressed(KeyCode::Space)
-                || mouse_selected.is_some();
-            if activate {
-                match ui::MENU_OPTIONS[game.menu_index.min(options - 1)] {
-                    ui::MenuOption::NewGame => reset_run(&mut game),
-                    ui::MenuOption::LoadGame => {
-                        if load_game(&mut game, &mut probe, &mut restore).is_ok() {
-                            game.started = true;
-                            game.mouse_captured = false;
-                        } else {
-                            game.notice = format!("Не удалось загрузить {}", save::SAVE_FILE_NAME);
-                            game.notice_timer = 3.0;
-                        }
-                    }
-                    ui::MenuOption::Credits => game.credits_screen = true,
-                }
-            }
-        }
-        game.paused = false;
         cursor_options.visible = true;
         cursor_options.grab_mode = CursorGrabMode::None;
         return;
     }
 
-    if keys.just_pressed(KeyCode::Escape) {
-        game.paused = !game.paused;
-        game.mouse_captured = !game.paused;
-    }
-    if mouse_buttons.just_pressed(MouseButton::Left) {
-        game.paused = false;
+    if mouse_buttons.just_pressed(MouseButton::Left) && !game.paused {
         game.mouse_captured = true;
+    }
+    if game.paused {
+        game.mouse_captured = false;
     }
     cursor_options.visible = !game.mouse_captured;
     cursor_options.grab_mode = if game.mouse_captured {
@@ -1033,25 +1183,20 @@ fn controls(
         .read()
         .fold(Vec2::ZERO, |delta, event| delta + event.delta);
     if game.mouse_captured && !game.paused {
+        let sensitivity = MOUSE_SENSITIVITY * game.settings.sensitivity;
         if game.driving {
-            game.camera_orbit -= mouse_delta.x * MOUSE_SENSITIVITY;
+            game.camera_orbit -= mouse_delta.x * sensitivity;
         } else {
-            game.camera_yaw -= mouse_delta.x * MOUSE_SENSITIVITY;
+            game.camera_yaw -= mouse_delta.x * sensitivity;
         }
-        game.camera_pitch =
-            (game.camera_pitch - mouse_delta.y * MOUSE_SENSITIVITY).clamp(0.12, 1.05);
+        game.camera_pitch = (game.camera_pitch - mouse_delta.y * sensitivity).clamp(0.12, 1.05);
     }
 
     if keys.just_pressed(KeyCode::KeyB) {
-        game.bloom = !game.bloom;
+        game.settings.bloom = !game.settings.bloom;
+        game.bloom = game.settings.bloom;
     }
     let dt = time.delta_secs().min(0.05);
-    if game.notice_timer > 0.0 {
-        game.notice_timer -= dt;
-        if game.notice_timer <= 0.0 {
-            game.notice.clear();
-        }
-    }
     if keys.just_pressed(KeyCode::F5) {
         let saved = save_game(&game, &world.snapshot).is_ok();
         game.notice = if saved {
@@ -1091,12 +1236,7 @@ fn controls(
                         PLAYER_BODY_RADIUS,
                         &game.buildings,
                     ) && !blocked_by_traffic(&traffic.oriented, *exit, PLAYER_BODY_RADIUS)
-                        && !blocked_by_parked_car(
-                            *exit,
-                            game.car,
-                            game.yaw,
-                            PLAYER_BODY_RADIUS,
-                        )
+                        && !blocked_by_parked_car(*exit, game.car, game.yaw, PLAYER_BODY_RADIUS)
                 }) {
                     game.player = Vec3::new(exit.x, PLAYER_GROUND_Y, exit.z);
                     game.camera_yaw = game.yaw + game.camera_orbit;
@@ -1123,10 +1263,8 @@ fn controls(
         game.player_moving = false;
         let accelerating = keys.pressed(KeyCode::KeyW);
         let braking = keys.pressed(KeyCode::KeyS);
-        let steer_input = vehicle_steering_input(
-            keys.pressed(KeyCode::KeyA),
-            keys.pressed(KeyCode::KeyD),
-        );
+        let steer_input =
+            vehicle_steering_input(keys.pressed(KeyCode::KeyA), keys.pressed(KeyCode::KeyD));
         game.speed = vehicle_speed_step(game.speed, accelerating, braking, dt);
         game.steering = vehicle_steering_step(game.steering, steer_input, dt);
         let speed_ratio = (game.speed.abs() / 24.0).clamp(0.0, 1.0);
@@ -1144,11 +1282,8 @@ fn controls(
             * dt;
         let start = Vec2::new(game.car.x, game.car.z);
         let blockers = vehicle_movement_obstacles(&traffic.oriented);
-        let separated = physics::resolve_body_overlaps(
-            player_vehicle_body(start, game.yaw),
-            &blockers,
-        )
-        .center;
+        let separated =
+            physics::resolve_body_overlaps(player_vehicle_body(start, game.yaw), &blockers).center;
         let moved = physics::move_with_slide(separated, intended, |point| {
             collides_vehicle_with_bodies(point, game.yaw, &game.buildings, &blockers)
         });
@@ -1183,12 +1318,7 @@ fn controls(
         .center;
         let delta = Vec2::new(direction.x, direction.z) * run * dt;
         let moved = physics::move_with_slide(separated, delta, |point| {
-            collides_walking_with_bodies(
-                point,
-                &game.buildings,
-                &blockers,
-                PLAYER_BODY_RADIUS,
-            )
+            collides_walking_with_bodies(point, &game.buildings, &blockers, PLAYER_BODY_RADIUS)
         });
         game.player.x = moved.x;
         game.player.z = moved.y;
@@ -1254,11 +1384,61 @@ fn controls(
     }
 }
 
+fn update_sky(
+    game: Res<Game>,
+    mut sun: Single<(&mut DirectionalLight, &mut Transform), (With<SunLight>, Without<Moon>)>,
+    mut fog: Single<&mut DistanceFog, With<FollowCamera>>,
+    mut stars: Query<&mut Visibility, (With<Star>, Without<Moon>)>,
+    mut moons: Query<
+        (&mut Transform, &mut Visibility),
+        (With<Moon>, Without<Star>, Without<SunLight>),
+    >,
+) {
+    let daylight = daylight_factor(game.world_time);
+    let dusk = (1.0 - (2.0 * daylight - 1.0).abs()).clamp(0.0, 1.0);
+    let direction = sun_direction(game.world_time);
+    let (light, sun_transform) = &mut *sun;
+    light.illuminance = 240.0 + daylight * daylight * 14_000.0;
+    light.color = Color::srgb(
+        (0.55 + daylight * 0.30 + dusk * 0.34).min(1.0),
+        (0.58 + daylight * 0.33 + dusk * 0.12).min(1.0),
+        (0.74 + daylight * 0.22 - dusk * 0.28).clamp(0.28, 1.0),
+    );
+    **sun_transform =
+        Transform::from_translation(direction * 120.0).looking_at(Vec3::ZERO, Vec3::Y);
+    fog.color = Color::srgb(
+        0.018 + daylight * 0.022,
+        0.030 + daylight * 0.036,
+        0.060 + daylight * 0.048,
+    );
+    fog.directional_light_color = Color::srgba(
+        0.28 + daylight * 0.12,
+        0.42 + daylight * 0.16,
+        0.72 + daylight * 0.10,
+        0.18,
+    );
+    let night = daylight < 0.45;
+    for mut visibility in &mut stars {
+        *visibility = if night {
+            Visibility::Visible
+        } else {
+            Visibility::Hidden
+        };
+    }
+    for (mut moon_transform, mut visibility) in &mut moons {
+        *visibility = if night {
+            Visibility::Visible
+        } else {
+            Visibility::Hidden
+        };
+        moon_transform.translation = -direction * 720.0;
+    }
+}
+
 fn update_world(
     mut game: ResMut<Game>,
     time: Res<Time>,
-    mut sun: Single<&mut DirectionalLight, With<SunLight>>,
-    mut fog: Single<&mut DistanceFog, With<FollowCamera>>,
+    real: Res<Time<Real>>,
     mut players: Query<
         (&mut Transform, &mut Visibility, &mut PlayerVisual),
         (
@@ -1281,7 +1461,7 @@ fn update_world(
         ),
     >,
     mut cameras: Query<
-        (Entity, &mut Transform, Option<&Bloom>),
+        (Entity, &mut Transform, &mut Projection, Option<&Bloom>),
         (
             With<FollowCamera>,
             Without<PlayerVisual>,
@@ -1308,44 +1488,10 @@ fn update_world(
             Without<MissionMarker>,
         ),
     >,
-    mut stars: Query<
-        &mut Visibility,
-        (
-            With<Star>,
-            Without<PlayerVisual>,
-            Without<MissionMarker>,
-        ),
-    >,
     mut commands: Commands,
 ) {
     let elapsed_secs = time.elapsed_secs();
     let dt = time.delta_secs().min(0.05);
-    let daylight = daylight_factor(game.world_time);
-    let dusk = (1.0 - (2.0 * daylight - 1.0).abs()).clamp(0.0, 1.0);
-    sun.illuminance = 240.0 + daylight * daylight * 14_000.0;
-    sun.color = Color::srgb(
-        (0.55 + daylight * 0.30 + dusk * 0.34).min(1.0),
-        (0.58 + daylight * 0.33 + dusk * 0.12).min(1.0),
-        (0.74 + daylight * 0.22 - dusk * 0.28).clamp(0.28, 1.0),
-    );
-    fog.color = Color::srgb(
-        0.018 + daylight * 0.022,
-        0.030 + daylight * 0.036,
-        0.060 + daylight * 0.048,
-    );
-    fog.directional_light_color = Color::srgba(
-        0.28 + daylight * 0.12,
-        0.42 + daylight * 0.16,
-        0.72 + daylight * 0.10,
-        0.18,
-    );
-    for mut visibility in &mut stars {
-        *visibility = if daylight < 0.45 {
-            Visibility::Visible
-        } else {
-            Visibility::Hidden
-        };
-    }
     game.world_time = advance_clock(game.world_time, dt);
     let walking = game.player_moving && !game.driving;
     let step_rate = if game.player_running { 12.0 } else { 7.0 };
@@ -1401,24 +1547,47 @@ fn update_world(
             *visibility = Visibility::Hidden;
         }
     }
-    let target = if game.driving { game.car } else { game.player };
-    let camera_yaw = if game.driving {
+    let menu_view = !game.started;
+    let target = if menu_view {
+        Vec3::new(0.0, 10.0, 24.0)
+    } else if game.driving {
+        game.car
+    } else {
+        game.player
+    };
+    let camera_yaw = if menu_view {
+        (real.elapsed_secs() * 0.055).rem_euclid(std::f32::consts::TAU)
+    } else if game.driving {
         game.yaw + game.camera_orbit
     } else {
         game.camera_yaw
     };
-    let radius = if game.driving { 14.0 } else { 12.0 };
-    let pitch = game.camera_pitch;
+    let radius = if menu_view {
+        165.0
+    } else if game.driving {
+        14.0
+    } else {
+        12.0
+    };
+    let pitch = if menu_view { 0.42 } else { game.camera_pitch };
     let offset = Vec3::new(
         camera_yaw.sin() * pitch.cos(),
         pitch.sin(),
         camera_yaw.cos() * pitch.cos(),
     ) * radius;
     let desired = target + offset;
-    for (entity, mut camera, bloom) in &mut cameras {
-        let blend = (time.delta_secs() * 4.0).clamp(0.0, 1.0);
+    for (entity, mut camera, mut projection, bloom) in &mut cameras {
+        let blend = (real.delta_secs() * 4.0).clamp(0.0, 1.0);
         camera.translation = camera.translation.lerp(desired, blend);
         camera.look_at(target, Vec3::Y);
+        if let Projection::Perspective(perspective) = projection.as_mut() {
+            let target_fov = if menu_view {
+                0.82
+            } else {
+                camera_fov(game.speed)
+            };
+            perspective.fov += (target_fov - perspective.fov) * blend;
+        }
         if game.bloom && bloom.is_none() {
             commands.entity(entity).insert(Bloom::NATURAL);
         } else if !game.bloom && bloom.is_some() {
@@ -1427,75 +1596,20 @@ fn update_world(
     }
 }
 
-fn update_hud(
-    game: Res<Game>,
-    wanted: Res<city_life::WantedState>,
-    probe: Res<city_life::PlayerProbe>,
-    mut labels: Query<&mut Text, With<ui::Hud>>,
+fn update_wheels(
+    mut game: ResMut<Game>,
+    time: Res<Time>,
+    mut wheels: Query<(&mut Transform, &WheelSpin)>,
 ) {
-    if !game.started {
-        let menu = ui::main_menu_text(game.menu_index, game.credits_screen, &game.notice);
-        for mut text in &mut labels {
-            text.0 = menu.clone();
-        }
-        return;
-    }
-    let position = if game.driving { game.car } else { game.player };
-    let target = mission_target(game.stage, game.credits);
-    let distance = Vec2::new(position.x - target.x, position.z - target.z).length();
-    let objective = format!(
-        "Маршрут «{}»: точка {}/{} • {:.0} м",
-        mission_name(game.credits),
-        game.stage + 1,
-        OBJECTIVES.len(),
-        distance
-    );
-    let mode = if game.paused {
-        "ПАУЗА — Esc или ЛКМ, чтобы продолжить"
-    } else if game.driving {
-        "ЗА РУЛЁМ"
-    } else {
-        "ПЕШКОМ"
-    };
-    let state = format!(
-        "{} • розыск: {} • {}",
-        mode,
-        "★".repeat(wanted.level as usize),
-        clock_label(game.world_time)
-    );
-    let interaction = if game.driving {
-        if game.speed.abs() < 2.0 {
-            "E: выйти из машины"
-        } else {
-            "Сбавь скорость и нажми E, чтобы выйти"
-        }
-    } else if game.player.distance(game.car) < 4.5 {
-        "E: сесть в машину"
-    } else {
-        "Подойди к бирюзовой машине, чтобы сесть"
-    };
-    let speed = if game.driving {
-        format!("Скорость: {:.1} м/с", game.speed.abs())
-    } else {
-        String::new()
-    };
-    let mouse_hint = if game.mouse_captured {
-        "Камера: мышь • Esc: пауза • F: удар • Shift: бег"
-    } else {
-        "ЛКМ: захватить мышь и управлять камерой"
-    };
-    let content = ui::compose_hud(
-        &objective,
-        game.credits,
-        probe.health,
-        &state,
-        interaction,
-        &speed,
-        mouse_hint,
-        &game.notice,
-    );
-    for mut text in &mut labels {
-        text.0 = content.clone();
+    let dt = time.delta_secs().min(0.05);
+    game.wheel_spin = (game.wheel_spin + game.speed / 0.36 * dt).rem_euclid(std::f32::consts::TAU);
+    let spin = game.wheel_spin;
+    let steering = game.steering;
+    for (mut transform, wheel) in &mut wheels {
+        let steer_yaw = if wheel.front { steering * 0.55 } else { 0.0 };
+        transform.rotation = Quat::from_rotation_y(steer_yaw)
+            * Quat::from_rotation_x(spin)
+            * Quat::from_rotation_z(std::f32::consts::FRAC_PI_2);
     }
 }
 
@@ -1529,21 +1643,57 @@ mod tests {
         assert!(crossed.y > NORTH_WATER_START - 1.0);
         assert!(crossed.y <= NORTH_WATER_START - PLAYER_BODY_RADIUS + 0.01);
         assert!(!collides(crossed, PLAYER_BODY_RADIUS, &[]));
-        assert!(collides(Vec2::new(0.0, NORTH_WATER_START + 1.0), PLAYER_BODY_RADIUS, &[]));
+        assert!(collides(
+            Vec2::new(0.0, NORTH_WATER_START + 1.0),
+            PLAYER_BODY_RADIUS,
+            &[]
+        ));
     }
 
     #[test]
-    fn car_crosses_the_full_beach_but_stops_before_water() {
-        let start = Vec2::new(0.0, NORTH_BEACH_START - 1.0);
-        let crossed = physics::move_with_slide(
-            start,
-            Vec2::new(0.0, NORTH_WATER_START + 20.0 - start.y),
-            |point| collides_vehicle(point, 0.0, &[]),
-        );
-        assert!(crossed.y > NORTH_WATER_START - physics::VEHICLE_HALF_LENGTH - 1.0);
-        assert!(crossed.y <= NORTH_WATER_START - physics::VEHICLE_HALF_LENGTH + 0.01);
-        assert!(!collides_vehicle(crossed, 0.0, &[]));
-        assert!(collides_vehicle(Vec2::new(0.0, NORTH_WATER_START + 1.0), 0.0, &[]));
+    fn car_stops_at_the_sand_line_and_never_enters_the_beach() {
+        let start = Vec2::new(0.0, NORTH_BEACH_START - 8.0);
+        let blocked = physics::move_with_slide(start, Vec2::new(0.0, 60.0), |point| {
+            collides_vehicle(point, 0.0, &[])
+        });
+        assert!(blocked.y <= NORTH_BEACH_START - physics::VEHICLE_HALF_LENGTH + 0.01);
+        assert!(!collides_vehicle(blocked, 0.0, &[]));
+        assert!(collides_vehicle(
+            Vec2::new(0.0, NORTH_BEACH_START + 1.0),
+            0.0,
+            &[]
+        ));
+        assert!(collides_vehicle(
+            Vec2::new(0.0, NORTH_WATER_START),
+            0.0,
+            &[]
+        ));
+    }
+
+    #[test]
+    fn beach_is_one_third_of_its_previous_width() {
+        assert!((NORTH_BEACH_WIDTH - 340.0 / 3.0).abs() < 1.0e-3);
+        assert!((NORTH_WATER_START - NORTH_BEACH_START - NORTH_BEACH_WIDTH).abs() < 1.0e-3);
+    }
+
+    #[test]
+    fn sun_arcs_from_horizon_to_horizon_over_the_day_cycle() {
+        let noon = sun_direction(0.5);
+        let midnight = sun_direction(0.0);
+        let sunrise = sun_direction(0.25);
+        let sunset = sun_direction(0.75);
+        assert!(noon.y > 0.99);
+        assert!(midnight.y < -0.99);
+        assert!(sunrise.y.abs() < 1.0e-3);
+        assert!(sunset.y.abs() < 1.0e-3);
+        assert!(sunrise.x > 0.0 && sunset.x < 0.0);
+    }
+
+    #[test]
+    fn camera_fov_widens_with_speed() {
+        assert!((camera_fov(0.0) - 0.88).abs() < 1.0e-5);
+        assert!((camera_fov(24.0) - 1.04).abs() < 1.0e-5);
+        assert!(camera_fov(12.0) > camera_fov(0.0));
     }
 
     #[test]
@@ -1666,7 +1816,11 @@ mod tests {
         let bodies = [car, pedestrian];
         assert!(blocked_by_traffic(&bodies, Vec3::new(5.0, 0.0, 0.0), 0.45));
         assert!(blocked_by_traffic(&bodies, Vec3::new(12.0, 0.0, 0.0), 0.45));
-        assert!(!blocked_by_traffic(&bodies, Vec3::new(12.0, 0.0, 2.0), 0.45));
+        assert!(!blocked_by_traffic(
+            &bodies,
+            Vec3::new(12.0, 0.0, 2.0),
+            0.45
+        ));
     }
 
     #[test]
@@ -1682,10 +1836,7 @@ mod tests {
 
     #[test]
     fn player_vehicle_and_walking_contacts_use_obb_not_circle_radius() {
-        let parallel_car = physics::Body::vehicle(
-            Vec2::new(2.0, 0.0),
-            std::f32::consts::FRAC_PI_2,
-        );
+        let parallel_car = physics::Body::vehicle(Vec2::new(2.0, 0.0), std::f32::consts::FRAC_PI_2);
         assert!(!vehicle_overlaps_any(Vec2::ZERO, 0.0, &[parallel_car]));
         assert!(vehicle_overlaps_any(
             Vec2::ZERO,

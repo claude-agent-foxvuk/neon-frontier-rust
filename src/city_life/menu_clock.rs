@@ -6,7 +6,10 @@ pub(super) fn pause_menu_clock(
     mut virtual_time: ResMut<Time<Virtual>>,
     mut default_time: ResMut<Time>,
 ) {
-    if game.as_ref().is_some_and(|game| !game.started) {
+    let frozen = game
+        .as_ref()
+        .is_some_and(|game| !game.started || game.paused);
+    if frozen {
         if !virtual_time.is_paused() {
             virtual_time.pause();
         }
@@ -47,5 +50,12 @@ mod tests {
             .expect("starting a new game resumes virtual time");
 
         assert!(!world.resource::<Time<Virtual>>().is_paused());
+
+        world.resource_mut::<crate::Game>().paused = true;
+        world
+            .run_system_once(pause_menu_clock)
+            .expect("the pause menu freezes the game clocks");
+        assert!(world.resource::<Time<Virtual>>().is_paused());
+        assert_eq!(world.resource::<Time<Virtual>>().delta(), Duration::ZERO);
     }
 }

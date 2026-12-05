@@ -162,7 +162,7 @@ fn live_citizen_path_and_knockback_stop_before_water() {
 }
 
 #[test]
-fn live_npc_traffic_stops_before_north_water() {
+fn live_npc_traffic_stops_before_the_sand_and_north_water() {
     let mut world = World::new();
     let mut time = Time::<()>::default();
     time.advance_by(Duration::from_millis(50));
@@ -181,7 +181,7 @@ fn live_npc_traffic_stops_before_north_water() {
     world.init_resource::<WorldRestore>();
 
     world.spawn((
-        Transform::from_xyz(0.0, 0.48, 507.5),
+        Transform::from_xyz(0.0, 0.48, crate::NORTH_BEACH_START - 10.0),
         TrafficCar {
             speed: 20.0,
             direction: 1.0,
@@ -194,11 +194,18 @@ fn live_npc_traffic_stops_before_north_water() {
 
     world
         .run_system_once(simulate_city_life)
-        .expect("live traffic cannot enter the north water");
+        .expect("live traffic cannot enter the beach or the north water");
 
     let mut query = world.query_filtered::<(&Transform, &TrafficCar), With<TrafficCar>>();
     let (transform, car) = query.single(&world).expect("one traffic car remains");
     let body = traffic_vehicle_body(transform, car.along_x, car.direction);
     assert!(!vehicle_city_collision(body.center, body.yaw));
-    assert!(body.center.y + crate::physics::VEHICLE_HALF_LENGTH <= crate::NORTH_WATER_START + 0.01);
+    assert!(
+        body.center.y + crate::physics::VEHICLE_HALF_LENGTH
+            <= crate::NORTH_BEACH_START + 0.01
+    );
+    assert!(
+        body.center.y + crate::physics::VEHICLE_HALF_LENGTH
+            <= crate::NORTH_WATER_START + 0.01
+    );
 }

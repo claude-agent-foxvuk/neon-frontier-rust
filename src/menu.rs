@@ -1,0 +1,975 @@
+use bevy::picking::events::{PointerClick, PointerOver};
+use bevy::picking::hover::Hovered;
+use bevy::prelude::*;
+
+use crate::city_life::{PlayerProbe, WantedState, WorldRestore, WorldState};
+use crate::ui::{
+    self, ACCENT_AMBER, ACCENT_CYAN, ACCENT_MAGENTA, BUTTON_BG, BUTTON_BG_DOWN, BUTTON_BG_HOVER,
+    MenuAction, MenuCommand, MenuScreen, PANEL_BG, PANEL_BORDER, ScreenEntry, SettingsRow,
+    TEXT_PRIMARY, TEXT_SECONDARY, back_target, entry_hint, entry_label, menu_subtitle, menu_title,
+    minimap_point, minimap_rect_color, minimap_rects, move_selection,
+};
+use crate::{Game, OBJECTIVES, load_game, mission_target, reset_run, save_game};
+
+const MENU_PANEL_WIDTH: f32 = 440.0;
+const MENU_BUTTON_HEIGHT: f32 = 46.0;
+const MENU_BUTTON_GAP: f32 = 8.0;
+
+#[derive(Component)]
+pub struct MenuRoot;
+
+#[derive(Component)]
+pub struct HudRoot;
+
+#[derive(Component, Clone, Copy)]
+struct MenuEntryTag {
+    index: usize,
+    action: MenuAction,
+    setting: Option<SettingsRow>,
+    direction: i32,
+}
+
+#[derive(Component, Clone, Copy)]
+struct MenuRowVisual {
+    index: usize,
+}
+
+#[derive(Component, Clone, Copy)]
+struct MenuValueText {
+    row: SettingsRow,
+}
+
+#[derive(Component)]
+struct MenuHintText;
+
+#[derive(Component)]
+struct MenuNoticeText;
+
+#[derive(Component, Clone, Copy)]
+enum HudSlot {
+    Objective,
+    Distance,
+    Credits,
+    Health,
+    WantedStars,
+    WantedCaption,
+    Clock,
+    Mode,
+    Speed,
+    Prompt,
+    Notice,
+    Help,
+}
+
+#[derive(Component, Clone, Copy)]
+enum HudFill {
+    Health,
+    Mission,
+    Speed,
+}
+
+#[derive(Component)]
+struct HudSpeedPanel;
+
+#[derive(Component)]
+struct HudNoticePanel;
+
+#[derive(Component, Clone, Copy)]
+struct MiniDot {
+    objective: bool,
+}
+
+#[derive(Resource, Default)]
+struct InterfaceState {
+    built_screen: Option<MenuScreen>,
+    menu_root: Option<Entity>,
+    hud_root: Option<Entity>,
+    hud_visible: bool,
+    menu_visible: bool,
+}
+
+pub struct InterfacePlugin;
+
+impl Plugin for InterfacePlugin {
+    fn build(&self, app: &mut App) {
+        app.init_resource::<InterfaceState>()
+            .add_systems(Startup, setup_interface)
+            .add_systems(
+                Update,
+                (menu_input, build_interface, style_menu, update_hud_panels)
+                    .chain()
+                    .after(crate::controls),
+            )
+            .add_observer(on_entry_pointer_click)
+            .add_observer(on_entry_pointer_over);
+    }
+}
+
+fn active_screen(game: &Game) -> Option<MenuScreen> {
+    if game.started && !game.paused {
+        None
+    } else {
+        Some(game.menu_screen)
+    }
+}
+
+fn full_screen_node() -> Node {
+    Node {
+        position_type: PositionType::Absolute,
+        width: Val::Percent(100.0),
+        height: Val::Percent(100.0),
+        justify_content: JustifyContent::Center,
+        align_items: AlignItems::Center,
+        flex_direction: FlexDirection::Column,
+        ..default()
+    }
+}
+
+fn card_node(width: f32) -> Node {
+    Node {
+        border_radius: BorderRadius::all(px(14.0)),
+        width: px(width),
+        padding: UiRect::all(px(24.0)),
+        border: UiRect::all(px(1.0)),
+        row_gap: px(10.0),
+        flex_direction: FlexDirection::Column,
+        align_items: AlignItems::Stretch,
+        ..default()
+    }
+}
+
+fn text_row(label: &str, size: f32, color: Color) -> (Text, TextFont, TextColor, Node) {
+    (
+        Text::new(label.to_string()),
+        ui::font(size),
+        TextColor(color),
+        Node {
+            width: Val::Percent(100.0),
+            ..default()
+        },
+    )
+}
+
+fn bar_track() -> Node {
+    Node {
+        border_radius: BorderRadius::all(px(4.0)),
+        width: Val::Percent(100.0),
+        height: px(7.0),
+        border: UiRect::all(px(1.0)),
+        ..default()
+    }
+}
+
+fn bar_fill(width_percent: f32, color: Color) -> (Node, BackgroundColor) {
+    (
+        Node {
+            width: Val::Percent(width_percent),
+            height: Val::Percent(100.0),
+            ..default()
+        },
+        BackgroundColor(color),
+    )
+}
+
+fn setup_interface(mut commands: Commands, mut state: ResMut<InterfaceState>) {
+    let menu_root = commands
+        .spawn((full_screen_node(), Visibility::Hidden, MenuRoot))
+        .id();
+    let hud_root = commands
+        .spawn((
+            Node {
+                position_type: PositionType::Absolute,
+                width: Val::Percent(100.0),
+                height: Val::Percent(100.0),
+                padding: UiRect::all(px(18.0)),
+                justify_content: JustifyContent::SpaceBetween,
+                flex_direction: FlexDirection::Column,
+                ..default()
+            },
+            Visibility::Hidden,
+            HudRoot,
+        ))
+        .id();
+    state.menu_root = Some(menu_root);
+    state.hud_root = Some(hud_root);
+    build_hud_tree(&mut commands, hud_root);
+}
+
+fn build_hud_tree(commands: &mut Commands, root: Entity) {
+    commands.entity(root).with_children(|screen| {
+        screen
+            .spawn(Node {
+                width: Val::Percent(100.0),
+                justify_content: JustifyContent::SpaceBetween,
+                align_items: AlignItems::FlexStart,
+                flex_direction: FlexDirection::Row,
+                ..default()
+            })
+            .with_children(|top| {
+                top.spawn((
+                    card_node(312.0),
+                    BackgroundColor(PANEL_BG),
+                    BorderColor::all(PANEL_BORDER),
+                ))
+                .with_children(|left| {
+                    left.spawn(text_row("", 18.0, ACCENT_CYAN))
+                        .insert(HudSlot::Objective);
+                    left.spawn(text_row("", 14.0, TEXT_SECONDARY))
+                        .insert(HudSlot::Distance);
+                    left.spawn((
+                        bar_track(),
+                        BackgroundColor(Color::srgba(0.05, 0.10, 0.17, 0.9)),
+                        BorderColor::all(Color::srgba(0.30, 0.48, 0.62, 0.4)),
+                    ))
+                    .with_children(|track| {
+                        track
+                            .spawn(bar_fill(0.0, ACCENT_AMBER))
+                            .insert(HudFill::Mission);
+                    });
+                    left.spawn(text_row("", 12.0, TEXT_SECONDARY))
+                        .insert(HudSlot::Help);
+                    left.spawn(text_row("", 15.0, TEXT_PRIMARY))
+                        .insert(HudSlot::Credits);
+                    left.spawn((
+                        bar_track(),
+                        BackgroundColor(Color::srgba(0.10, 0.05, 0.07, 0.9)),
+                        BorderColor::all(Color::srgba(0.55, 0.30, 0.32, 0.45)),
+                    ))
+                    .with_children(|track| {
+                        track
+                            .spawn(bar_fill(100.0, Color::srgb(0.24, 0.82, 0.45)))
+                            .insert(HudFill::Health);
+                    });
+                    left.spawn(text_row("", 13.0, TEXT_SECONDARY))
+                        .insert(HudSlot::Health);
+                });
+
+                top.spawn(Node {
+                    width: px(360.0),
+                    flex_direction: FlexDirection::Column,
+                    align_items: AlignItems::Center,
+                    row_gap: px(10.0),
+                    ..default()
+                })
+                .with_children(|center| {
+                    center
+                        .spawn((
+                            Node {
+                                border_radius: BorderRadius::all(px(10.0)),
+                                padding: UiRect::axes(px(18.0), px(10.0)),
+                                border: UiRect::all(px(1.0)),
+                                ..default()
+                            },
+                            BackgroundColor(Color::srgba(0.02, 0.05, 0.10, 0.78)),
+                            BorderColor::all(Color::srgba(0.95, 0.62, 0.20, 0.35)),
+                            Visibility::Hidden,
+                            HudNoticePanel,
+                        ))
+                        .with_children(|notice_panel| {
+                            notice_panel
+                                .spawn(text_row("", 15.0, ACCENT_AMBER))
+                                .insert(HudSlot::Notice);
+                        });
+                    center
+                        .spawn((
+                            Node {
+                                border_radius: BorderRadius::all(px(10.0)),
+                                padding: UiRect::axes(px(18.0), px(10.0)),
+                                border: UiRect::all(px(1.0)),
+                                ..default()
+                            },
+                            BackgroundColor(Color::srgba(0.03, 0.08, 0.14, 0.82)),
+                            BorderColor::all(Color::srgba(0.29, 0.86, 1.0, 0.35)),
+                        ))
+                        .with_children(|prompt_panel| {
+                            prompt_panel
+                                .spawn(text_row("", 15.0, ACCENT_CYAN))
+                                .insert(HudSlot::Prompt);
+                        });
+                });
+
+                top.spawn((
+                    card_node(238.0),
+                    BackgroundColor(PANEL_BG),
+                    BorderColor::all(PANEL_BORDER),
+                ))
+                .with_children(|right| {
+                    right
+                        .spawn(text_row("", 22.0, ACCENT_AMBER))
+                        .insert(HudSlot::WantedStars);
+                    right
+                        .spawn(text_row("", 12.0, TEXT_SECONDARY))
+                        .insert(HudSlot::WantedCaption);
+                    right
+                        .spawn(text_row("", 15.0, TEXT_PRIMARY))
+                        .insert(HudSlot::Clock);
+                    right
+                        .spawn(text_row("", 13.0, ACCENT_CYAN))
+                        .insert(HudSlot::Mode);
+                });
+            });
+
+        screen
+            .spawn(Node {
+                width: Val::Percent(100.0),
+                justify_content: JustifyContent::SpaceBetween,
+                align_items: AlignItems::FlexEnd,
+                flex_direction: FlexDirection::Row,
+                ..default()
+            })
+            .with_children(|bottom| {
+                bottom
+                    .spawn((
+                        Node {
+                            width: px(330.0),
+                            padding: UiRect::axes(px(14.0), px(10.0)),
+                            border: UiRect::all(px(1.0)),
+                            border_radius: BorderRadius::all(px(12.0)),
+                            ..default()
+                        },
+                        BackgroundColor(Color::srgba(0.02, 0.05, 0.10, 0.72)),
+                        BorderColor::all(Color::srgba(0.22, 0.62, 0.86, 0.30)),
+                    ))
+                    .with_children(|hint| {
+                        hint.spawn(text_row(
+                            "WASD — движение • Shift — бег • Space — прыжок\n\
+                             F — удар • E — машина • F5/F9 — сохранение • Esc — пауза",
+                            12.0,
+                            TEXT_SECONDARY,
+                        ));
+                    });
+                bottom
+                    .spawn(Node {
+                        width: px(300.0),
+                        flex_direction: FlexDirection::Column,
+                        align_items: AlignItems::Center,
+                        ..default()
+                    })
+                    .with_children(|center| {
+                        center
+                            .spawn((
+                                Node {
+                                    border_radius: BorderRadius::all(px(12.0)),
+                                    width: px(300.0),
+                                    padding: UiRect::axes(px(0.0), px(10.0)),
+                                    border: UiRect::all(px(1.0)),
+                                    flex_direction: FlexDirection::Column,
+                                    align_items: AlignItems::Center,
+                                    row_gap: px(6.0),
+                                    ..default()
+                                },
+                                BackgroundColor(Color::srgba(0.02, 0.05, 0.10, 0.82)),
+                                BorderColor::all(PANEL_BORDER),
+                                Visibility::Hidden,
+                                HudSpeedPanel,
+                            ))
+                            .with_children(|panel| {
+                                panel
+                                    .spawn(text_row("", 26.0, TEXT_PRIMARY))
+                                    .insert(HudSlot::Speed);
+                                panel
+                                    .spawn((
+                                        bar_track(),
+                                        BackgroundColor(Color::srgba(0.05, 0.10, 0.17, 0.9)),
+                                    ))
+                                    .with_children(|track| {
+                                        track
+                                            .spawn(bar_fill(0.0, ACCENT_MAGENTA))
+                                            .insert(HudFill::Speed);
+                                    });
+                            });
+                    });
+
+                bottom
+                    .spawn((
+                        Node {
+                            border_radius: BorderRadius::all(px(12.0)),
+                            width: px(ui::MINIMAP_SIZE + 16.0),
+                            height: px(ui::MINIMAP_SIZE + 16.0),
+                            padding: UiRect::all(px(8.0)),
+                            border: UiRect::all(px(1.0)),
+                            ..default()
+                        },
+                        BackgroundColor(PANEL_BG),
+                        BorderColor::all(PANEL_BORDER),
+                    ))
+                    .with_children(|map| {
+                        map.spawn(Node {
+                            width: px(ui::MINIMAP_SIZE),
+                            height: px(ui::MINIMAP_SIZE),
+                            position_type: PositionType::Relative,
+                            overflow: Overflow::clip(),
+                            border: UiRect::all(px(1.0)),
+                            ..default()
+                        })
+                        .with_children(|canvas| {
+                            for rect in minimap_rects() {
+                                canvas.spawn((
+                                    Node {
+                                        position_type: PositionType::Absolute,
+                                        left: px(rect.x),
+                                        top: px(rect.y),
+                                        width: px(rect.w),
+                                        height: px(rect.h),
+                                        ..default()
+                                    },
+                                    BackgroundColor(minimap_rect_color(rect.kind)),
+                                ));
+                            }
+                            for objective in [false, true] {
+                                canvas.spawn((
+                                    Node {
+                                        border_radius: BorderRadius::all(px(5.0)),
+                                        position_type: PositionType::Absolute,
+                                        left: px(0.0),
+                                        top: px(0.0),
+                                        width: px(10.0),
+                                        height: px(10.0),
+                                        ..default()
+                                    },
+                                    BackgroundColor(if objective {
+                                        ACCENT_CYAN
+                                    } else {
+                                        ACCENT_MAGENTA
+                                    }),
+                                    MiniDot { objective },
+                                ));
+                            }
+                        });
+                    });
+            });
+    });
+}
+
+fn build_menu_tree(commands: &mut Commands, root: Entity, game: &Game) {
+    let screen = game.menu_screen;
+    let entries = ui::screen_entries(screen);
+    commands.entity(root).with_children(|menu| {
+        menu.spawn((
+            card_node(MENU_PANEL_WIDTH),
+            BackgroundColor(PANEL_BG),
+            BorderColor::all(PANEL_BORDER),
+        ))
+        .with_children(|panel| {
+            panel.spawn(text_row(menu_title(screen), 34.0, ACCENT_CYAN));
+            if !matches!(screen, MenuScreen::Controls | MenuScreen::Credits) {
+                panel.spawn(text_row(menu_subtitle(screen), 13.0, TEXT_SECONDARY));
+            }
+            panel
+                .spawn(Node {
+                    width: Val::Percent(100.0),
+                    row_gap: px(MENU_BUTTON_GAP),
+                    flex_direction: FlexDirection::Column,
+                    ..default()
+                })
+                .with_children(|list| {
+                    for (index, entry) in entries.iter().enumerate() {
+                        spawn_menu_entry(list, index, entry);
+                    }
+                });
+            panel
+                .spawn(text_row("", 13.0, TEXT_SECONDARY))
+                .insert(MenuHintText);
+            panel
+                .spawn(text_row("", 13.0, ACCENT_AMBER))
+                .insert(MenuNoticeText);
+            panel.spawn(text_row(
+                "↑ ↓ — выбор • Enter — подтвердить • Esc — назад",
+                12.0,
+                TEXT_SECONDARY,
+            ));
+            panel.spawn(text_row(ui::SHORT_CREDITS, 11.0, TEXT_SECONDARY));
+        });
+
+        if matches!(screen, MenuScreen::Controls | MenuScreen::Credits) {
+            menu.spawn((
+                card_node(MENU_PANEL_WIDTH + 240.0),
+                BackgroundColor(PANEL_BG),
+                BorderColor::all(PANEL_BORDER),
+            ))
+            .with_children(|body| {
+                body.spawn(text_row(menu_subtitle(screen), 14.0, TEXT_PRIMARY));
+            });
+        }
+    });
+}
+
+fn spawn_menu_entry(list: &mut ChildSpawnerCommands, index: usize, entry: &ScreenEntry) {
+    let is_setting = matches!(entry, ScreenEntry::Setting(_));
+    let action = match entry {
+        ScreenEntry::Action(item) => item.action,
+        ScreenEntry::Setting(_) => MenuAction::ValueNext,
+    };
+    let setting = match entry {
+        ScreenEntry::Action(_) => None,
+        ScreenEntry::Setting(row) => Some(*row),
+    };
+    list.spawn((
+        Node {
+            border_radius: BorderRadius::all(px(10.0)),
+            width: Val::Percent(100.0),
+            height: px(MENU_BUTTON_HEIGHT),
+            padding: UiRect::axes(px(16.0), px(0.0)),
+            border: UiRect::all(px(1.0)),
+            justify_content: JustifyContent::SpaceBetween,
+            align_items: AlignItems::Center,
+            flex_direction: FlexDirection::Row,
+            column_gap: px(10.0),
+            ..default()
+        },
+        BackgroundColor(BUTTON_BG),
+        BorderColor::all(PANEL_BORDER),
+        Hovered(false),
+        MenuRowVisual { index },
+        MenuEntryTag {
+            index,
+            action,
+            setting,
+            direction: 0,
+        },
+    ))
+    .with_children(|row| {
+        if is_setting {
+            spawn_value_arrow(row, index, setting, -1);
+            row.spawn(Node {
+                flex_grow: 1.0,
+                flex_direction: FlexDirection::Column,
+                ..default()
+            })
+            .with_children(|labels| {
+                if let ScreenEntry::Action(item) = entry {
+                    labels.spawn(text_row(&item.label, 18.0, TEXT_PRIMARY));
+                    labels.spawn(text_row(&item.hint, 13.0, TEXT_SECONDARY));
+                } else {
+                    labels.spawn(text_row(&entry_label(entry), 18.0, TEXT_PRIMARY));
+                    labels
+                        .spawn(text_row("", 15.0, ACCENT_AMBER))
+                        .insert(MenuValueText {
+                            row: setting.expect("setting entry"),
+                        });
+                }
+            });
+            spawn_value_arrow(row, index, setting, 1);
+        } else if let ScreenEntry::Action(item) = entry {
+            row.spawn(text_row(&item.label, 18.0, TEXT_PRIMARY));
+            row.spawn(text_row(&item.hint, 13.0, TEXT_SECONDARY));
+        }
+    });
+}
+
+fn spawn_value_arrow(
+    row: &mut ChildSpawnerCommands,
+    index: usize,
+    setting: Option<SettingsRow>,
+    direction: i32,
+) {
+    row.spawn((
+        Node {
+            border_radius: BorderRadius::all(px(6.0)),
+            width: px(30.0),
+            height: px(30.0),
+            justify_content: JustifyContent::Center,
+            align_items: AlignItems::Center,
+            ..default()
+        },
+        BackgroundColor(Color::srgba(0.10, 0.22, 0.34, 0.9)),
+        Hovered(false),
+        MenuEntryTag {
+            index,
+            action: if direction < 0 {
+                MenuAction::ValuePrev
+            } else {
+                MenuAction::ValueNext
+            },
+            setting,
+            direction,
+        },
+    ))
+    .with_children(|arrow| {
+        arrow.spawn(text_row(
+            if direction < 0 { "<" } else { ">" },
+            16.0,
+            TEXT_PRIMARY,
+        ));
+    });
+}
+
+fn menu_input(
+    keys: Res<ButtonInput<KeyCode>>,
+    real: Res<Time<Real>>,
+    mut exit: MessageWriter<AppExit>,
+    mut game: ResMut<Game>,
+    mut probe: ResMut<PlayerProbe>,
+    mut restore: ResMut<WorldRestore>,
+    world: Res<WorldState>,
+) {
+    tick_notice(&mut game, real.delta_secs());
+    let Some(screen) = active_screen(&game) else {
+        game.pending_action = None;
+        game.pending_adjust = None;
+        if keys.just_pressed(KeyCode::Escape) {
+            game.paused = true;
+            game.mouse_captured = false;
+            game.menu_screen = MenuScreen::Paused;
+            game.menu_index = 0;
+        }
+        return;
+    };
+
+    let entries = ui::screen_entries(screen);
+    let len = entries.len();
+    if keys.just_pressed(KeyCode::ArrowUp) || keys.just_pressed(KeyCode::KeyW) {
+        game.menu_index = move_selection(game.menu_index, len, -1);
+    }
+    if keys.just_pressed(KeyCode::ArrowDown) || keys.just_pressed(KeyCode::KeyS) {
+        game.menu_index = move_selection(game.menu_index, len, 1);
+    }
+    let selected = entries
+        .get(game.menu_index.min(len.saturating_sub(1)))
+        .cloned();
+    let mut adjust = game.pending_adjust.take();
+    if let Some(ScreenEntry::Setting(row)) = &selected {
+        if keys.just_pressed(KeyCode::ArrowLeft) || keys.just_pressed(KeyCode::KeyA) {
+            adjust = Some((*row, -1));
+        }
+        if keys.just_pressed(KeyCode::ArrowRight) || keys.just_pressed(KeyCode::KeyD) {
+            adjust = Some((*row, 1));
+        }
+        if keys.just_pressed(KeyCode::Enter) || keys.just_pressed(KeyCode::Space) {
+            adjust = Some((*row, 1));
+        }
+    } else if keys.just_pressed(KeyCode::Enter) || keys.just_pressed(KeyCode::Space) {
+        if let Some(ScreenEntry::Action(item)) = &selected {
+            game.pending_action = Some(item.action);
+        }
+    }
+
+    if keys.just_pressed(KeyCode::Escape) {
+        game.pending_action = Some(match screen {
+            MenuScreen::Paused => MenuAction::Continue,
+            MenuScreen::Main => MenuAction::Continue,
+            _ => MenuAction::Back,
+        });
+    }
+
+    if let Some((row, direction)) = adjust {
+        apply_settings_change(&mut game, row, direction);
+        game.pending_action = None;
+        return;
+    }
+    if let Some(action) = game.pending_action.take() {
+        apply_menu_action(
+            action,
+            screen,
+            &mut game,
+            &mut probe,
+            &mut restore,
+            &world,
+            &mut exit,
+        );
+    }
+}
+
+fn apply_settings_change(game: &mut Game, row: SettingsRow, direction: i32) {
+    ui::adjust_settings(&mut game.settings, row, direction);
+    game.bloom = game.settings.bloom;
+    if row == SettingsRow::TimeOfDay {
+        game.world_time = game.settings.time_of_day.world_time();
+    }
+}
+
+fn apply_menu_action(
+    action: MenuAction,
+    screen: MenuScreen,
+    game: &mut Game,
+    probe: &mut PlayerProbe,
+    restore: &mut WorldRestore,
+    world: &WorldState,
+    exit: &mut MessageWriter<AppExit>,
+) {
+    match ui::activate_action(action) {
+        MenuCommand::NewGame => {
+            reset_run(game);
+            game.menu_index = 0;
+        }
+        MenuCommand::Resume => {
+            game.paused = false;
+            game.menu_index = 0;
+            if game.started {
+                game.mouse_captured = true;
+            }
+        }
+        MenuCommand::Load => {
+            if load_game(game, probe, restore).is_ok() {
+                game.started = true;
+                game.paused = false;
+                game.menu_screen = MenuScreen::Paused;
+                game.menu_index = 0;
+                game.mouse_captured = false;
+            } else {
+                game.notice = format!("Не удалось загрузить {}", crate::save::SAVE_FILE_NAME);
+                game.notice_timer = 3.5;
+            }
+        }
+        MenuCommand::Save => {
+            let saved = save_game(game, &world.snapshot).is_ok();
+            game.notice = if saved {
+                format!("Сохранение записано: {}", crate::save::SAVE_FILE_NAME)
+            } else {
+                "Не удалось записать сохранение".to_string()
+            };
+            game.notice_timer = 3.5;
+        }
+        MenuCommand::Quit => {
+            exit.write(AppExit::Success);
+        }
+        MenuCommand::Screen(next) => {
+            game.menu_screen = next;
+            game.menu_index = 0;
+        }
+        MenuCommand::Back => {
+            if screen == MenuScreen::Paused {
+                game.started = false;
+                game.paused = false;
+                game.mouse_captured = false;
+                game.menu_screen = MenuScreen::Main;
+            } else {
+                game.menu_screen = back_target(screen, game.started);
+            }
+            game.menu_index = 0;
+        }
+        MenuCommand::None => {}
+    }
+}
+
+fn tick_notice(game: &mut Game, dt: f32) {
+    if game.notice_timer > 0.0 {
+        game.notice_timer -= dt.max(0.0);
+        if game.notice_timer <= 0.0 {
+            game.notice.clear();
+        }
+    }
+}
+
+fn on_entry_pointer_click(
+    click: On<PointerClick>,
+    entries: Query<&MenuEntryTag>,
+    mut game: ResMut<Game>,
+) {
+    if let Ok(tag) = entries.get(click.entity) {
+        game.menu_index = tag.index;
+        if tag.direction == 0 {
+            game.pending_action = Some(tag.action);
+        } else if let Some(row) = tag.setting {
+            game.pending_adjust = Some((row, tag.direction));
+        }
+    }
+}
+
+fn on_entry_pointer_over(
+    over: On<PointerOver>,
+    entries: Query<&MenuEntryTag>,
+    mut game: ResMut<Game>,
+) {
+    if let Ok(tag) = entries.get(over.entity) {
+        game.menu_index = tag.index;
+    }
+}
+
+fn build_interface(mut commands: Commands, mut state: ResMut<InterfaceState>, game: Res<Game>) {
+    let desired = active_screen(&game);
+    if state.built_screen != desired {
+        if let Some(root) = state.menu_root {
+            commands.entity(root).despawn_children();
+            if let Some(screen) = desired {
+                build_menu_tree(&mut commands, root, &game);
+                state.built_screen = Some(screen);
+            } else {
+                state.built_screen = None;
+            }
+        }
+    }
+    let menu_visible = desired.is_some();
+    if state.menu_visible != menu_visible {
+        if let Some(root) = state.menu_root {
+            commands.entity(root).insert(if menu_visible {
+                Visibility::Visible
+            } else {
+                Visibility::Hidden
+            });
+        }
+        state.menu_visible = menu_visible;
+    }
+    let hud_visible = game.started;
+    if state.hud_visible != hud_visible {
+        if let Some(root) = state.hud_root {
+            commands.entity(root).insert(if hud_visible {
+                Visibility::Visible
+            } else {
+                Visibility::Hidden
+            });
+        }
+        state.hud_visible = hud_visible;
+    }
+}
+
+fn style_menu(
+    game: Res<Game>,
+    mut rows: Query<
+        (
+            &MenuRowVisual,
+            &mut BackgroundColor,
+            &mut BorderColor,
+            &Hovered,
+        ),
+        Without<MenuValueText>,
+    >,
+    mut value_texts: Query<(&MenuValueText, &mut Text), Without<MenuRowVisual>>,
+    mut hints: Query<
+        &mut Text,
+        (
+            With<MenuHintText>,
+            Without<MenuValueText>,
+            Without<MenuRowVisual>,
+        ),
+    >,
+    mut notices: Query<
+        &mut Text,
+        (
+            With<MenuNoticeText>,
+            Without<MenuValueText>,
+            Without<MenuRowVisual>,
+            Without<MenuHintText>,
+        ),
+    >,
+) {
+    let entries = ui::screen_entries(game.menu_screen);
+    let settings = game.settings;
+    for (row, mut background, mut border, hovered) in &mut rows {
+        let selected = row.index == game.menu_index;
+        let hot = hovered.get() || selected;
+        *background = BackgroundColor(if selected {
+            BUTTON_BG_DOWN
+        } else if hot {
+            BUTTON_BG_HOVER
+        } else {
+            BUTTON_BG
+        });
+        *border = BorderColor::all(if selected { ACCENT_CYAN } else { PANEL_BORDER });
+    }
+    for (value_text, mut text) in &mut value_texts {
+        text.0 = ui::settings_row_value(value_text.row, &settings);
+    }
+    for mut hint in &mut hints {
+        hint.0 = entries
+            .get(game.menu_index.min(entries.len().saturating_sub(1)))
+            .map(|entry| entry_hint(entry, &settings))
+            .unwrap_or_default();
+    }
+    for mut notice in &mut notices {
+        notice.0 = game.notice.clone();
+    }
+}
+
+fn update_hud_panels(
+    game: Res<Game>,
+    wanted: Res<WantedState>,
+    probe: Res<PlayerProbe>,
+    mut slots: Query<(&HudSlot, &mut Text), (Without<MenuHintText>, Without<MenuNoticeText>)>,
+    mut fills: Query<(&HudFill, &mut Node), Without<MiniDot>>,
+    mut speed_panel: Query<
+        (&mut Visibility, &HudSpeedPanel),
+        (Without<MiniDot>, Without<HudNoticePanel>),
+    >,
+    mut notice_panel: Query<
+        &mut Visibility,
+        (
+            With<HudNoticePanel>,
+            Without<HudSpeedPanel>,
+            Without<MiniDot>,
+        ),
+    >,
+    mut dots: Query<
+        (&MiniDot, &mut Node),
+        (
+            Without<HudFill>,
+            Without<HudSpeedPanel>,
+            Without<HudNoticePanel>,
+        ),
+    >,
+) {
+    if !game.started {
+        return;
+    }
+    let position = if game.driving { game.car } else { game.player };
+    let target = mission_target(game.stage, game.credits);
+    let distance = Vec2::new(position.x - target.x, position.z - target.z).length();
+    for (slot, mut text) in &mut slots {
+        text.0 = match slot {
+            HudSlot::Objective => ui::objective_title(
+                crate::mission_name(game.credits),
+                game.stage,
+                OBJECTIVES.len(),
+            ),
+            HudSlot::Distance => ui::objective_distance(distance),
+            HudSlot::Credits => ui::credits_value(game.credits),
+            HudSlot::Health => ui::health_caption(probe.health),
+            HudSlot::WantedStars => ui::wanted_stars(wanted.level),
+            HudSlot::WantedCaption => ui::wanted_caption(wanted.level).to_string(),
+            HudSlot::Clock => {
+                format!(
+                    "{} • {}",
+                    crate::clock_label(game.world_time),
+                    ui::time_period_label(game.world_time)
+                )
+            }
+            HudSlot::Mode => ui::driver_mode_label(game.driving).to_string(),
+            HudSlot::Speed => ui::speed_text(game.speed),
+            HudSlot::Prompt => {
+                if game.paused {
+                    "Пауза — Esc или «Продолжить»".to_string()
+                } else if !game.driving && game.player.distance(game.car) >= 4.5 {
+                    "Подойди к бирюзовой машине, чтобы сесть".to_string()
+                } else {
+                    ui::speed_hint(game.driving, game.speed).to_string()
+                }
+            }
+            HudSlot::Notice => game.notice.clone(),
+            HudSlot::Help => ui::mission_progress_text(game.credits),
+        };
+    }
+    for (fill, mut node) in &mut fills {
+        let percent = match fill {
+            HudFill::Health => ui::health_fill(probe.health) * 100.0,
+            HudFill::Mission => ui::mission_progress_fill(game.credits) * 100.0,
+            HudFill::Speed => ui::speed_fill(game.speed) * 100.0,
+        };
+        node.width = Val::Percent(percent);
+    }
+    for (mut visibility, _) in &mut speed_panel {
+        *visibility = if game.driving {
+            Visibility::Visible
+        } else {
+            Visibility::Hidden
+        };
+    }
+    for mut visibility in &mut notice_panel {
+        *visibility = if game.notice.is_empty() {
+            Visibility::Hidden
+        } else {
+            Visibility::Visible
+        };
+    }
+    for (dot, mut node) in &mut dots {
+        let world = if dot.objective {
+            target
+        } else if game.driving {
+            game.car
+        } else {
+            game.player
+        };
+        let point = minimap_point(Vec2::new(world.x, world.z), ui::MINIMAP_SIZE);
+        node.left = px(point.x - 5.0);
+        node.top = px(point.y - 5.0);
+    }
+}

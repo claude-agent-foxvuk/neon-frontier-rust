@@ -41,7 +41,13 @@ pub fn lot_at_grid(grid_x: i32, grid_z: i32) -> Option<Lot> {
         };
         LotKind::Building { half_x, half_z }
     };
-    Some(Lot { grid_x, grid_z, center_x, center_z, kind })
+    Some(Lot {
+        grid_x,
+        grid_z,
+        center_x,
+        center_z,
+        kind,
+    })
 }
 
 pub fn city_lots() -> Vec<Lot> {
@@ -62,9 +68,7 @@ pub fn lot_at_center(center_x: f32, center_z: f32) -> Option<Lot> {
     let grid_x = (center_x / ROAD_SPACING - 0.5).round() as i32;
     let grid_z = (center_z / ROAD_SPACING - 0.5).round() as i32;
     let lot = lot_at_grid(grid_x, grid_z)?;
-    if (center_x - lot.center_x).abs() > 1.0e-4
-        || (center_z - lot.center_z).abs() > 1.0e-4
-    {
+    if (center_x - lot.center_x).abs() > 1.0e-4 || (center_z - lot.center_z).abs() > 1.0e-4 {
         return None;
     }
     Some(lot)
@@ -86,11 +90,19 @@ mod tests {
     fn one_central_lot_is_reserved_for_the_park() {
         let lots = city_lots();
         assert_eq!(lots.len(), 36);
-        let parks: Vec<_> = lots.iter().filter(|lot| lot.kind == LotKind::Park).collect();
+        let parks: Vec<_> = lots
+            .iter()
+            .filter(|lot| lot.kind == LotKind::Park)
+            .collect();
         assert_eq!(parks.len(), 1);
         assert_eq!((parks[0].grid_x, parks[0].grid_z), PARK_GRID);
         assert_eq!((parks[0].center_x, parks[0].center_z), (24.0, 24.0));
-        assert_eq!(lots.iter().filter(|lot| matches!(lot.kind, LotKind::Building { .. })).count(), 35);
+        assert_eq!(
+            lots.iter()
+                .filter(|lot| matches!(lot.kind, LotKind::Building { .. }))
+                .count(),
+            35
+        );
     }
 
     #[test]
@@ -129,12 +141,8 @@ mod tests {
             let (first_half_x, first_half_z) = half_extents(first);
             for second in lots.iter().skip(index + 1) {
                 let (second_half_x, second_half_z) = half_extents(second);
-                let gap_x = (first.center_x - second.center_x).abs()
-                    - first_half_x
-                    - second_half_x;
-                let gap_z = (first.center_z - second.center_z).abs()
-                    - first_half_z
-                    - second_half_z;
+                let gap_x = (first.center_x - second.center_x).abs() - first_half_x - second_half_x;
+                let gap_z = (first.center_z - second.center_z).abs() - first_half_z - second_half_z;
                 assert!(
                     gap_x >= 0.0 || gap_z >= 0.0,
                     "lots ({}, {}) and ({}, {}) overlap",

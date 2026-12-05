@@ -171,10 +171,7 @@ mod base {
                 Update,
                 publish_park_collision_bodies.after(simulate_city_life),
             )
-            .add_systems(
-                Update,
-                constrain_citizens_to_land.after(simulate_city_life),
-            )
+            .add_systems(Update, constrain_citizens_to_land.after(simulate_city_life))
             .add_systems(
                 Update,
                 align_vehicle_visual_heading.after(crate::update_world),
@@ -210,14 +207,8 @@ mod base {
                     .after(simulate_city_life)
                     .after(crate::controls),
             )
-            .add_systems(
-                Update,
-                turn_traffic_at_world_edge.after(simulate_city_life),
-            )
-            .add_systems(
-                Update,
-                return_foot_officers.after(simulate_city_life),
-            )
+            .add_systems(Update, turn_traffic_at_world_edge.after(simulate_city_life))
+            .add_systems(Update, return_foot_officers.after(simulate_city_life))
             .add_systems(
                 Update,
                 super::police_reserve::update_reserve_cruiser_visibility
@@ -299,14 +290,20 @@ mod base {
                 .expect("officer returns when the player escapes");
             assert!(world.get::<Transform>(officer).unwrap().translation.x < 16.0);
             assert!(world.get::<FootOfficer>(officer).unwrap().active);
-            assert_eq!(*world.get::<Visibility>(officer).unwrap(), Visibility::Visible);
+            assert_eq!(
+                *world.get::<Visibility>(officer).unwrap(),
+                Visibility::Visible
+            );
 
             world.get_mut::<Transform>(officer).unwrap().translation.x = 2.9;
             world
                 .run_system_once(return_foot_officers)
                 .expect("officer boards the patrol car after reaching it");
             assert!(!world.get::<FootOfficer>(officer).unwrap().active);
-            assert_eq!(*world.get::<Visibility>(officer).unwrap(), Visibility::Hidden);
+            assert_eq!(
+                *world.get::<Visibility>(officer).unwrap(),
+                Visibility::Hidden
+            );
         }
     }
 
@@ -422,7 +419,10 @@ mod plugin_tests {
         app.world_mut().run_schedule(PreUpdate);
 
         assert!(app.world().resource::<Time<Virtual>>().is_paused());
-        assert_eq!(app.world().resource::<Time<Virtual>>().delta(), Duration::ZERO);
+        assert_eq!(
+            app.world().resource::<Time<Virtual>>().delta(),
+            Duration::ZERO
+        );
         assert_eq!(app.world().resource::<Time<()>>().delta(), Duration::ZERO);
 
         app.world_mut().resource_mut::<crate::Game>().started = true;

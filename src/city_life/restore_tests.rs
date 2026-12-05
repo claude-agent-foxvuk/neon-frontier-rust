@@ -192,6 +192,9 @@ fn main_update_world_queries_initialize_without_conflicts() {
     let mut time = Time::<()>::default();
     time.advance_by(Duration::from_millis(16));
     world.insert_resource(time);
+    let mut real = Time::<bevy::time::Real>::default();
+    real.advance_by(Duration::from_millis(16));
+    world.insert_resource(real);
     world.insert_resource(crate::Game::default());
     world.spawn((crate::SunLight, DirectionalLight::default()));
     world.spawn((

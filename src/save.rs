@@ -121,7 +121,11 @@ pub fn encode_snapshot(snapshot: &Snapshot) -> String {
             citizen.knocked,
             citizen.health,
         ];
-        text.push_str(&record_with_two_flags(&values, citizen.along_x, citizen.dead));
+        text.push_str(&record_with_two_flags(
+            &values,
+            citizen.along_x,
+            citizen.dead,
+        ));
     }
     text.push_str(&format!("{}\n", world.patrols.len()));
     for patrol in &world.patrols {
@@ -197,11 +201,7 @@ fn parse_numbers_and_two_flags(line: &str, count: usize) -> Option<(Vec<f32>, bo
 
 fn parse_count(line: &str, limit: usize) -> Option<usize> {
     let count = line.parse::<usize>().ok()?;
-    if count <= limit {
-        Some(count)
-    } else {
-        None
-    }
+    if count <= limit { Some(count) } else { None }
 }
 
 const MAX_RECORDS: usize = 4_096;

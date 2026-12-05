@@ -23,6 +23,13 @@ pub fn add_surface_textures(images: &mut Assets<Image>) -> SurfaceTextures {
     }
 }
 
+pub fn add_coast_textures(images: &mut Assets<Image>) -> (Handle<Image>, Handle<Image>) {
+    (
+        images.add(make_texture(sand_pixels())),
+        images.add(make_texture(water_pixels())),
+    )
+}
+
 fn make_texture(data: Vec<u8>) -> Image {
     let mut image = Image::new(
         Extent3d {
@@ -194,9 +201,21 @@ fn facade_pixels() -> Vec<u8> {
                 255,
             ]
         } else {
-            let weathering = if noise(x / 5, y / 5, 149) > 27 { -15 } else { 0 };
-            let streak = if noise(x / 32, y / 32, 241) > 29 { -12 } else { 0 };
-            let groove = if local_x == 0 || local_x == 63 { -12 } else { 0 };
+            let weathering = if noise(x / 5, y / 5, 149) > 27 {
+                -15
+            } else {
+                0
+            };
+            let streak = if noise(x / 32, y / 32, 241) > 29 {
+                -12
+            } else {
+                0
+            };
+            let groove = if local_x == 0 || local_x == 63 {
+                -12
+            } else {
+                0
+            };
             let sill = if local_y == window_bottom && in_window_x {
                 -18
             } else {
@@ -220,13 +239,72 @@ fn ground_pixels() -> Vec<u8> {
         let broad = noise(x / 64, y / 64, 181) as i16 - 15;
         let fleck = if noise(x / 2, y / 2, 193) > 29 { 10 } else { 0 };
         let tuft = if noise(x / 4, y / 4, 433) > 27 { 12 } else { 0 };
-        let dry = if noise(x / 64, y / 64, 443) > 28 { 14 } else { 0 };
+        let dry = if noise(x / 64, y / 64, 443) > 28 {
+            14
+        } else {
+            0
+        };
         let stone = if noise(x / 8, y / 8, 447) > 30 { 16 } else { 0 };
         let detail = fine + patch + broad / 2 + fleck + tuft + stone;
         [
             (30_i16 + detail / 2 + dry).clamp(0, 255) as u8,
             (72_i16 + detail).clamp(0, 255) as u8,
             (56_i16 + detail / 3 + dry / 2).clamp(0, 255) as u8,
+            255,
+        ]
+    })
+}
+
+fn sand_pixels() -> Vec<u8> {
+    pixels(|x, y| {
+        let grain = fine_grain(x, y, 521) / 12;
+        let speck = noise(x / 2, y / 2, 523) as i16 - 15;
+        let ripple_a = ((x / 6) as i16 + (y / 24) as i16) % 7;
+        let ripple = if ripple_a < 2 { -10 } else { 6 };
+        let dune = noise(x / 48, y / 48, 527) as i16 - 15;
+        let pebble = if noise(x / 5, y / 5, 529) > 30 && noise(x / 5, y / 5, 531) > 28 {
+            22
+        } else {
+            0
+        };
+        let shell = if noise(x / 9, y / 9, 533) > 31 && noise(x, y, 535) > 26 {
+            34
+        } else {
+            0
+        };
+        let damp = if noise(x / 32, y / 32, 537) > 27 {
+            -16
+        } else {
+            0
+        };
+        let shade = grain + speck / 2 + ripple + dune / 2 + pebble + shell + damp;
+        [
+            (188_i16 + shade).clamp(0, 255) as u8,
+            (158_i16 + shade).clamp(0, 255) as u8,
+            (112_i16 + shade).clamp(0, 255) as u8,
+            255,
+        ]
+    })
+}
+
+fn water_pixels() -> Vec<u8> {
+    pixels(|x, y| {
+        let wave_a = ((x / 16) as i16 + (y / 7) as i16) % 11;
+        let wave_b = ((x / 9) as i16 + (y / 17) as i16) % 13;
+        let swell = if wave_a < 3 { 16 } else { -6 };
+        let cross = if wave_b < 2 { 10 } else { -4 };
+        let fine = fine_grain(x, y, 541) / 18;
+        let patch = noise(x / 24, y / 24, 543) as i16 - 15;
+        let glint = if noise(x / 3, y / 3, 547) > 30 && noise(x / 3, y / 3, 549) > 29 {
+            20
+        } else {
+            0
+        };
+        let shade = swell + cross + fine + patch / 3 + glint;
+        [
+            (16_i16 + shade / 3).clamp(0, 255) as u8,
+            (86_i16 + shade).clamp(0, 255) as u8,
+            (128_i16 + shade).clamp(0, 255) as u8,
             255,
         ]
     })
@@ -288,6 +366,21 @@ mod tests {
     }
 
     #[test]
+    fn coast_maps_tile_seamlessly_and_look_like_sand_and_water() {
+        let sand = sand_pixels();
+        let water = water_pixels();
+        assert_tile_edges_match(&sand);
+        assert_tile_edges_match(&water);
+        assert_eq!(sand.len(), (TILE_SIZE * TILE_SIZE * 4) as usize);
+        assert_ne!(sand, water);
+        assert!(
+            sand.chunks_exact(4)
+                .any(|pixel| pixel[0] > 180 && pixel[2] < 150)
+        );
+        assert!(water.chunks_exact(4).any(|pixel| pixel[2] > pixel[0] + 60));
+    }
+
+    #[test]
     fn surface_maps_have_broad_color_ranges() {
         let facade = facade_pixels();
         assert!(facade.chunks_exact(4).any(|pixel| pixel[0] > 150));
@@ -298,8 +391,14 @@ mod tests {
     #[test]
     fn facade_mixes_lit_windows_with_sheened_glass() {
         let facade = facade_pixels();
-        let bright = facade.chunks_exact(4).filter(|pixel| pixel[0] > 150).count();
-        let dark = facade.chunks_exact(4).filter(|pixel| pixel[2] > pixel[0]).count();
+        let bright = facade
+            .chunks_exact(4)
+            .filter(|pixel| pixel[0] > 150)
+            .count();
+        let dark = facade
+            .chunks_exact(4)
+            .filter(|pixel| pixel[2] > pixel[0])
+            .count();
         assert!(bright > 2_000, "lit windows should cover a visible share");
         assert!(dark > 2_000, "unlit glass should reflect the sky");
     }

@@ -174,7 +174,10 @@ pub(super) fn city_event_system(
         wanted: wanted.level,
         driving: game.driving,
         speed: game.speed,
-        near_traffic: traffic.cars.iter().any(|(car, _)| car.distance(position) < 18.0),
+        near_traffic: traffic
+            .cars
+            .iter()
+            .any(|(car, _)| car.distance(position) < 18.0),
         health: probe.health,
     };
     if let Some(signal) = advance_event(&mut events, input, time.delta_secs().min(0.05)) {
@@ -188,9 +191,7 @@ pub(super) fn city_event_system(
             EventSignal::Started(EventKind::SpeedDrive) => {
                 "Событие: продержись 12 секунд на скорости у трафика".to_string()
             }
-            EventSignal::Completed(EventKind::SpeedDrive) => {
-                apply_speed_reward(&mut game.credits)
-            }
+            EventSignal::Completed(EventKind::SpeedDrive) => apply_speed_reward(&mut game.credits),
             EventSignal::Completed(_) => apply_completion_reward(&mut probe.health),
             EventSignal::Failed(_) => "Событие не выполнено".to_string(),
         };
@@ -247,9 +248,11 @@ mod tests {
         let mut outside_traffic = fast;
         outside_traffic.near_traffic = false;
         assert_eq!(advance_event(&mut state, outside_traffic, 5.0), None);
-        assert!(active_event_notice(&state)
-            .unwrap()
-            .contains("0/12 с • осталось 85 с"));
+        assert!(
+            active_event_notice(&state)
+                .unwrap()
+                .contains("0/12 с • осталось 85 с")
+        );
         assert_eq!(advance_event(&mut state, fast, 11.9), None);
         assert_eq!(
             advance_event(&mut state, fast, 0.1),
@@ -257,7 +260,10 @@ mod tests {
         );
 
         let mut credits = 200;
-        assert_eq!(apply_speed_reward(&mut credits), "Событие выполнено: +100 кредитов");
+        assert_eq!(
+            apply_speed_reward(&mut credits),
+            "Событие выполнено: +100 кредитов"
+        );
         assert_eq!(credits, 300);
     }
 

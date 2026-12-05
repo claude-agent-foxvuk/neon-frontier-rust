@@ -26,7 +26,8 @@ fn city_neon_details() -> Vec<NeonDetail> {
     let mut details = Vec::with_capacity(216);
     for grid_x in -3_i32..=2 {
         for grid_z in -3_i32..=2 {
-            let lot = crate::district_layout::lot_at_grid(grid_x, grid_z).expect("bounded city grid");
+            let lot =
+                crate::district_layout::lot_at_grid(grid_x, grid_z).expect("bounded city grid");
             let (half_x, half_z) = match lot.kind {
                 crate::district_layout::LotKind::Park => continue,
                 crate::district_layout::LotKind::Building { half_x, half_z } => (half_x, half_z),
@@ -159,9 +160,17 @@ fn spawn_central_park(
     let broad_lawn = meshes.add(Cuboid::new(28.0, 0.08, 28.0));
     let cross_x = meshes.add(Cuboid::new(28.0, 0.06, 2.0));
     let cross_z = meshes.add(Cuboid::new(2.0, 0.06, 28.0));
-    commands.spawn((Mesh3d(broad_lawn), MeshMaterial3d(lawn_material.clone()), Transform::from_xyz(24.0, 0.06, 24.0)));
+    commands.spawn((
+        Mesh3d(broad_lawn),
+        MeshMaterial3d(lawn_material.clone()),
+        Transform::from_xyz(24.0, 0.06, 24.0),
+    ));
     for path in [cross_x, cross_z] {
-        commands.spawn((Mesh3d(path), MeshMaterial3d(path_material.clone()), Transform::from_xyz(24.0, 0.12, 24.0)));
+        commands.spawn((
+            Mesh3d(path),
+            MeshMaterial3d(path_material.clone()),
+            Transform::from_xyz(24.0, 0.12, 24.0),
+        ));
     }
     for (park_index, center) in central_park_centers().into_iter().enumerate() {
         commands.spawn((
@@ -236,14 +245,9 @@ fn spawn_central_park(
                     .with_rotation(bench_rotation),
             ));
         }
-        for (flower_index, (x, z)) in [
-            (-1.10, -1.10),
-            (-1.10, 1.10),
-            (1.10, -1.10),
-            (1.10, 1.10),
-        ]
-        .into_iter()
-        .enumerate()
+        for (flower_index, (x, z)) in [(-1.10, -1.10), (-1.10, 1.10), (1.10, -1.10), (1.10, 1.10)]
+            .into_iter()
+            .enumerate()
         {
             let color = (park_index + flower_index) % flower_materials.len();
             commands.spawn((
@@ -260,62 +264,178 @@ fn spawn_north_coast(
     commands: &mut Commands,
     meshes: &mut Assets<Mesh>,
     materials: &mut Assets<StandardMaterial>,
+    images: &mut Assets<Image>,
 ) {
+    let (sand_texture, water_texture) = crate::procedural::add_coast_textures(images);
     let beach_width = NORTH_WATER_START - NORTH_BEACH_START;
     let beach_mesh = meshes.add(Cuboid::new(340.0, 0.08, beach_width));
-    let wet_sand_mesh = meshes.add(Cuboid::new(340.0, 0.035, 1.8));
+    let wet_sand_mesh = meshes.add(Cuboid::new(340.0, 0.035, 2.4));
+    let foam_mesh = meshes.add(Cuboid::new(340.0, 0.05, 1.2));
     let water_mesh = meshes.add(Cuboid::new(340.0, 0.08, NORTH_WATER_DEPTH));
     let beach_material = materials.add(StandardMaterial {
-        base_color: Color::srgb(0.72, 0.58, 0.36),
+        base_color: Color::srgb(0.98, 0.92, 0.82),
+        base_color_texture: Some(sand_texture),
+        uv_transform: bevy::math::Affine2::from_scale(Vec2::new(64.0, 16.0)),
         perceptual_roughness: 0.96,
         ..default()
     });
     let wet_sand_material = materials.add(StandardMaterial {
-        base_color: Color::srgb(0.43, 0.39, 0.30),
-        perceptual_roughness: 0.9,
+        base_color: Color::srgb(0.52, 0.45, 0.34),
+        perceptual_roughness: 0.82,
+        ..default()
+    });
+    let foam_material = materials.add(StandardMaterial {
+        base_color: Color::srgba(0.92, 0.97, 1.0, 0.6),
+        emissive: LinearRgba::rgb(0.35, 0.45, 0.5),
+        alpha_mode: AlphaMode::Blend,
+        perceptual_roughness: 0.5,
         ..default()
     });
     let water_material = materials.add(StandardMaterial {
-        base_color: Color::srgb(0.025, 0.24, 0.36),
-        metallic: 0.12,
-        perceptual_roughness: 0.28,
+        base_color: Color::srgb(0.72, 0.9, 1.0),
+        base_color_texture: Some(water_texture),
+        uv_transform: bevy::math::Affine2::from_scale(Vec2::new(48.0, 14.0)),
+        metallic: 0.35,
+        perceptual_roughness: 0.14,
         ..default()
     });
     commands.spawn((
         Mesh3d(beach_mesh),
         MeshMaterial3d(beach_material),
-        Transform::from_xyz(
-            0.0,
-            0.025,
-            (NORTH_BEACH_START + NORTH_WATER_START) * 0.5,
-        ),
+        Transform::from_xyz(0.0, 0.025, (NORTH_BEACH_START + NORTH_WATER_START) * 0.5),
     ));
     commands.spawn((
         Mesh3d(wet_sand_mesh),
         MeshMaterial3d(wet_sand_material),
-        Transform::from_xyz(0.0, 0.052, NORTH_WATER_START - 0.9),
+        Transform::from_xyz(0.0, 0.052, NORTH_WATER_START - 1.2),
+    ));
+    commands.spawn((
+        Mesh3d(foam_mesh),
+        MeshMaterial3d(foam_material),
+        Transform::from_xyz(0.0, 0.075, NORTH_WATER_START + 0.4),
     ));
     commands.spawn((
         Mesh3d(water_mesh),
         MeshMaterial3d(water_material),
-        Transform::from_xyz(
-            0.0,
-            0.04,
-            NORTH_WATER_START + NORTH_WATER_DEPTH * 0.5,
-        ),
+        Transform::from_xyz(0.0, 0.04, NORTH_WATER_START + NORTH_WATER_DEPTH * 0.5),
     ));
+
+    let trunk_mesh = meshes.add(Cylinder::new(0.18, 3.4));
+    let frond_mesh = meshes.add(Cuboid::new(2.3, 0.07, 0.52));
+    let coconut_mesh = meshes.add(Sphere::new(0.17));
+    let trunk_material = materials.add(StandardMaterial {
+        base_color: Color::srgb(0.42, 0.27, 0.14),
+        perceptual_roughness: 0.92,
+        ..default()
+    });
+    let frond_materials = [
+        materials.add(StandardMaterial {
+            base_color: Color::srgb(0.16, 0.44, 0.18),
+            perceptual_roughness: 0.86,
+            ..default()
+        }),
+        materials.add(StandardMaterial {
+            base_color: Color::srgb(0.22, 0.52, 0.22),
+            perceptual_roughness: 0.86,
+            ..default()
+        }),
+    ];
+    let coconut_material = materials.add(StandardMaterial {
+        base_color: Color::srgb(0.36, 0.24, 0.11),
+        perceptual_roughness: 0.9,
+        ..default()
+    });
+    for (index, (x, z)) in [
+        (-128.0, 196.0),
+        (-84.0, 232.0),
+        (-38.0, 188.0),
+        (12.0, 226.0),
+        (58.0, 192.0),
+        (104.0, 238.0),
+        (142.0, 200.0),
+        (-150.0, 244.0),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let lean = (index as f32 * 1.7).sin() * 0.12;
+        commands.spawn((
+            Mesh3d(trunk_mesh.clone()),
+            MeshMaterial3d(trunk_material.clone()),
+            Transform::from_xyz(x, 1.78, z).with_rotation(Quat::from_rotation_z(lean)),
+        ));
+        for frond in 0..6 {
+            let angle = frond as f32 * std::f32::consts::TAU / 6.0 + index as f32 * 0.35;
+            commands.spawn((
+                Mesh3d(frond_mesh.clone()),
+                MeshMaterial3d(frond_materials[(index + frond) % 2].clone()),
+                Transform::from_xyz(x + angle.cos() * 1.05, 3.27, z + angle.sin() * 1.05)
+                    .with_rotation(Quat::from_rotation_y(angle) * Quat::from_rotation_z(-0.38)),
+            ));
+        }
+        for coconut in 0..3 {
+            let angle = coconut as f32 * 2.1 + index as f32;
+            commands.spawn((
+                Mesh3d(coconut_mesh.clone()),
+                MeshMaterial3d(coconut_material.clone()),
+                Transform::from_xyz(x + angle.cos() * 0.3, 3.18, z + angle.sin() * 0.3),
+            ));
+        }
+    }
+
+    let rock_mesh = meshes.add(Sphere::new(1.0));
+    let rock_materials = [
+        materials.add(StandardMaterial {
+            base_color: Color::srgb(0.36, 0.38, 0.42),
+            perceptual_roughness: 0.95,
+            ..default()
+        }),
+        materials.add(StandardMaterial {
+            base_color: Color::srgb(0.46, 0.44, 0.40),
+            perceptual_roughness: 0.95,
+            ..default()
+        }),
+    ];
+    for (index, (x, z, scale)) in [
+        (-112.0, 182.0, 1.6),
+        (-46.0, 252.0, 2.3),
+        (26.0, 180.0, 1.2),
+        (86.0, 258.0, 2.0),
+        (138.0, 224.0, 1.5),
+        (-142.0, 214.0, 1.1),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        commands.spawn((
+            Mesh3d(rock_mesh.clone()),
+            MeshMaterial3d(rock_materials[index % 2].clone()),
+            Transform::from_xyz(x, 0.28, z).with_scale(Vec3::new(
+                scale * 1.25,
+                scale * 0.62,
+                scale,
+            )),
+        ));
+    }
 }
 
 pub(super) fn spawn_city_neon(
     mut commands: Commands,
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
+    mut images: ResMut<Assets<Image>>,
 ) {
     let roof_strip = meshes.add(Cuboid::new(1.0, 0.22, 0.22));
     let sign_strip = meshes.add(Cuboid::new(8.0, 1.0, 0.18));
     let colors = [
-        (Color::srgb(0.05, 0.72, 0.95), LinearRgba::rgb(0.0, 2.4, 4.2)),
-        (Color::srgb(0.92, 0.16, 0.55), LinearRgba::rgb(4.0, 0.15, 1.7)),
+        (
+            Color::srgb(0.05, 0.72, 0.95),
+            LinearRgba::rgb(0.0, 2.4, 4.2),
+        ),
+        (
+            Color::srgb(0.92, 0.16, 0.55),
+            LinearRgba::rgb(4.0, 0.15, 1.7),
+        ),
         (Color::srgb(1.0, 0.62, 0.13), LinearRgba::rgb(4.0, 1.7, 0.1)),
     ];
     let neon_materials: Vec<_> = colors
@@ -331,22 +451,31 @@ pub(super) fn spawn_city_neon(
         })
         .collect();
     for detail in city_neon_details() {
-        let mesh = if detail.sign { &sign_strip } else { &roof_strip };
+        let mesh = if detail.sign {
+            &sign_strip
+        } else {
+            &roof_strip
+        };
         commands.spawn((
             Mesh3d(mesh.clone()),
             MeshMaterial3d(neon_materials[detail.color].clone()),
-            Transform::from_translation(detail.position).with_rotation(detail.rotation)
-                .with_scale(Vec3::new(if detail.sign { 1.0 } else { detail.length }, 1.0, 1.0)),
+            Transform::from_translation(detail.position)
+                .with_rotation(detail.rotation)
+                .with_scale(Vec3::new(
+                    if detail.sign { 1.0 } else { detail.length },
+                    1.0,
+                    1.0,
+                )),
         ));
     }
     spawn_central_park(&mut commands, &mut meshes, &mut materials);
-    spawn_north_coast(&mut commands, &mut meshes, &mut materials);
+    spawn_north_coast(&mut commands, &mut meshes, &mut materials, &mut images);
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::physics::{bodies_overlap, Body};
+    use crate::physics::{Body, bodies_overlap};
 
     #[test]
     fn every_building_has_four_roof_strips_and_two_facade_signs() {
@@ -403,27 +532,34 @@ mod tests {
                 let side_index = if side > 0.0 { 1 } else { 0 };
                 let bench_index = centers.len() + park_index * 2 + side_index;
                 let bench_position = center + Vec2::new(side * PARK_BENCH_OFFSET, 0.0);
-                assert!(bodies_overlap(&walker(bench_position), &obstacles[bench_index]));
+                assert!(bodies_overlap(
+                    &walker(bench_position),
+                    &obstacles[bench_index]
+                ));
             }
 
             for offset in [-1.52, 1.52] {
-                assert!(!obstacles
-                    .iter()
-                    .any(|body| bodies_overlap(&walker(center + Vec2::new(offset, 0.0)), body)));
-                assert!(!obstacles
-                    .iter()
-                    .any(|body| bodies_overlap(&walker(center + Vec2::new(0.0, offset)), body)));
+                assert!(
+                    !obstacles
+                        .iter()
+                        .any(|body| bodies_overlap(&walker(center + Vec2::new(offset, 0.0)), body))
+                );
+                assert!(
+                    !obstacles
+                        .iter()
+                        .any(|body| bodies_overlap(&walker(center + Vec2::new(0.0, offset)), body))
+                );
             }
         }
     }
 
     #[test]
-    fn north_shore_has_a_map_sized_beach_and_non_traversable_reduced_water() {
+    fn north_shore_has_a_compact_beach_and_non_traversable_reduced_water() {
         let building_edge = 120.0 + BUILDING_HALF;
         let sidewalk_outer_edge = 151.2;
         assert!(building_edge < NORTH_BEACH_START);
         assert!(sidewalk_outer_edge < NORTH_BEACH_START);
-        assert!((NORTH_WATER_START - NORTH_BEACH_START - 340.0).abs() < 1.0e-5);
+        assert!((NORTH_WATER_START - NORTH_BEACH_START - 340.0 / 3.0).abs() < 1.0e-3);
         assert_eq!(crate::NORTH_WATER_DEPTH, 120.0);
         assert!(NORTH_WATER_START < crate::NORTH_WATER_FAR_EDGE);
         assert!(NORTH_WATER_START + NORTH_WATER_DEPTH >= crate::NORTH_WATER_FAR_EDGE);
@@ -453,12 +589,32 @@ mod district_neon_tests {
         let details = city_neon_details();
         for lot in crate::district_layout::city_lots() {
             if let crate::district_layout::LotKind::Building { half_x, half_z } = lot.kind {
-                let roof: Vec<_> = details.iter().filter(|detail| !detail.sign && (detail.position.x - lot.center_x).abs() <= half_x + 0.01 && (detail.position.z - lot.center_z).abs() <= half_z + 0.01).collect();
+                let roof: Vec<_> = details
+                    .iter()
+                    .filter(|detail| {
+                        !detail.sign
+                            && (detail.position.x - lot.center_x).abs() <= half_x + 0.01
+                            && (detail.position.z - lot.center_z).abs() <= half_z + 0.01
+                    })
+                    .collect();
                 assert_eq!(roof.len(), 4);
-                assert!(roof.iter().filter(|detail| (detail.position.x - lot.center_x).abs() < 0.01).all(|detail| (detail.length - 2.0 * half_x).abs() < 0.01));
-                assert!(roof.iter().filter(|detail| (detail.position.z - lot.center_z).abs() < 0.01).all(|detail| (detail.length - 2.0 * half_z).abs() < 0.01));
+                assert!(
+                    roof.iter()
+                        .filter(|detail| (detail.position.x - lot.center_x).abs() < 0.01)
+                        .all(|detail| (detail.length - 2.0 * half_x).abs() < 0.01)
+                );
+                assert!(
+                    roof.iter()
+                        .filter(|detail| (detail.position.z - lot.center_z).abs() < 0.01)
+                        .all(|detail| (detail.length - 2.0 * half_z).abs() < 0.01)
+                );
             }
         }
-        assert!(!details.iter().any(|detail| (detail.position.x - 24.0).abs() < 14.0 && (detail.position.z - 24.0).abs() < 14.0));
+        assert!(
+            !details
+                .iter()
+                .any(|detail| (detail.position.x - 24.0).abs() < 14.0
+                    && (detail.position.z - 24.0).abs() < 14.0)
+        );
     }
 }

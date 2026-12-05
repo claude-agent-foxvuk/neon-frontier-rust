@@ -1,12 +1,11 @@
-use bevy::{post_process::bloom::Bloom, prelude::*};
+use bevy::pbr::AtmosphereSettings;
+use bevy::prelude::*;
+
+use crate::ui::Quality;
 
 #[derive(Default, Resource)]
 pub(super) struct GraphicsProfile {
-    performance: bool,
-}
-
-fn next_performance_mode(current: bool) -> bool {
-    !current
+    applied: Option<Quality>,
 }
 
 pub(super) fn toggle_graphics_profile(
@@ -14,33 +13,40 @@ pub(super) fn toggle_graphics_profile(
     mut game: ResMut<crate::Game>,
     mut profile: ResMut<GraphicsProfile>,
     mut sun: Query<&mut DirectionalLight, With<crate::SunLight>>,
-    cameras: Query<(Entity, Option<&Bloom>), With<crate::FollowCamera>>,
+    cameras: Query<
+        (Entity, Option<&AtmosphereSettings>),
+        (With<crate::FollowCamera>, Without<crate::SunLight>),
+    >,
     mut commands: Commands,
 ) {
-    if !keys.just_pressed(KeyCode::F2) {
-        return;
+    if keys.just_pressed(KeyCode::F2) {
+        game.settings.quality = game.settings.quality.toggled();
+        game.notice = if game.settings.quality.shadows_enabled() {
+            "Графика: качество, тени и атмосфера включены".to_string()
+        } else {
+            "Графика: производительность, тени и атмосфера выключены".to_string()
+        };
+        game.notice_timer = 3.0;
     }
 
-    profile.performance = next_performance_mode(profile.performance);
-    let quality_enabled = !profile.performance;
-    game.bloom = quality_enabled;
+    let quality = game.settings.quality;
+    if profile.applied == Some(quality) {
+        return;
+    }
+    let quality_enabled = quality.shadows_enabled();
     for mut light in &mut sun {
         light.shadow_maps_enabled = quality_enabled;
     }
-    for (camera, bloom) in &cameras {
-        if quality_enabled && bloom.is_none() {
-            commands.entity(camera).insert(Bloom::NATURAL);
-        } else if !quality_enabled && bloom.is_some() {
-            commands.entity(camera).remove::<Bloom>();
+    for (camera, atmosphere) in &cameras {
+        if quality.atmosphere_enabled() && atmosphere.is_none() {
+            commands
+                .entity(camera)
+                .insert(AtmosphereSettings::default());
+        } else if !quality.atmosphere_enabled() && atmosphere.is_some() {
+            commands.entity(camera).remove::<AtmosphereSettings>();
         }
     }
-
-    game.notice = if quality_enabled {
-        "Графика: качество, тени и bloom включены".to_string()
-    } else {
-        "Графика: производительность, тени и bloom выключены".to_string()
-    };
-    game.notice_timer = 3.0;
+    profile.applied = Some(quality);
 }
 
 #[cfg(test)]
@@ -49,38 +55,41 @@ mod tests {
     use bevy::ecs::system::RunSystemOnce;
 
     #[test]
-    fn graphics_profile_toggles_between_quality_and_performance() {
-        assert!(next_performance_mode(false));
-        assert!(!next_performance_mode(true));
+    fn quality_profile_toggles_between_two_modes() {
+        assert_eq!(Quality::Quality.toggled(), Quality::Performance);
+        assert_eq!(Quality::Performance.toggled(), Quality::Quality);
     }
 
     #[test]
-    fn f2_changes_bloom_and_sun_shadows_in_both_directions() {
-        for initial_performance in [false, true] {
+    fn f2_switches_shadow_and_atmosphere_settings_in_both_directions() {
+        for initial in [Quality::Quality, Quality::Performance] {
             let mut world = World::new();
             let mut keys = ButtonInput::<KeyCode>::default();
             keys.press(KeyCode::F2);
             world.insert_resource(keys);
             world.insert_resource(GraphicsProfile {
-                performance: initial_performance,
+                applied: Some(initial),
             });
 
             let mut game = crate::Game::default();
-            game.bloom = !initial_performance;
+            game.settings.quality = initial;
+            game.bloom = true;
             world.insert_resource(game);
 
             let sun = world
                 .spawn((
                     crate::SunLight,
                     DirectionalLight {
-                        shadow_maps_enabled: !initial_performance,
+                        shadow_maps_enabled: initial.shadows_enabled(),
                         ..default()
                     },
                 ))
                 .id();
             let camera = world.spawn(crate::FollowCamera).id();
-            if !initial_performance {
-                world.entity_mut(camera).insert(Bloom::NATURAL);
+            if initial.atmosphere_enabled() {
+                world
+                    .entity_mut(camera)
+                    .insert(AtmosphereSettings::default());
             }
 
             world
@@ -88,18 +97,51 @@ mod tests {
                 .expect("F2 applies the selected graphics profile");
             world.flush();
 
-            let expected_quality = initial_performance;
+            let expected = initial.toggled();
+            assert_eq!(world.resource::<crate::Game>().settings.quality, expected);
             assert_eq!(
-                world.resource::<GraphicsProfile>().performance,
-                !initial_performance
+                world
+                    .get::<DirectionalLight>(sun)
+                    .unwrap()
+                    .shadow_maps_enabled,
+                expected.shadows_enabled()
             );
-            assert_eq!(world.resource::<crate::Game>().bloom, expected_quality);
             assert_eq!(
-                world.get::<DirectionalLight>(sun).unwrap().shadow_maps_enabled,
-                expected_quality
+                world.get::<AtmosphereSettings>(camera).is_some(),
+                expected.atmosphere_enabled()
             );
-            assert_eq!(world.get::<Bloom>(camera).is_some(), expected_quality);
             assert_eq!(world.resource::<crate::Game>().notice_timer, 3.0);
         }
+    }
+
+    #[test]
+    fn unchanged_quality_does_not_touch_the_scene() {
+        let mut world = World::new();
+        world.insert_resource(ButtonInput::<KeyCode>::default());
+        world.insert_resource(GraphicsProfile {
+            applied: Some(Quality::Quality),
+        });
+        let mut game = crate::Game::default();
+        game.settings.quality = Quality::Quality;
+        world.insert_resource(game);
+        let sun = world
+            .spawn((
+                crate::SunLight,
+                DirectionalLight {
+                    shadow_maps_enabled: true,
+                    ..default()
+                },
+            ))
+            .id();
+        world
+            .run_system_once(toggle_graphics_profile)
+            .expect("stable profile keeps the scene untouched");
+        world.flush();
+        assert!(
+            world
+                .get::<DirectionalLight>(sun)
+                .unwrap()
+                .shadow_maps_enabled
+        );
     }
 }
