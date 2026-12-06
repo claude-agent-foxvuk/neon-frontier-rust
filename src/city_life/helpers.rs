@@ -1,7 +1,7 @@
 use super::*;
 
 const NORTH_SHORE_FAR_EDGE: f32 = crate::NORTH_WATER_START;
-const VEHICLE_SAND_LIMIT: f32 = crate::NORTH_BEACH_START;
+const VEHICLE_WATER_LIMIT: f32 = crate::NORTH_WATER_START;
 
 /// Плавное «блуждание» пешехода: две медленные синусоиды с неравномерной
 /// скоростью дают естественные остановки и смену направления вместо
@@ -75,7 +75,7 @@ pub(super) fn vehicle_city_collision(position: Vec2, yaw: f32) -> bool {
         + crate::physics::VEHICLE_HALF_WIDTH * cos_yaw.abs();
     if position.x.abs() + extent_x > CITY_LIMIT
         || position.y - extent_z < -CITY_LIMIT
-        || position.y + extent_z > VEHICLE_SAND_LIMIT
+        || position.y + extent_z > VEHICLE_WATER_LIMIT
     {
         return true;
     }
@@ -429,15 +429,15 @@ mod oriented_traffic_tests {
     }
 
     #[test]
-    fn pedestrians_cross_the_beach_while_cars_stay_off_the_sand() {
+    fn beach_is_open_to_everyone_and_only_water_blocks() {
         let beach = Vec2::new(
             0.0,
             (crate::NORTH_BEACH_START + crate::NORTH_WATER_START) * 0.5,
         );
         assert!(!city_collision(beach, 0.45));
+        assert!(!vehicle_city_collision(beach, 0.0));
         assert!(!vehicle_city_collision(Vec2::new(0.0, 120.0), 0.0));
         assert!(city_collision(Vec2::new(0.0, NORTH_SHORE_FAR_EDGE), 0.45));
-        assert!(vehicle_city_collision(beach, 0.0));
         assert!(vehicle_city_collision(Vec2::new(0.0, NORTH_SHORE_FAR_EDGE), 0.0));
         assert!(city_collision(Vec2::new(0.0, -CITY_LIMIT), 0.45));
         assert!(vehicle_city_collision(Vec2::new(0.0, -CITY_LIMIT), 0.0));

@@ -434,6 +434,38 @@ pub(super) fn hijack_nearest_vehicle(
     game.notice_timer = 3.0;
 }
 
+/// Колёса гражданского трафика и полиции крутятся по скорости их машин.
+pub(super) fn spin_npc_wheels(
+    time: Res<Time>,
+    traffic: Query<(&Children, &TrafficCar), Without<PolicePatrol>>,
+    patrols: Query<(&Children, &PolicePatrol), Without<TrafficCar>>,
+    mut wheels: Query<&mut crate::WheelSpin>,
+    mut transforms: Query<&mut Transform, With<crate::WheelSpin>>,
+) {
+    let dt = time.delta_secs().clamp(0.0, 0.05);
+    let mut spin_wheel = |children: &Children, speed: f32| {
+        for child in children.iter() {
+            if let Ok(mut wheel) = wheels.get_mut(child) {
+                if wheel.player {
+                    continue;
+                }
+                wheel.angle = (wheel.angle + speed / 0.36 * dt).rem_euclid(std::f32::consts::TAU);
+                if let Ok(mut transform) = transforms.get_mut(child) {
+                    transform.rotation = Quat::from_rotation_x(wheel.angle)
+                        * Quat::from_rotation_z(std::f32::consts::FRAC_PI_2);
+                }
+            }
+        }
+    };
+    for (children, car) in &traffic {
+        spin_wheel(children, car.speed * car.direction);
+    }
+    for (children, _patrol) in &patrols {
+        // Патрули крутят колёса с номинальной скоростью погони.
+        spin_wheel(children, 8.0);
+    }
+}
+
 /// Живой мир миссий: бандиты появляются у цели задания и стреляют по игроку,
 /// а погоня поддерживает принудительный уровень розыска.
 pub(super) fn update_mission_world(

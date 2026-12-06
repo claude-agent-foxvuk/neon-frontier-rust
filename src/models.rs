@@ -234,7 +234,11 @@ pub fn spawn_car_body(
                 Visibility::default(),
             ));
             if spin_wheels {
-                wheel.insert(crate::WheelSpin { front: axle < 0.0 });
+                wheel.insert(crate::WheelSpin {
+                    front: axle < 0.0,
+                    player: spin_wheels,
+                    angle: 0.0,
+                });
             }
             wheel.with_children(|wheel_parts| {
                 wheel_parts.spawn((

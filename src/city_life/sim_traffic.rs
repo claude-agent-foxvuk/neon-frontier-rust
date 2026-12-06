@@ -110,6 +110,29 @@ pub(super) fn simulate_traffic(
 ) {
     for (index, (mut transform, mut car)) in traffic.iter_mut().enumerate() {
         car.stop_timer = (car.stop_timer - dt).max(0.0);
+        // Живой выбор маршрута: на перекрёстках машины иногда поворачивают,
+        // вместо того чтобы ехать «по рельсам» до конца улицы.
+        let here = Vec2::new(transform.translation.x, transform.translation.z);
+        if car.stop_timer <= 0.0 && car.avoid_offset.abs() < 0.05 {
+            let near_crossing = ((here.x / ROAD_SPACING).fract().abs() - 1.0).abs() < 0.06
+                || ((here.y / ROAD_SPACING).fract().abs() - 1.0).abs() < 0.06;
+            let at_intersection = ((here.x / ROAD_SPACING).fract().abs() - 1.0).abs() < 0.06
+                && ((here.y / ROAD_SPACING).fract().abs() - 1.0).abs() < 0.06;
+            if at_intersection || near_crossing {
+                let cell = (here.x / ROAD_SPACING).round() as i32
+                    + 7 * (here.y / ROAD_SPACING).round() as i32;
+                let dice = (cell as u32)
+                    .wrapping_add(index as u32 * 31)
+                    .wrapping_mul(2_654_435_761);
+                if dice % 5 == 0 && car.along_x == ((dice / 5) % 2 == 0) {
+                    let turn = if dice / 10 % 2 == 0 { 1.0 } else { -1.0 };
+                    car.along_x = !car.along_x;
+                    car.direction = turn;
+                    car.lane_offset = 0.0;
+                    car.avoid_offset = 0.0;
+                }
+            }
+        }
         let along_x = car.along_x;
         let direction = car.direction;
         let forward = (if along_x { Vec3::X } else { Vec3::Z }) * direction;

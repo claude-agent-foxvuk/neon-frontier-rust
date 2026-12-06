@@ -366,6 +366,14 @@ impl Language {
             (Language::Persian, Message::ServiceStashNotice) => {
                 "مخفیگاه: مهمات و جعبه کمک — {} اعتبار"
             }
+            (Language::Russian, Message::UpdateBanner) => "Обновление игры — скачивание…",
+            (Language::English, Message::UpdateBanner) => "Updating game — downloading…",
+            (Language::Persian, Message::UpdateBanner) => "به‌روزرسانی بازی — در حال دانلود…",
+            (Language::Russian, Message::UpdateRestarting) => {
+                "Обновление установлено — перезапуск…"
+            }
+            (Language::English, Message::UpdateRestarting) => "Update installed — restarting…",
+            (Language::Persian, Message::UpdateRestarting) => "به‌روزرسانی نصب شد — راه‌اندازی مجدد…",
             (Language::Russian, Message::HudHealth) => "Здоровье",
             (Language::Persian, Message::HudHealth) => "سلامتی",
             (Language::English, Message::HudHealth) => "Health",
@@ -667,6 +675,8 @@ pub enum Message {
     ValueDay,
     ValueEvening,
     ValueNight,
+    UpdateBanner,
+    UpdateRestarting,
     HudHealth,
     HudCredits,
     HudWounded,
@@ -744,7 +754,7 @@ pub enum Message {
 
 impl Message {
     /// Полный список ключей — для тестов покрытия перевода.
-    pub const ALL: [Message; 127] = [
+    pub const ALL: [Message; 129] = [
         Message::MenuNewGame,
         Message::MenuLoadGame,
         Message::MenuSettings,
@@ -799,6 +809,8 @@ impl Message {
         Message::ValueDay,
         Message::ValueEvening,
         Message::ValueNight,
+        Message::UpdateBanner,
+        Message::UpdateRestarting,
         Message::HudHealth,
         Message::HudCredits,
         Message::HudWounded,

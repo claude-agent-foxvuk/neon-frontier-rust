@@ -8,6 +8,7 @@
 //!   и CI-смок не «съели» сами себя;
 //! - ETag/размер запоминаются до перезапуска — повторное обновление невозможно.
 
+use bevy::prelude::*;
 use std::path::{Path, PathBuf};
 
 /// Репозиторий релизов: в CI подставляется `GITHUB_REPOSITORY`, иначе — основной.
@@ -132,16 +133,49 @@ fn probe_remote_build(agent: &ureq::Agent, url: &str) -> Option<RemoteBuild> {
 }
 
 #[cfg(windows)]
-fn download_to(url: &str, dest: &Path, expected_size: Option<u64>) -> Option<u64> {
+fn download_to(
+    url: &str,
+    dest: &Path,
+    expected_size: Option<u64>,
+    mut progress: impl FnMut(u64, Option<u64>),
+) -> Option<u64> {
     let mut response = download_agent().get(url).call().ok()?;
     if !response.status().is_success() {
         return None;
     }
+    let total = expected_size.or(response.body().content_length());
     let mut reader = response.into_body().into_reader();
     let mut file = std::fs::File::create(dest).ok()?;
-    let written = std::io::copy(&mut reader, &mut file).ok()?;
+    let mut written = 0u64;
+    let mut buffer = [0u8; 64 * 1024];
+    loop {
+        match std::io::Read::read(&mut reader, &mut buffer) {
+            Ok(0) => break,
+            Ok(count) => {
+                if std::io::Write::write_all(&mut file, &buffer[..count]).is_err() {
+                    drop(file);
+                    let _ = std::fs::remove_file(dest);
+                    return None;
+                }
+                written += count as u64;
+                progress(written, total);
+            }
+            Err(_) => {
+                drop(file);
+                // Обрыв скачивания: битый файл не должен остаться ни при каких
+                // условиях — следующий запуск начнёт загрузку заново.
+                let _ = std::fs::remove_file(dest);
+                return None;
+            }
+        }
+    }
     drop(file);
-    if let Some(expected) = expected_size {
+    // Нулевой или неполный файл — не обновление.
+    if written == 0 {
+        let _ = std::fs::remove_file(dest);
+        return None;
+    }
+    if let Some(expected) = total {
         if written != expected {
             let _ = std::fs::remove_file(dest);
             return None;
@@ -150,14 +184,12 @@ fn download_to(url: &str, dest: &Path, expected_size: Option<u64>) -> Option<u64
     Some(written)
 }
 
-#[cfg(windows)]
 fn load_state() -> RemoteBuild {
     std::fs::read_to_string(STATE_FILE_NAME)
         .map(|text| decode_state(&text))
         .unwrap_or_default()
 }
 
-#[cfg(windows)]
 fn save_state(remote: &RemoteBuild) {
     let _ = std::fs::write(STATE_FILE_NAME, encode_state(remote));
 }
@@ -182,8 +214,9 @@ fn startup_update_inner() {
         return;
     };
     let (downloaded, backup) = update_paths(&exe);
-    // Подчистка прошлой подмены — делается всегда.
+    // Подчистка прошлой подмены и битых частичных загрузок — всегда.
     let _ = std::fs::remove_file(&backup);
+    let _ = std::fs::remove_file(&downloaded);
     let dev_folder = std::path::Path::new(".git").exists();
     if update_is_suppressed(std::env::var(SKIP_ENV_VAR).ok().as_deref(), dev_folder) {
         return;
@@ -202,9 +235,23 @@ fn startup_update_inner() {
         return;
     }
 
-    if download_to(&url, &downloaded, remote.size).is_none() {
-        let _ = std::fs::remove_file(&downloaded);
-        return;
+    println!("neon-update: found a newer build, downloading update...");
+    let mut last_percent = -1_i32;
+    let downloaded_size = download_to(&url, &downloaded, remote.size, |done, total| {
+        if let Some(total) = total.filter(|total| *total > 0) {
+            let percent = (done * 100 / total) as i32;
+            if percent != last_percent {
+                last_percent = percent;
+                println!("neon-update: downloading update... {percent}%");
+            }
+        }
+    });
+    match downloaded_size {
+        Some(_) => println!("neon-update: download complete, restarting..."),
+        None => {
+            let _ = std::fs::remove_file(&downloaded);
+            return;
+        }
     }
     if std::fs::rename(&exe, &backup).is_err() {
         let _ = std::fs::remove_file(&downloaded);
@@ -224,6 +271,189 @@ fn startup_update_inner() {
 
 #[cfg(not(windows))]
 pub fn startup_update() {}
+
+// ── Фоновое обновление во время игры ──────────────────────────────────
+
+/// Стадия фонового обновления.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub enum UpdateStage {
+    #[default]
+    Idle,
+    Checking,
+    Downloading,
+    /// Файл обновления готов: игра перезапускается новым билдом.
+    Ready,
+}
+
+#[derive(Default)]
+struct SharedProgress {
+    remote: Option<RemoteBuild>,
+    needs_update: bool,
+    downloaded: u64,
+    total: Option<u64>,
+    finished: bool,
+    success: bool,
+}
+
+/// Состояние фонового обновления игры.
+#[derive(Resource)]
+pub struct UpdateFlow {
+    pub stage: UpdateStage,
+    next_check: f32,
+    shared: std::sync::Arc<std::sync::Mutex<SharedProgress>>,
+}
+
+impl Default for UpdateFlow {
+    fn default() -> Self {
+        Self {
+            stage: UpdateStage::Idle,
+            // Первый фоновый взгляд — через полминуты после старта.
+            next_check: 20.0,
+            shared: std::sync::Arc::new(std::sync::Mutex::new(SharedProgress::default())),
+        }
+    }
+}
+
+impl UpdateFlow {
+    /// Во время скачивания и перезапуска игровые горячие клавиши блокируются.
+    pub fn blocks_input(&self) -> bool {
+        matches!(self.stage, UpdateStage::Downloading | UpdateStage::Ready)
+    }
+
+    /// Доля загрузки для плашки на экране (0..=1), если известна.
+    pub fn progress(&self) -> Option<f32> {
+        let shared = self.shared.lock().ok()?;
+        let total = shared.total?;
+        if total == 0 {
+            return None;
+        }
+        Some((shared.downloaded as f32 / total as f32).clamp(0.0, 1.0))
+    }
+}
+
+const GAME_CHECK_INTERVAL: f32 = 600.0;
+
+#[cfg(windows)]
+fn spawn_background_update(shared: std::sync::Arc<std::sync::Mutex<SharedProgress>>) {
+    std::thread::spawn(move || {
+        let url = download_url(RELEASE_REPO, EXE_STEM);
+        let fail = |shared: &std::sync::Arc<std::sync::Mutex<SharedProgress>>| {
+            if let Ok(mut state) = shared.lock() {
+                state.finished = true;
+                state.success = false;
+            }
+        };
+        let Ok(exe) = std::env::current_exe() else {
+            fail(&shared);
+            return;
+        };
+        let dev_folder = std::path::Path::new(".git").exists();
+        if update_is_suppressed(std::env::var(SKIP_ENV_VAR).ok().as_deref(), dev_folder) {
+            fail(&shared);
+            return;
+        }
+        let (downloaded, _) = update_paths(&exe);
+        let _ = std::fs::remove_file(&downloaded);
+        let remote = match probe_remote_build(&probe_agent(), &url) {
+            Some(remote) => remote,
+            None => {
+                fail(&shared);
+                return;
+            }
+        };
+        let local_size = std::fs::metadata(&exe).map(|meta| meta.len()).unwrap_or(0);
+        let stored = load_state();
+        if !needs_update(&remote, local_size, stored.etag.as_deref()) {
+            fail(&shared);
+            return;
+        }
+        if let Ok(mut state) = shared.lock() {
+            state.remote = Some(remote.clone());
+            state.needs_update = true;
+        }
+        let ok = download_to(&url, &downloaded, remote.size, |done, total| {
+            if let Ok(mut state) = shared.lock() {
+                state.downloaded = done;
+                state.total = total;
+            }
+        })
+        .is_some();
+        if let Ok(mut state) = shared.lock() {
+            state.finished = true;
+            state.success = ok;
+        }
+    });
+}
+
+#[cfg(not(windows))]
+fn spawn_background_update(_shared: std::sync::Arc<std::sync::Mutex<SharedProgress>>) {}
+
+/// Тик фонового обновления: редкая проверка в отдельном потоке, никаких
+/// блокировок кадра. Когда файл готов, стадия становится `Ready`.
+pub fn tick_update_flow(time: Res<Time<Real>>, mut flow: ResMut<UpdateFlow>) {
+    let dt = time.delta_secs().min(1.0);
+    if flow.stage == UpdateStage::Ready {
+        return;
+    }
+    let shared_handle = flow.shared.clone();
+    if flow.stage == UpdateStage::Idle {
+        flow.next_check -= dt;
+        if flow.next_check <= 0.0 {
+            flow.next_check = GAME_CHECK_INTERVAL;
+            flow.stage = UpdateStage::Checking;
+            spawn_background_update(shared_handle);
+        }
+        return;
+    }
+    let Ok(mut shared) = shared_handle.lock() else {
+        return;
+    };
+    if shared.needs_update && flow.stage == UpdateStage::Checking {
+        flow.stage = UpdateStage::Downloading;
+    }
+    if shared.finished {
+        if shared.success {
+            flow.stage = UpdateStage::Ready;
+        } else {
+            shared.finished = false;
+            shared.needs_update = false;
+            flow.stage = UpdateStage::Idle;
+            flow.next_check = GAME_CHECK_INTERVAL;
+        }
+    }
+}
+
+/// Подменяет текущий файл скачанным и перезапускает игру. Вызывается только
+/// из главного потока, когда стадия `Ready`.
+pub fn install_and_restart(flow: &mut UpdateFlow) -> bool {
+    let remote = {
+        let Ok(mut shared) = flow.shared.lock() else {
+            return false;
+        };
+        shared.remote.clone()
+    };
+    let Some(remote) = remote else {
+        return false;
+    };
+    let Ok(exe) = std::env::current_exe() else {
+        return false;
+    };
+    let (downloaded, backup) = update_paths(&exe);
+    let _ = std::fs::remove_file(&backup);
+    if std::fs::rename(&exe, &backup).is_err() {
+        let _ = std::fs::remove_file(&downloaded);
+        return false;
+    }
+    if std::fs::rename(&downloaded, &exe).is_err() {
+        let _ = std::fs::rename(&backup, &exe);
+        return false;
+    }
+    save_state(&remote);
+    if std::process::Command::new(&exe).spawn().is_ok() {
+        std::process::exit(0);
+    }
+    true
+}
 
 #[cfg(test)]
 mod tests {
@@ -288,6 +518,30 @@ mod tests {
         let (downloaded, backup) = update_paths(Path::new("C:/games/neon-frontier.exe"));
         assert!(downloaded.ends_with("neon-frontier.exe.new"));
         assert!(backup.ends_with("neon-frontier.exe.old"));
+    }
+
+    #[test]
+    fn update_flow_blocks_hotkeys_only_while_downloading_or_restarting() {
+        let mut flow = UpdateFlow::default();
+        assert!(!flow.blocks_input());
+        flow.stage = UpdateStage::Checking;
+        assert!(!flow.blocks_input());
+        flow.stage = UpdateStage::Downloading;
+        assert!(flow.blocks_input());
+        flow.stage = UpdateStage::Ready;
+        assert!(flow.blocks_input());
+    }
+
+    #[test]
+    fn background_progress_reports_download_fraction() {
+        let mut flow = UpdateFlow::default();
+        assert_eq!(flow.progress(), None);
+        {
+            let mut shared = flow.shared.lock().expect("state");
+            shared.downloaded = 50;
+            shared.total = Some(200);
+        }
+        assert_eq!(flow.progress(), Some(0.25));
     }
 
     #[test]

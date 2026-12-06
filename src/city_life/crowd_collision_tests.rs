@@ -165,7 +165,7 @@ fn live_citizen_path_and_knockback_stop_before_water() {
 }
 
 #[test]
-fn live_npc_traffic_stops_before_the_sand_and_north_water() {
+fn live_npc_traffic_stops_only_before_deep_water() {
     let mut world = World::new();
     let mut time = Time::<()>::default();
     time.advance_by(Duration::from_millis(50));
@@ -204,10 +204,6 @@ fn live_npc_traffic_stops_before_the_sand_and_north_water() {
     let (transform, car) = query.single(&world).expect("one traffic car remains");
     let body = traffic_vehicle_body(transform, car.along_x, car.direction);
     assert!(!vehicle_city_collision(body.center, body.yaw));
-    assert!(
-        body.center.y + crate::physics::VEHICLE_HALF_LENGTH
-            <= crate::NORTH_BEACH_START + 0.01
-    );
     assert!(
         body.center.y + crate::physics::VEHICLE_HALF_LENGTH
             <= crate::NORTH_WATER_START + 0.01

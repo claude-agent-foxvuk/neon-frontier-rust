@@ -79,6 +79,10 @@ struct Moon;
 #[derive(Component)]
 struct WheelSpin {
     front: bool,
+    /// Колёса машины игрока крутятся от её скорости, NPC — от своей.
+    player: bool,
+    /// Накопленный угол вращения колеса.
+    angle: f32,
 }
 
 #[derive(Component)]
@@ -237,7 +241,7 @@ impl Default for Game {
             fire_cooldown: 0.0,
             stage: 0,
             credits: 0,
-            world_time: 0.32,
+            world_time: 0.88,
             buildings: Vec::new(),
             notice: String::new(),
             notice_timer: 0.0,
@@ -343,6 +347,21 @@ fn survive_render_errors(
 }
 
 /// Периодический снимок счётчиков ресурсов — помогает локализовать утечки памяти.
+/// Когда фоновое обновление готово — перезапуск новым билдом; до тех пор
+/// игра стоит на паузе, а ввод заблокирован.
+fn apply_game_update(mut flow: ResMut<updater::UpdateFlow>, mut game: ResMut<Game>) {
+    if flow.blocks_input() {
+        game.paused = true;
+    }
+    if flow.stage == updater::UpdateStage::Ready {
+        if updater::install_and_restart(&mut flow) {
+            return;
+        }
+        // Не удалось подменить файл — остаёмся в игре и пробуем позже.
+        flow.stage = updater::UpdateStage::Idle;
+    }
+}
+
 fn log_render_stats(
     time: Res<Time<Real>>,
     images: Res<Assets<Image>>,
@@ -350,14 +369,27 @@ fn log_render_stats(
     meshes: Res<Assets<Mesh>>,
     entities: Query<Entity>,
     mut accumulator: Local<f32>,
+    mut image_events: MessageReader<AssetEvent<Image>>,
+    mut counters: Local<(u32, u32)>,
 ) {
+    for event in image_events.read() {
+        match event {
+            AssetEvent::Added { .. } => counters.0 += 1,
+            AssetEvent::Modified { .. } => counters.1 += 1,
+            _ => {}
+        }
+    }
     *accumulator += time.delta_secs();
     if *accumulator < 15.0 {
         return;
     }
+    let (added, modified) = *counters;
+    *counters = (0, 0);
     *accumulator = 0.0;
+    // Стабильные счётчики ассетов и нулевой поток событий текстур —
+    // признак отсутствия утечки. Рост любого числа называет виновника.
     info!(
-        "mem-diag: images={} materials={} meshes={} entities={}",
+        "mem-diag: images={} materials={} meshes={} entities={} image_events=+{added}/~{modified}",
         images.len(),
         materials.len(),
         meshes.len(),
@@ -380,6 +412,13 @@ fn main() {
         .add_plugins(DefaultPlugins)
         .add_plugins(city_life::CityLifePlugin)
         .add_plugins(audio::GameAudioPlugin)
+        .init_resource::<updater::UpdateFlow>()
+        .add_systems(
+            Update,
+            (updater::tick_update_flow, apply_game_update)
+                .chain()
+                .after(controls),
+        )
         .add_plugins(menu::InterfacePlugin)
         .add_systems(Startup, setup)
         .add_systems(
@@ -1320,7 +1359,11 @@ fn setup(
                             Transform::from_xyz(side * 0.96, -0.22, z)
                                 .with_rotation(Quat::from_rotation_z(std::f32::consts::FRAC_PI_2)),
                             Visibility::default(),
-                            WheelSpin { front },
+                            WheelSpin {
+                                front,
+                                player: true,
+                                angle: 0.0,
+                            },
                         ))
                         .with_children(|wheel| {
                             wheel.spawn((
@@ -1570,7 +1613,7 @@ fn collides_vehicle(pos: Vec2, yaw: f32, buildings: &[Vec2]) -> bool {
         physics::VEHICLE_HALF_LENGTH * sin_yaw.abs() + physics::VEHICLE_HALF_WIDTH * cos_yaw.abs();
     if pos.x.abs() + extent_x > WORLD_EDGE
         || pos.y - extent_z < -WORLD_EDGE
-        || pos.y + extent_z > NORTH_BEACH_START
+        || pos.y + extent_z > NORTH_WATER_START
     {
         return true;
     }
@@ -1671,6 +1714,25 @@ fn impact_response(speed: f32, lateral_speed: f32, moved: Vec2, intended: Vec2) 
     } else {
         (speed, lateral_speed)
     }
+}
+
+/// Сцепление шин: меньше на высокой скорости, заметно меньше на песке
+/// и почти пропадает при зажатом ручном тормозе — так машина уходит
+/// в контролируемый занос.
+pub fn tire_grip(handbrake: bool, speed_ratio: f32, on_sand: bool) -> f32 {
+    let mut grip = 2.5 + 4.0 * (1.0 - speed_ratio.clamp(0.0, 1.0));
+    if on_sand {
+        grip *= 0.55;
+    }
+    if handbrake {
+        grip *= 0.18;
+    }
+    grip
+}
+
+/// В заносе машина поворотчива: скорость набора угла рыскания растёт.
+pub fn drift_yaw_boost(handbrake: bool) -> f32 {
+    if handbrake { 1.45 } else { 1.0 }
 }
 
 /// Shift Lock (Roblox-style): the character always faces the camera.
@@ -1925,11 +1987,19 @@ fn controls(
     mut probe: ResMut<city_life::PlayerProbe>,
     mut restore: ResMut<city_life::WorldRestore>,
     mut hijack_request: ResMut<city_life::HijackRequest>,
+    update_flow: Res<updater::UpdateFlow>,
     bandit_status: Res<city_life::BanditStatus>,
     mut audio_cues: ResMut<audio::AudioCue>,
     mut game: ResMut<Game>,
 ) {
     if !game.started {
+        cursor_options.visible = true;
+        cursor_options.grab_mode = CursorGrabMode::None;
+        return;
+    }
+    if update_flow.blocks_input() {
+        // Идёт обновление: все горячие клавиши (F5/F9/Esc/LКМ и боевые)
+        // жёстко заблокированы до перезапуска.
         cursor_options.visible = true;
         cursor_options.grab_mode = CursorGrabMode::None;
         return;
@@ -2100,11 +2170,24 @@ fn controls(
         game.speed = vehicle_speed_step(game.speed, accelerating, braking, dt);
         game.steering = vehicle_steering_step(game.steering, steer_input, dt);
         let speed_ratio = (game.speed.abs() / 24.0).clamp(0.0, 1.0);
-        game.yaw = vehicle_yaw_step(game.yaw, game.steering, game.speed, dt);
+        // Ручной тормоз (Space) — управляемый занос: сцепление падает,
+        // машина охотнее поворачивает и срывается в дрифт.
+        let handbrake = keys.pressed(KeyCode::Space);
+        let base_yaw = vehicle_yaw_step(game.yaw, game.steering, game.speed, dt);
+        let candidate_yaw = game.yaw + (base_yaw - game.yaw) * drift_yaw_boost(handbrake);
+        // Кузов не проворачивается внутрь стены или соседней машины.
+        if vehicle_rotation_allowed(game.car, candidate_yaw, &game.buildings, &traffic.oriented)
+            || handbrake && game.speed.abs() > 6.0
+        {
+            game.yaw = candidate_yaw;
+        } else {
+            game.speed *= 0.55;
+        }
         let direction = vehicle_forward(game.yaw);
         let right = vehicle_right(game.yaw);
-        let grip = 2.5 + 4.0 * (1.0 - speed_ratio);
-        let slide_gain = 0.28 * speed_ratio;
+        let on_sand = game.car.z > NORTH_BEACH_START;
+        let grip = tire_grip(handbrake, speed_ratio, on_sand);
+        let slide_gain = 0.28 * speed_ratio + if handbrake { 0.55 } else { 0.0 };
         game.lateral_speed = (game.lateral_speed
             + game.steering * game.speed.abs() * slide_gain * dt)
             .clamp(-3.5, 3.5);
@@ -2485,28 +2568,35 @@ fn update_world(
         *visibility = Visibility::Visible;
     }
     let menu_view = !game.started;
+    // Меню: медленный кинематографичный облёт ночного даунтауна — неон,
+    // башни и окна работают как живой фон интерфейса.
+    let menu_t = real.elapsed_secs();
     let target = if menu_view {
-        Vec3::new(0.0, 10.0, 24.0)
+        Vec3::new(0.0, 14.0, 0.0)
     } else if game.driving {
         game.car
     } else {
         game.player
     };
     let camera_yaw = if menu_view {
-        (real.elapsed_secs() * 0.055).rem_euclid(std::f32::consts::TAU)
+        (menu_t * 0.042).rem_euclid(std::f32::consts::TAU)
     } else if game.driving {
         game.yaw + game.camera_orbit
     } else {
         game.camera_yaw
     };
     let radius = if menu_view {
-        165.0
+        96.0
     } else if game.driving {
         14.0
     } else {
         12.0
     };
-    let pitch = if menu_view { 0.42 } else { game.camera_pitch };
+    let pitch = if menu_view {
+        0.24 + (menu_t * 0.11).sin() * 0.06
+    } else {
+        game.camera_pitch
+    };
     let offset = Vec3::new(
         camera_yaw.sin() * pitch.cos(),
         pitch.sin(),
@@ -2682,7 +2772,7 @@ fn update_vehicle_fx(
     mut game: ResMut<Game>,
     time: Res<Time>,
     lights: Option<Res<VehicleFxLights>>,
-    mut wheels: Query<(&mut Transform, &WheelSpin)>,
+    mut wheels: Query<(&mut Transform, &mut WheelSpin)>,
     mut brake_lights: Query<
         &mut MeshMaterial3d<StandardMaterial>,
         (
@@ -2712,12 +2802,15 @@ fn update_vehicle_fx(
 ) {
     let dt = time.delta_secs().min(0.05);
     game.wheel_spin = (game.wheel_spin + game.speed / 0.36 * dt).rem_euclid(std::f32::consts::TAU);
-    let spin = game.wheel_spin;
     let steering = game.steering;
-    for (mut transform, wheel) in &mut wheels {
+    for (mut transform, mut wheel) in &mut wheels {
+        if !wheel.player {
+            continue;
+        }
+        wheel.angle = game.wheel_spin;
         let steer_yaw = if wheel.front { steering * 0.55 } else { 0.0 };
         transform.rotation = Quat::from_rotation_y(steer_yaw)
-            * Quat::from_rotation_x(spin)
+            * Quat::from_rotation_x(wheel.angle)
             * Quat::from_rotation_z(std::f32::consts::FRAC_PI_2);
     }
     if let Some(lights) = &lights {
@@ -2791,14 +2884,16 @@ mod tests {
     }
 
     #[test]
-    fn car_stops_at_the_sand_line_and_never_enters_the_beach() {
+    fn car_drives_freely_on_sand_and_stops_only_before_deep_water() {
         let start = Vec2::new(0.0, NORTH_BEACH_START - 8.0);
-        let blocked = physics::move_with_slide(start, Vec2::new(0.0, 60.0), |point| {
+        let blocked = physics::move_with_slide(start, Vec2::new(0.0, 400.0), |point| {
             collides_vehicle(point, 0.0, &[])
         });
-        assert!(blocked.y <= NORTH_BEACH_START - physics::VEHICLE_HALF_LENGTH + 0.01);
+        // Пляж открыт: машина проходит линию песка и упирается только в воду.
+        assert!(blocked.y > NORTH_BEACH_START);
+        assert!(blocked.y <= NORTH_WATER_START - physics::VEHICLE_HALF_LENGTH + 0.01);
         assert!(!collides_vehicle(blocked, 0.0, &[]));
-        assert!(collides_vehicle(
+        assert!(!collides_vehicle(
             Vec2::new(0.0, NORTH_BEACH_START + 1.0),
             0.0,
             &[]
@@ -3081,6 +3176,7 @@ mod tests {
         world.init_resource::<city_life::WantedState>();
         world.init_resource::<city_life::PlayerProbe>();
         world.init_resource::<audio::AudioCue>();
+        world.init_resource::<bevy::ecs::message::Messages<AssetEvent<Image>>>();
         world.insert_resource(menu::InterfaceState::default());
         world.insert_resource(Game::default());
         let mut real = Time::<bevy::time::Real>::default();
@@ -3167,6 +3263,20 @@ mod tests {
             &buildings,
             &[]
         ));
+    }
+
+    #[test]
+    fn handbrake_and_sand_reduce_grip_for_controlled_drift() {
+        let grip = tire_grip(false, 0.5, false);
+        let handbrake = tire_grip(true, 0.5, false);
+        let sand = tire_grip(false, 0.5, true);
+        assert!(handbrake < grip);
+        assert!(sand < grip);
+        assert!(tire_grip(true, 0.5, true) < handbrake);
+        // На малой скорости сцепление выше — машина не скользит сама по себе.
+        assert!(tire_grip(false, 0.0, false) > tire_grip(false, 1.0, false));
+        assert_eq!(drift_yaw_boost(true) > 1.0, true);
+        assert_eq!(drift_yaw_boost(false), 1.0);
     }
 
     #[test]

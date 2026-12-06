@@ -518,10 +518,27 @@ pub fn adjust_settings(settings: &mut GameSettings, row: SettingsRow, direction:
     }
 }
 
+/// Разрешённые размеры шрифтов. Каждый размер — отдельный шрифтовой атлас
+/// на GPU, поэтому размеров должно быть как можно меньше.
+const FONT_STEPS: [f32; 6] = [11.0, 12.0, 14.0, 17.0, 22.0, 34.0];
+
+fn snap_font_size(size: f32) -> f32 {
+    FONT_STEPS
+        .iter()
+        .copied()
+        .min_by(|a, b| {
+            (a - size)
+                .abs()
+                .partial_cmp(&(b - size).abs())
+                .unwrap_or(std::cmp::Ordering::Equal)
+        })
+        .unwrap_or(14.0)
+}
+
 pub fn font(size: f32) -> TextFont {
     TextFont {
         font: FontSource::families(FONT_STACK),
-        font_size: FontSize::Px(size),
+        font_size: FontSize::Px(snap_font_size(size)),
         ..Default::default()
     }
 }
@@ -1118,6 +1135,20 @@ mod tests {
         );
         assert_eq!(entry_value(first, &settings, ru()), "Качество");
         assert!(!entry_hint(first, &settings, ru()).is_empty());
+    }
+
+    #[test]
+    fn fonts_snap_to_a_bounded_set_of_sizes() {
+        // Каждый размер = отдельный GPU-атлас глифов; их число обязано быть
+        // ограниченным — иначе растёт видеопамять.
+        for raw in [
+            11.0, 12.0, 13.0, 14.0, 15.0, 16.0, 18.0, 22.0, 26.0, 34.0, 48.0,
+        ] {
+            let snapped = snap_font_size(raw);
+            assert!(FONT_STEPS.contains(&snapped));
+        }
+        assert_eq!(snap_font_size(18.0), 17.0);
+        assert_eq!(snap_font_size(34.0), 34.0);
     }
 
     #[test]

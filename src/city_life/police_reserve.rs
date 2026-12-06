@@ -8,7 +8,7 @@ const ROAD_SPACING: f32 = 48.0;
 const ROAD_HALF_WIDTH: f32 = 5.5;
 const ROAD_LANE_OFFSET: f32 = 2.1;
 const CITY_LIMIT: f32 = crate::district_layout::WORLD_EDGE - 5.0;
-const NORTH_LIMIT: f32 = crate::NORTH_BEACH_START;
+const NORTH_LIMIT: f32 = crate::NORTH_WATER_START;
 const BUILDING_HALF: f32 = 14.0;
 const RESPONSE_LEVEL: u8 = 4;
 const RESPONSE_STOP_DISTANCE: f32 = 12.0;
@@ -92,6 +92,7 @@ fn reserve_response_step(
     let directions = [desired, Vec2::X, Vec2::NEG_X, Vec2::Y, Vec2::NEG_Y];
     let mut best = position;
     let mut best_distance = distance;
+    // Физический yaw: половина длины тела лежит вдоль направления движения.
     let mut best_yaw = desired.y.atan2(desired.x);
 
     for direction in directions {
@@ -253,9 +254,8 @@ pub(super) fn update_reserve_cruiser_visibility(
         }
 
         let mut position = Vec2::new(transform.translation.x, transform.translation.z);
-        let mut yaw = (transform.rotation * Vec3::X)
-            .z
-            .atan2((transform.rotation * Vec3::X).x);
+        let forward_axis = transform.rotation * Vec3::Z;
+        let mut yaw = std::f32::consts::FRAC_PI_2 - forward_axis.x.atan2(forward_axis.z);
         if response_active {
             if let Some(player) = player_position {
                 // Резервные крейсеры выезжают со своих постов и едут к игроку
@@ -266,7 +266,8 @@ pub(super) fn update_reserve_cruiser_visibility(
                 yaw = next_yaw;
                 transform.translation.x = next.x;
                 transform.translation.z = next.y;
-                transform.rotation = Quat::from_rotation_y(yaw);
+                // Модель смотрит вдоль +Z: её угол — π/2 − физический yaw.
+                transform.rotation = Quat::from_rotation_y(std::f32::consts::FRAC_PI_2 - yaw);
             }
         }
 
@@ -283,13 +284,13 @@ mod tests {
     use bevy::ecs::system::RunSystemOnce;
 
     #[test]
-    fn reserve_cruisers_stay_off_the_sand_and_inside_the_city_edges() {
+    fn reserve_cruisers_can_follow_onto_sand_but_not_into_water() {
         let on_sand = Vec2::new(
             0.0,
             (crate::NORTH_BEACH_START + crate::NORTH_WATER_START) * 0.5,
         );
         let north_yaw = std::f32::consts::FRAC_PI_2;
-        assert!(reserve_vehicle_city_collision(on_sand, north_yaw));
+        assert!(!reserve_vehicle_city_collision(on_sand, north_yaw));
         assert!(!reserve_vehicle_city_collision(
             Vec2::new(0.0, 140.0),
             north_yaw
@@ -304,6 +305,10 @@ mod tests {
         ));
         assert!(reserve_vehicle_city_collision(
             Vec2::new(0.0, NORTH_LIMIT + 8.0),
+            north_yaw
+        ));
+        assert!(reserve_vehicle_city_collision(
+            Vec2::new(0.0, crate::NORTH_WATER_START + 5.0),
             north_yaw
         ));
     }

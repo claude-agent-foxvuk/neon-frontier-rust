@@ -28,6 +28,12 @@ pub(crate) struct FadeRoot;
 #[derive(Component)]
 pub(crate) struct HurtRoot;
 
+#[derive(Component)]
+struct UpdateBannerNode;
+
+#[derive(Component)]
+struct UpdateBannerText;
+
 #[derive(Component, Clone, Copy)]
 struct MenuEntryTag {
     index: usize,
@@ -95,6 +101,7 @@ pub(crate) struct InterfaceState {
     hud_root: Option<Entity>,
     fade_root: Option<Entity>,
     hurt_root: Option<Entity>,
+    update_root: Option<Entity>,
     fade: f32,
     hurt: f32,
     last_health: f32,
@@ -116,6 +123,7 @@ impl Plugin for InterfacePlugin {
                     style_menu,
                     update_hud_panels,
                     fade_overlay,
+                    update_banner,
                 )
                     .chain()
                     .after(crate::controls),
@@ -268,10 +276,43 @@ fn setup_interface(mut commands: Commands, mut state: ResMut<InterfaceState>, ga
             HurtRoot,
         ))
         .id();
+    let update_banner_root = commands
+        .spawn((
+            Node {
+                position_type: PositionType::Absolute,
+                width: Val::Percent(100.0),
+                height: Val::Percent(100.0),
+                justify_content: JustifyContent::FlexStart,
+                align_items: AlignItems::Center,
+                padding: UiRect::all(px(48.0)),
+                ..default()
+            },
+            Visibility::Hidden,
+            UpdateBannerNode,
+        ))
+        .with_children(|banner| {
+            banner
+                .spawn((
+                    Node {
+                        padding: UiRect::axes(px(32.0), px(20.0)),
+                        border: UiRect::all(px(2.0)),
+                        border_radius: BorderRadius::all(px(16.0)),
+                        ..default()
+                    },
+                    BackgroundColor(Color::srgba(0.03, 0.06, 0.12, 0.96)),
+                    BorderColor::all(ACCENT_CYAN),
+                ))
+                .with_children(|card| {
+                    card.spawn(text_row("", 26.0, ACCENT_CYAN))
+                        .insert(UpdateBannerText);
+                });
+        })
+        .id();
     state.menu_root = Some(menu_root);
     state.hud_root = Some(hud_root);
     state.fade_root = Some(fade_root);
     state.hurt_root = Some(hurt_root);
+    state.update_root = Some(update_banner_root);
     build_hud_tree(&mut commands, hud_root, game.settings.language);
 }
 
@@ -719,9 +760,14 @@ fn menu_input(
     mut probe: ResMut<PlayerProbe>,
     mut restore: ResMut<WorldRestore>,
     mut cues: ResMut<crate::audio::AudioCue>,
+    update_flow: Res<crate::updater::UpdateFlow>,
     world: Res<WorldState>,
 ) {
     tick_notice(&mut game, real.delta_secs());
+    if update_flow.blocks_input() {
+        // На время обновления меню и горячие клавиши полностью заблокированы.
+        return;
+    }
     let Some(screen) = active_screen(&game) else {
         game.pending_action = None;
         game.pending_adjust = None;
@@ -887,6 +933,37 @@ fn apply_menu_action(
     }
 }
 
+/// Крупная плашка «Обновление игры…» поверх всего интерфейса.
+pub(crate) fn update_banner(
+    flow: Res<crate::updater::UpdateFlow>,
+    game: Res<Game>,
+    mut banners: Query<(&mut Visibility, &mut Text), With<UpdateBannerNode>>,
+) {
+    let lang = game.settings.language;
+    let active = flow.blocks_input();
+    for (mut visibility, mut text) in &mut banners {
+        write_visibility(
+            &mut visibility,
+            if active {
+                Visibility::Visible
+            } else {
+                Visibility::Hidden
+            },
+        );
+        if active {
+            let mut line = if flow.stage == crate::updater::UpdateStage::Ready {
+                t(lang, Message::UpdateRestarting).to_string()
+            } else {
+                t(lang, Message::UpdateBanner).to_string()
+            };
+            if let Some(progress) = flow.progress() {
+                line.push_str(&format!(" {}%", (progress * 100.0).round() as i32));
+            }
+            write_text(&mut text, line);
+        }
+    }
+}
+
 fn tick_notice(game: &mut Game, dt: f32) {
     if game.notice_timer > 0.0 {
         game.notice_timer -= dt.max(0.0);
@@ -968,9 +1045,11 @@ fn build_interface(mut commands: Commands, mut state: ResMut<InterfaceState>, ga
 pub(crate) fn style_menu(
     game: Res<Game>,
     real: Res<Time<Real>>,
+    mut style_tick: Local<f32>,
     mut rows: Query<
         (
             &MenuRowVisual,
+            &mut Node,
             &mut BackgroundColor,
             &mut BorderColor,
             &Hovered,
@@ -1005,9 +1084,14 @@ pub(crate) fn style_menu(
     >,
 ) {
     let lang = game.settings.language;
+    *style_tick += real.delta_secs();
+    if *style_tick < 1.0 / 30.0 {
+        return;
+    }
+    *style_tick = 0.0;
     let entries = ui::screen_entries(game.menu_screen, lang);
     let settings = game.settings;
-    for (row, mut background, mut border, hovered) in &mut rows {
+    for (row, mut node, mut background, mut border, hovered) in &mut rows {
         let selected = row.index == game.menu_index;
         let hot = hovered.get() || selected;
         let target = BackgroundColor(if selected {
@@ -1041,11 +1125,16 @@ pub(crate) fn style_menu(
     for mut notice in &mut notices {
         write_text(&mut notice, game.notice.clone());
     }
-    let pulse = 0.72 + 0.28 * (real.elapsed_secs() * 1.7).sin();
-    for (glow, mut color) in &mut glows {
-        let target = TextColor(Color::srgb(glow.0 * pulse, glow.1 * pulse, glow.2 * pulse));
-        if color.0 != target.0 {
-            *color = target;
+    // Пульсация заголовка квантована до 10 Гц: меньше изменений — меньше
+    // работы для UI-конвейера.
+    if *style_tick == 0.0 {
+        let pulse = 0.72 + 0.28 * (real.elapsed_secs() * 1.7).sin();
+        let step = (pulse * 10.0).round() / 10.0;
+        for (glow, mut color) in &mut glows {
+            let target = TextColor(Color::srgb(glow.0 * step, glow.1 * step, glow.2 * step));
+            if color.0 != target.0 {
+                *color = target;
+            }
         }
     }
 }
@@ -1081,19 +1170,28 @@ pub(crate) fn update_hud_panels(
         ),
     >,
     mut dynamic_tick: Local<f32>,
+    mut panel_tick: Local<f32>,
     real: Res<Time<Real>>,
 ) {
     if !game.started {
         state.last_health = probe.health;
         return;
     }
-    // Быстро меняющиеся значения (дистанция, скорость) обновляются 4 раза в
-    // секунду — этого достаточно для глаза и снимает нагрузку с текста.
-    *dynamic_tick += real.delta_secs();
+    // HUD обновляется 12 раз в секунду, быстро меняющиеся значения
+    // (дистанция, скорость) — 4 раза в секунду. Любая запись текста
+    // перекладывает его и трогает шрифтовой атлас, поэтому частота
+    // ограничена жёстко: это прямая защита от утечки GPU.
+    let dt = real.delta_secs();
+    *dynamic_tick += dt;
     let refresh_dynamic = *dynamic_tick >= 0.25;
     if refresh_dynamic {
         *dynamic_tick = 0.0;
     }
+    *panel_tick += dt;
+    if *panel_tick < 1.0 / 12.0 {
+        return;
+    }
+    *panel_tick = 0.0;
     if probe.health < state.last_health - 0.01 {
         state.hurt = 1.0;
     }
@@ -1215,7 +1313,8 @@ pub(crate) fn fade_overlay(
                 Visibility::Hidden
             },
         );
-        let target = BackgroundColor(Color::srgba(0.0, 0.0, 0.0, fade_alpha));
+        let quantized = (fade_alpha * 20.0).round() / 20.0;
+        let target = BackgroundColor(Color::srgba(0.0, 0.0, 0.0, quantized));
         if background.0 != target.0 {
             *background = target;
         }
@@ -1233,7 +1332,8 @@ pub(crate) fn fade_overlay(
                 Visibility::Hidden
             },
         );
-        let target = BackgroundColor(Color::srgba(0.62, 0.03, 0.03, hurt_alpha));
+        let quantized = (hurt_alpha * 20.0).round() / 20.0;
+        let target = BackgroundColor(Color::srgba(0.62, 0.03, 0.03, quantized));
         if background.0 != target.0 {
             *background = target;
         }
