@@ -6,7 +6,8 @@ rust-version = "1.100"
 publish = false
 
 [dependencies]
-bevy = { version = "=0.20.1", features = ["system_font_discovery", "wav"] }
+# Шрифты интерфейса встроены в игру (assets/fonts), системные шрифты не нужны.
+bevy = { version = "=0.20.1", features = ["wav"] }
 
 # Лёгкий HTTP-клиент только для Windows: тихое самообновление при запуске.
 [target.'cfg(windows)'.dependencies]

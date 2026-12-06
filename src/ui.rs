@@ -1,11 +1,11 @@
 use bevy::color::Color;
 use bevy::math::Vec2;
-use bevy::prelude::{FontSize, FontSource, TextFont};
+use bevy::prelude::{Assets, Font, FontSize, FontSource, Handle, Resource, TextFont};
+use std::sync::OnceLock;
 
 use crate::i18n::{Language, Message, t};
 
 pub const GAME_TITLE: &str = "NEON FRONTIER";
-pub const FONT_STACK: &str = "'Segoe UI', 'Segoe UI Emoji', Arial, sans-serif";
 
 const WANTED_LEVELS: usize = 6;
 
@@ -538,10 +538,71 @@ fn snap_font_size(size: f32) -> f32 {
 }
 
 pub fn font(size: f32) -> TextFont {
-    TextFont {
-        font: FontSource::families(FONT_STACK),
-        font_size: FontSize::Px(snap_font_size(size)),
-        ..Default::default()
+    match UI_FONTS.get() {
+        Some(ui_fonts) => ui_fonts.text_font(size),
+        // До установки набора (самые ранние системы, тесты) — дефолтный шрифт bevy.
+        None => TextFont {
+            font: FontSource::default(),
+            font_size: FontSize::Px(snap_font_size(size)),
+            ..Default::default()
+        },
+    }
+}
+
+/// Два общих шрифта на всю игру: Noto Sans (латиница + кириллица) и
+/// Noto Sans Arabic (персидский). `FontAtlasSet` плодит отдельную страницу
+/// 512×512 на каждую пару (данные шрифта × размер), поэтому вся типографика
+/// обязана жить на одном-двух `Handle<Font>`, а не на системных семействах,
+/// дающих новые идентичности при каждом разрешении шрифта.
+#[derive(Clone, Resource)]
+pub struct UiFonts {
+    pub primary: Handle<Font>,
+    pub persian: Handle<Font>,
+}
+
+static UI_FONTS: OnceLock<UiFonts> = OnceLock::new();
+
+impl UiFonts {
+    /// Создаёт общий набор из встроенных шрифтов и делает его единственным
+    /// источником текста для `ui::font`.
+    pub fn install(fonts: &mut Assets<Font>) -> Self {
+        let ui_fonts = Self::new(fonts);
+        let _ = UI_FONTS.set(ui_fonts.clone());
+        ui_fonts
+    }
+
+    pub fn new(fonts: &mut Assets<Font>) -> Self {
+        let primary = fonts.add(Font::from_bytes(
+            include_bytes!("../assets/fonts/NotoSans-Regular.ttf").to_vec(),
+        ));
+        let persian = fonts.add(Font::from_bytes(
+            include_bytes!("../assets/fonts/NotoSansArabic-Regular.ttf").to_vec(),
+        ));
+        // Handle-резолвинг идёт через alias (по конвенции bevy_text) —
+        // выставляем его сразу, чтобы шрифты находились с первого кадра.
+        for handle in [&primary, &persian] {
+            if let Some(mut font) = fonts.get_mut(handle) {
+                font.alias = format!("asset_id:{:?}", handle.id());
+            }
+        }
+        Self { primary, persian }
+    }
+
+    /// Строго два шрифта-ассета с fallback: персидские глифы берутся из
+    /// второго шрифта, все остальные — из первого.
+    pub fn source(&self) -> FontSource {
+        FontSource::list([
+            FontSource::Handle(self.primary.clone()),
+            FontSource::Handle(self.persian.clone()),
+        ])
+    }
+
+    pub fn text_font(&self, size: f32) -> TextFont {
+        TextFont {
+            font: self.source(),
+            font_size: FontSize::Px(snap_font_size(size)),
+            ..Default::default()
+        }
     }
 }
 
@@ -1154,6 +1215,116 @@ mod tests {
         assert!(FONT_STEPS.iter().all(|size| (12.0..=28.0).contains(size)));
         assert_eq!(snap_font_size(18.0), 16.0);
         assert_eq!(snap_font_size(34.0), 28.0);
+    }
+
+    #[test]
+    fn all_ui_text_at_all_sizes_stays_within_the_texture_budget() {
+        use bevy::ecs::entity::Entity;
+        use bevy::ecs::system::RunSystemOnce;
+        use bevy::image::Image;
+        use bevy::text::{
+            ComputedTextBlock, FontAtlasSet, FontCx, FontHinting, Justify, LayoutCx, LineBreak,
+            RemSize, ScaleCx, TextBounds, TextElement, TextLayoutInfo, TextPipeline,
+        };
+
+        // Реальный прогон интерфейса через текстовый конвейер bevy: каждая
+        // строка каждого языка в каждом разрешённом размере. Именно здесь
+        // раньше плодились страницы атласов 512×512 (61 текстура = 51 МБ):
+        // FontAtlasSet держит отдельную страницу на каждую пару
+        // (данные шрифта × размер), а системный стек шрифтов давал новые
+        // идентичности. Общий набор UiFonts из двух Handle<Font> жёстко
+        // замыкает число ключей атласов.
+        let mut fonts = Assets::<Font>::default();
+        let ui_fonts = UiFonts::new(&mut fonts);
+        // Аутентичная регистрация шрифтов: прогоняем настоящую систему bevy,
+        // которая выставляет alias и регистрирует семейства в parley — ровно
+        // то же происходит в игре. Без неё текст молча не растеризуется и
+        // тест доказывал бы ноль страниц вместо бюджета.
+        let mut world = bevy::ecs::world::World::new();
+        world.insert_resource(fonts);
+        world.init_resource::<FontCx>();
+        world
+            .run_system_once(bevy::text::load_font_assets_into_font_collection)
+            .expect("fonts register in parley");
+        let mut font_cx = world.remove_resource::<FontCx>().expect("font context");
+        let fonts = world
+            .remove_resource::<Assets<Font>>()
+            .expect("font assets");
+        let mut layout_cx = LayoutCx::default();
+        let mut scale_cx = ScaleCx::default();
+        let mut pipeline = TextPipeline::default();
+        let mut atlas_set = FontAtlasSet::default();
+        let mut images = Assets::<Image>::default();
+        let mut total_glyphs = 0usize;
+
+        for language in Language::ALL {
+            for message in Message::ALL {
+                let text = language.t(message);
+                for size in FONT_STEPS {
+                    let text_font = ui_fonts.text_font(size);
+                    let mut computed = ComputedTextBlock::default();
+                    pipeline
+                        .update_buffer(
+                            &fonts,
+                            std::iter::once((
+                                Entity::PLACEHOLDER,
+                                0,
+                                TextElement::Text {
+                                    text,
+                                    font: &text_font,
+                                    color: Color::WHITE,
+                                    line_height: Default::default(),
+                                    letter_spacing: Default::default(),
+                                },
+                            )),
+                            LineBreak::default(),
+                            Justify::default(),
+                            TextBounds::UNBOUNDED,
+                            1.0,
+                            &mut computed,
+                            &mut font_cx,
+                            &mut layout_cx,
+                            Vec2::new(1280.0, 720.0),
+                            RemSize::default(),
+                        )
+                        .expect("text lays out");
+                    let mut layout_info = TextLayoutInfo::default();
+                    pipeline
+                        .update_text_layout_info(
+                            &mut layout_info,
+                            &mut atlas_set,
+                            &mut images,
+                            &mut computed,
+                            &mut scale_cx,
+                            TextBounds::UNBOUNDED,
+                            Justify::default(),
+                            FontHinting::default(),
+                        )
+                        .expect("glyph atlas builds");
+                    if !text.is_empty() {
+                        assert!(
+                            !layout_info.glyphs.is_empty(),
+                            "строка не растеризовалась: {text:?}"
+                        );
+                    }
+                    total_glyphs += layout_info.glyphs.len();
+                }
+            }
+        }
+
+        // Два шрифта × шесть размеров — потолок страниц атласов; вместе с
+        // шестью процедурными текстурами старт укладывается в 18 текстур.
+        let atlas_pages = images.len();
+        eprintln!("mem-diag: measured font atlas pages = {atlas_pages}, glyphs = {total_glyphs}");
+        assert!(total_glyphs > 1000, "конвейер не растеризовал текст");
+        assert!(
+            atlas_pages <= 12,
+            "шрифтовые атласы раздулись: {atlas_pages} страниц"
+        );
+        assert!(6 + atlas_pages <= 18, "стартовый бюджет текстур превышен");
+        for (_, image) in images.iter() {
+            assert!(image.width() <= 512 && image.height() <= 512);
+        }
     }
 
     #[test]

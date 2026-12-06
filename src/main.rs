@@ -342,6 +342,29 @@ fn game_atmosphere_settings() -> AtmosphereSettings {
 
 static RENDER_ERROR_TOTAL: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
 
+/// Файл диагностики рядом с игрой: критические ошибки и бюджет текстур
+/// дублируются сюда, чтобы игрок мог прислать лог без консоли.
+fn diag_log_path() -> Option<std::path::PathBuf> {
+    std::env::current_exe()
+        .ok()
+        .and_then(|exe| exe.parent().map(|dir| dir.join("neon_frontier_diag.log")))
+}
+
+fn diag_log_append(path: &std::path::Path, line: &str) -> std::io::Result<()> {
+    use std::io::Write;
+    let mut file = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(path)?;
+    writeln!(file, "{line}")
+}
+
+fn diag_log(line: &str) {
+    if let Some(path) = diag_log_path() {
+        let _ = diag_log_append(&path, line);
+    }
+}
+
 /// Ошибки рендера (включая нехватку VRAM) не должны убивать игру: печатаем
 /// первые ошибки и затем редкие контрольные, чтобы консоль не заливал
 /// поток «ui_material_bind_group is invalid». Истинная причина таких ошибок —
@@ -354,6 +377,9 @@ fn survive_render_errors(
 ) -> bevy::render::error_handler::RenderErrorPolicy {
     use std::sync::atomic::Ordering;
     let total = RENDER_ERROR_TOTAL.fetch_add(1, Ordering::Relaxed) + 1;
+    if total <= 50 || total % 100 == 0 {
+        diag_log(&format!("render error #{total}: {error:?}"));
+    }
     if total <= 3 || total % 300 == 0 {
         error!("mem-diag: render error #{total}: {error:?}");
     }
@@ -421,6 +447,36 @@ fn dump_startup_textures(
     *dumped = true;
     for line in texture_report(&images).lines() {
         info!("{line}");
+        diag_log(line);
+    }
+}
+
+/// mem-diag: каждая новая текстура в рантайме видна сразу — рост числа
+/// страниц шрифтовых атласов невозможно не заметить.
+fn watch_new_textures(
+    images: Res<Assets<Image>>,
+    mut events: MessageReader<AssetEvent<Image>>,
+    mut counter: Local<u32>,
+) {
+    for event in events.read() {
+        let AssetEvent::Added { id } = event else {
+            continue;
+        };
+        let (label, size) = images.get(*id).map_or_else(
+            || (String::from("<gone>"), String::new()),
+            |image| {
+                let label = image
+                    .texture_descriptor
+                    .label
+                    .map(str::to_string)
+                    .unwrap_or_else(|| format!("{id:?}"));
+                (label, format!("{}x{}", image.width(), image.height()))
+            },
+        );
+        *counter += 1;
+        let line = format!("mem-diag: new texture #{} {label} {size}", *counter);
+        info!("{line}");
+        diag_log(&line);
     }
 }
 
@@ -503,7 +559,7 @@ fn main() {
             Update,
             (controls, update_sky, update_world, update_vehicle_fx).chain(),
         )
-        .add_systems(Update, dump_startup_textures)
+        .add_systems(Update, (dump_startup_textures, watch_new_textures))
         .run();
 }
 
@@ -512,9 +568,12 @@ fn setup(
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
     mut images: ResMut<Assets<Image>>,
+    mut fonts: ResMut<Assets<Font>>,
     mut scattering_media: ResMut<Assets<ScatteringMedium>>,
     mut game: ResMut<Game>,
 ) {
+    // Единый набор шрифтов на всю игру — единственный источник текста.
+    commands.insert_resource(ui::UiFonts::install(&mut fonts));
     let cube = meshes.add(Cuboid::default());
     let wheel_mesh = meshes.add(Cylinder::new(0.34, 0.24));
     let surfaces = procedural::add_surface_textures(&mut images);
@@ -2859,6 +2918,18 @@ mod tests {
         assert!(
             total <= 6 * 512 * 512 * 4,
             "стартовые текстуры весят больше 6 МБ"
+        );
+        // Шрифты — строго два общих Handle<Font> на всю игру, а не по одному
+        // на текстовый узел. Безымянные страницы атласов считает отдельный
+        // тест all_ui_text_at_all_sizes_stays_within_the_texture_budget:
+        // 6 процедурных + ≤ 12 страниц атласов = потолок 18 текстур, а не 61.
+        let mut fonts = Assets::<Font>::default();
+        let ui_fonts = ui::UiFonts::new(&mut fonts);
+        assert_eq!(fonts.len(), 2, "должно быть ровно два шрифта-ассета");
+        assert_ne!(ui_fonts.primary, ui_fonts.persian);
+        assert!(
+            images.len() + 12 <= 18,
+            "потолок стартовых текстур превышен"
         );
     }
 
