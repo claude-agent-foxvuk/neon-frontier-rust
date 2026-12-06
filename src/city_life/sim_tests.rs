@@ -4,23 +4,45 @@ use super::sim_traffic::{resolve_traffic_body_pairs, traffic_car_overlaps_body};
 use crate::physics::bodies_overlap;
 
 #[test]
-fn foot_officers_deploy_only_after_a_patrol_closes_to_standoff_range() {
-    assert!(!foot_officer_can_deploy(1, Vec2::ZERO, Vec2::ZERO));
-    assert!(!foot_officer_can_deploy(
-        2,
-        Vec2::new(POLICE_OFFICER_DISEMBARK_DISTANCE + 0.01, 0.0),
-        Vec2::ZERO,
+fn officers_exit_by_gta_rules() {
+    // Пешком рядом — выходят (уже с первого уровня розыска).
+    assert!(officer_should_exit(1, 0.0, false, 0.0, 0.0));
+    assert!(officer_should_exit(
+        1,
+        POLICE_OFFICER_DISEMBARK_DISTANCE,
+        false,
+        0.0,
+        0.0,
     ));
-    assert!(foot_officer_can_deploy(
+    // Далеко — остаются в машине.
+    assert!(!officer_should_exit(
         2,
-        Vec2::new(POLICE_OFFICER_DISEMBARK_DISTANCE, 0.0),
-        Vec2::ZERO,
+        POLICE_OFFICER_DISEMBARK_DISTANCE + 0.01,
+        false,
+        0.0,
+        0.0,
     ));
-    assert!(!foot_officer_can_deploy(
-        2,
-        Vec2::new(f32::NAN, 0.0),
-        Vec2::ZERO,
+    // За рулём на скорости — не выходят; застрял/остановился — выходят.
+    assert!(!officer_should_exit(2, 10.0, true, 15.0, 0.0));
+    assert!(officer_should_exit(2, 10.0, true, 0.2, 0.0));
+    // Застрявший патруль выпускает офицеров даже к едущему игроку.
+    assert!(!officer_should_exit(1, 18.0, true, 10.0, 0.0));
+    assert!(officer_should_exit(
+        1,
+        18.0,
+        true,
+        10.0,
+        PATROL_STUCK_EXIT_SECONDS,
     ));
+    // Без розыска и на нечисловых дистанциях — не выходят.
+    assert!(!officer_should_exit(
+        0,
+        5.0,
+        false,
+        0.0,
+        PATROL_STUCK_EXIT_SECONDS,
+    ));
+    assert!(!officer_should_exit(2, f32::NAN, false, 0.0, 0.0));
 }
 
 #[test]
@@ -208,7 +230,9 @@ fn police_remembers_and_searches_the_last_visible_player_position() {
 
 #[test]
 fn higher_wanted_levels_deploy_and_strengthen_foot_officers() {
-    assert_eq!(foot_officer_count(1), 0);
+    // Офицеры выходят уже с первого уровня розыска — как в GTA.
+    assert_eq!(foot_officer_count(0), 0);
+    assert_eq!(foot_officer_count(1), 2);
     assert_eq!(foot_officer_count(2), 2);
     assert_eq!(foot_officer_count(3), 2);
     assert_eq!(foot_officer_count(4), 2);

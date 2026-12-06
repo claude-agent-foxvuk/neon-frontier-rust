@@ -358,9 +358,30 @@ fn play_audio_cues(
     }
 }
 
+/// Целевая громкость фоновой музыки: саундтрек звучит ТОЛЬКО в главном
+/// меню. Во время игры остаются городские звуки — двигатель, сирены,
+/// выстрелы, удары и взрывы.
+pub fn music_target_volume(sound: bool, in_main_menu: bool) -> f32 {
+    if sound && in_main_menu { 0.16 } else { 0.0 }
+}
+
+/// Плавное приближение громкости к цели — без щелчков при старте игры
+/// и при возврате в меню.
+pub fn fade_gain(current: f32, target: f32, dt: f32) -> f32 {
+    if !current.is_finite() || !target.is_finite() {
+        return target;
+    }
+    if !dt.is_finite() || dt <= 0.0 {
+        return target;
+    }
+    current + (target - current) * (1.0 - (-2.2 * dt).exp())
+}
+
 fn update_audio_loops(
+    time: Res<Time>,
     game: Res<crate::Game>,
     wanted: Res<crate::city_life::WantedState>,
+    mut music_fade: Local<f32>,
     mut loops: Query<(
         &AudioLoop,
         &mut PlaybackSettings,
@@ -368,9 +389,15 @@ fn update_audio_loops(
     )>,
 ) {
     let sound = game.settings.sound;
+    let dt = time.delta_secs().clamp(0.0, 0.05);
     for (kind, mut playback, sink) in &mut loops {
         let (volume, speed) = match kind {
-            AudioLoop::Music => (if sound { 0.16 } else { 0.0 }, 1.0),
+            AudioLoop::Music => {
+                // Музыка живёт только в главном меню; с началом игры
+                // она плавно гаснет и город остаётся без саундтрека.
+                *music_fade = fade_gain(*music_fade, music_target_volume(sound, !game.started), dt);
+                (*music_fade, 1.0)
+            }
             AudioLoop::Engine => {
                 let ratio = crate::ui::speed_fill(game.speed);
                 let active = game.started && game.driving && sound;
@@ -471,5 +498,26 @@ mod tests {
                 .all(|pair| pair[0] > 0.0 && pair[1] > 0.0)
         );
         assert!(energies[0] > 0.0);
+    }
+
+    #[test]
+    fn music_is_heard_only_in_the_main_menu_and_fades_out_in_game() {
+        assert_eq!(music_target_volume(true, true), 0.16);
+        assert_eq!(music_target_volume(true, false), 0.0);
+        assert_eq!(music_target_volume(false, true), 0.0);
+        // Старт игры: громкость плавно уходит в ноль без щелчка.
+        let mut gain = 0.16;
+        let mut previous = gain;
+        for _ in 0..240 {
+            gain = fade_gain(gain, 0.0, 1.0 / 60.0);
+            assert!(gain <= previous + 1.0e-6);
+            previous = gain;
+        }
+        assert!(gain < 1.0e-3);
+        // Возврат в главное меню: музыка снова плавно всплывает.
+        for _ in 0..240 {
+            gain = fade_gain(gain, music_target_volume(true, true), 1.0 / 60.0);
+        }
+        assert!((gain - 0.16).abs() < 1.0e-3);
     }
 }

@@ -20,6 +20,7 @@ pub(super) fn simulate_city_life(
     mut restore: ResMut<WorldRestore>,
     mut commands: Commands,
     mut search_memory: Option<ResMut<PoliceSearchMemory>>,
+    mut police_foot_state: Local<(Vec<(Vec2, f32)>, Vec<f32>)>,
     mut traffic: Query<
         (&mut Transform, &mut TrafficCar),
         (
@@ -82,6 +83,7 @@ pub(super) fn simulate_city_life(
     let now = time.elapsed_secs();
     let player = probe.position;
     let player_flat = Vec2::new(player.x, player.z);
+    let player_speed = game.as_ref().map_or(0.0, |game| game.speed.abs());
     let parked_vehicle = if probe.in_vehicle {
         None
     } else {
@@ -147,11 +149,13 @@ pub(super) fn simulate_city_life(
         &mut citizens,
     );
 
+    let (patrol_history, exit_timers) = &mut *police_foot_state;
     sim_police::simulate_police(
         dt,
         now,
         player_flat,
         player_incident,
+        player_speed,
         &player_contact_body,
         &traffic_vehicle_bodies,
         &mut patrol_vehicle_bodies,
@@ -160,6 +164,8 @@ pub(super) fn simulate_city_life(
         &mut *wanted,
         &mut search_memory,
         &mut commands,
+        patrol_history,
+        exit_timers,
         &mut patrols,
         &mut officers,
         &mut siren_lights,

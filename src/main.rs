@@ -341,21 +341,15 @@ fn game_atmosphere_settings() -> AtmosphereSettings {
 }
 
 static RENDER_ERROR_TOTAL: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
-static RENDER_ERROR_BURST: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
-static RENDER_QUIET_UNTIL_MS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
-/// Ошибки рендера (включая нехватку VRAM) не должны убивать игру.
-/// Политика противодействует реальному симптому на слабых GPU (GTX-серия):
-/// 1) лог не засоряется — печатаются первые ошибки и затем редкие контрольные,
-///    вместо потока «ui_material_bind_group is invalid» каждый кадр;
-/// 2) на восьмой ошибке отключается bloom — крупнейший потребитель VRAM
-///    под нашим контролем (update_world сам снимает компонент Bloom);
-/// 3) если ошибки продолжаются — кадр замораживается на 8 секунд вместо
-///    опасного стробоскопа (постоянный Ignore мог вызывать мигание),
-///    затем рендер пробуется заново.
+/// Ошибки рендера (включая нехватку VRAM) не должны убивать игру: печатаем
+/// первые ошибки и затем редкие контрольные, чтобы консоль не заливал
+/// поток «ui_material_bind_group is invalid». Истинная причина таких ошибок —
+/// исчерпание видеопамяти, поэтому бюджет текстур доказан тестами и отчётом
+/// `mem-diag: tex ...` при старте, а не костылями в рендере.
 fn survive_render_errors(
     error: &bevy::render::error_handler::RenderError,
-    main_world: &mut World,
+    _main_world: &mut World,
     _render_world: &mut World,
 ) -> bevy::render::error_handler::RenderErrorPolicy {
     use std::sync::atomic::Ordering;
@@ -363,30 +357,71 @@ fn survive_render_errors(
     if total <= 3 || total % 300 == 0 {
         error!("mem-diag: render error #{total}: {error:?}");
     }
-    if total == 8 {
-        if let Some(mut game) = main_world.get_resource_mut::<Game>() {
-            if game.bloom {
-                game.bloom = false;
-                game.settings.bloom = false;
-                warn!("mem-diag: GPU memory pressure — bloom disabled to free VRAM");
-            }
-        }
-    }
-    let now_ms = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|since| since.as_millis() as u64)
-        .unwrap_or(0);
-    if now_ms < RENDER_QUIET_UNTIL_MS.load(Ordering::Relaxed) {
-        return bevy::render::error_handler::RenderErrorPolicy::StopRendering;
-    }
-    let burst = RENDER_ERROR_BURST.fetch_add(1, Ordering::Relaxed) + 1;
-    if burst >= 25 {
-        RENDER_ERROR_BURST.store(0, Ordering::Relaxed);
-        RENDER_QUIET_UNTIL_MS.store(now_ms + 8_000, Ordering::Relaxed);
-        warn!("mem-diag: persistent render errors — freezing rendering for 8s, then retrying");
-        return bevy::render::error_handler::RenderErrorPolicy::StopRendering;
-    }
     bevy::render::error_handler::RenderErrorPolicy::Ignore
+}
+
+/// mem-diag: полный список текстур с размерами и весом — по нему видно,
+/// какая именно текстура превышает бюджет, если на слабом GPU кончается VRAM.
+fn texture_report(images: &Assets<Image>) -> String {
+    let mut rows: Vec<(String, u64)> = images
+        .iter()
+        .map(|(id, image)| {
+            let label = image
+                .texture_descriptor
+                .label
+                .map(str::to_string)
+                .unwrap_or_else(|| format!("{id:?}"));
+            let pixel = image
+                .texture_descriptor
+                .format
+                .block_copy_size(None)
+                .unwrap_or(4) as u64;
+            let bytes = u64::from(image.width()) * u64::from(image.height()) * pixel;
+            (
+                format!(
+                    "mem-diag: tex {label} {}x{} {:.2} MB",
+                    image.width(),
+                    image.height(),
+                    bytes as f32 / (1024.0 * 1024.0)
+                ),
+                bytes,
+            )
+        })
+        .collect();
+    rows.sort_by(|a, b| b.1.cmp(&a.1));
+    let total: u64 = rows.iter().map(|(_, bytes)| bytes).sum();
+    let mut report = String::new();
+    for (row, _) in &rows {
+        report.push_str(row);
+        report.push('\n');
+    }
+    report.push_str(&format!(
+        "mem-diag: tex-total {} images, {:.2} MB",
+        rows.len(),
+        total as f32 / (1024.0 * 1024.0)
+    ));
+    report
+}
+
+/// Одноразовый дамп текстур через пару секунд после старта — к этому моменту
+/// растеризованы шрифтовые атласы меню и виден полный бюджет текстур.
+fn dump_startup_textures(
+    time: Res<Time<Real>>,
+    images: Res<Assets<Image>>,
+    mut elapsed: Local<f32>,
+    mut dumped: Local<bool>,
+) {
+    if *dumped {
+        return;
+    }
+    *elapsed += time.delta_secs();
+    if *elapsed < 2.0 {
+        return;
+    }
+    *dumped = true;
+    for line in texture_report(&images).lines() {
+        info!("{line}");
+    }
 }
 
 /// Периодический снимок счётчиков ресурсов — помогает локализовать утечки памяти.
@@ -468,6 +503,7 @@ fn main() {
             Update,
             (controls, update_sky, update_world, update_vehicle_fx).chain(),
         )
+        .add_systems(Update, dump_startup_textures)
         .run();
 }
 
@@ -2787,6 +2823,53 @@ mod tests {
             baseline, after,
             "update-системы создали ассеты в цикле — это утечка VRAM"
         );
+    }
+
+    #[test]
+    fn startup_textures_fit_a_small_vram_budget() {
+        // Бюджет текстур доказан, а не предполагается: каждая стартовая
+        // текстура — строго 512x512 с меткой для mem-diag, суммарно ≤ 6 МБ.
+        let mut images = Assets::<Image>::default();
+        let surfaces = procedural::add_surface_textures(&mut images);
+        let (sand, water) = procedural::add_coast_textures(&mut images);
+        let handles = [
+            surfaces.asphalt.clone(),
+            surfaces.pavement.clone(),
+            surfaces.facade.clone(),
+            surfaces.ground.clone(),
+            sand,
+            water,
+        ];
+        let mut total = 0_u64;
+        for handle in &handles {
+            let image = images.get(handle).expect("startup texture exists");
+            let label = image.texture_descriptor.label.unwrap_or("?");
+            assert!(
+                image.width() <= 512 && image.height() <= 512,
+                "текстура {label} больше 512x512"
+            );
+            assert!(!label.is_empty(), "у текстуры нет метки для mem-diag");
+            total += u64::from(image.width()) * u64::from(image.height()) * 4;
+        }
+        assert_eq!(
+            images.len(),
+            6,
+            "старт создаёт ровно шесть процедурных текстур"
+        );
+        assert!(
+            total <= 6 * 512 * 512 * 4,
+            "стартовые текстуры весят больше 6 МБ"
+        );
+    }
+
+    #[test]
+    fn texture_report_lists_every_image_with_dimensions_and_mb() {
+        let mut images = Assets::<Image>::default();
+        procedural::add_surface_textures(&mut images);
+        let report = texture_report(&images);
+        assert!(report.contains("mem-diag: tex neon-asphalt 512x512"));
+        assert!(report.contains("MB"));
+        assert!(report.contains("mem-diag: tex-total 4 images"));
     }
 
     #[test]

@@ -409,7 +409,7 @@ impl Default for GameSettings {
             time_of_day: TimeOfDay::Day,
             shift_lock: false,
             sound: true,
-            language: Language::Russian,
+            language: Language::default(),
         }
     }
 }
@@ -518,9 +518,11 @@ pub fn adjust_settings(settings: &mut GameSettings, row: SettingsRow, direction:
     }
 }
 
-/// Разрешённые размеры шрифтов. Каждый размер — отдельный шрифтовой атлас
-/// на GPU, поэтому размеров должно быть как можно меньше.
-const FONT_STEPS: [f32; 6] = [11.0, 12.0, 14.0, 17.0, 22.0, 34.0];
+/// Разрешённые размеры шрифтов: строго 12–28 px, ровно шесть значений.
+/// Каждый размер — отдельный шрифтовой атлас на GPU, поэтому набор обязан
+/// быть минимальным: даже при масштабировании Windows 150% растеризация
+/// глифов не превышает 42 px и атласы не раздуваются.
+const FONT_STEPS: [f32; 6] = [12.0, 14.0, 16.0, 20.0, 24.0, 28.0];
 
 fn snap_font_size(size: f32) -> f32 {
     FONT_STEPS
@@ -914,9 +916,9 @@ mod tests {
     fn language_screen_lists_all_native_names() {
         let items = language_menu_items(ru());
         assert_eq!(items.len(), 3);
-        assert_eq!(items[0].label, "Русский");
-        assert_eq!(items[1].label, "English");
-        assert_eq!(items[2].label, "فارسی");
+        assert_eq!(items[0].label, "English");
+        assert_eq!(items[1].label, "Русский (Russian)");
+        assert_eq!(items[2].label, "فارسی (Persian)");
         assert!(
             items
                 .iter()
@@ -1026,11 +1028,11 @@ mod tests {
         adjust_settings(&mut settings, SettingsRow::ShiftLock, 1);
         assert!(!settings.shift_lock);
         adjust_settings(&mut settings, SettingsRow::Language, 1);
-        assert_eq!(settings.language, Language::English);
+        assert_eq!(settings.language, Language::Russian);
         adjust_settings(&mut settings, SettingsRow::Language, 1);
         assert_eq!(settings.language, Language::Persian);
         adjust_settings(&mut settings, SettingsRow::Language, 1);
-        assert_eq!(settings.language, Language::Russian);
+        assert_eq!(settings.language, Language::English);
     }
 
     #[test]
@@ -1147,8 +1149,11 @@ mod tests {
             let snapped = snap_font_size(raw);
             assert!(FONT_STEPS.contains(&snapped));
         }
-        assert_eq!(snap_font_size(18.0), 17.0);
-        assert_eq!(snap_font_size(34.0), 34.0);
+        // Бюджет атласов: ровно шесть компактных размеров в диапазоне 12–28 px.
+        assert_eq!(FONT_STEPS.len(), 6);
+        assert!(FONT_STEPS.iter().all(|size| (12.0..=28.0).contains(size)));
+        assert_eq!(snap_font_size(18.0), 16.0);
+        assert_eq!(snap_font_size(34.0), 28.0);
     }
 
     #[test]

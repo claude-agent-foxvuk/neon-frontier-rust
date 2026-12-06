@@ -35,6 +35,8 @@ mod base {
     const OFFICER_RETURN_DISTANCE: f32 = 42.0;
     const OFFICER_BOARD_DISTANCE: f32 = 3.0;
     const OFFICER_RETURN_SPEED: f32 = 8.0;
+    const OFFICER_FLEE_SPEED: f32 = 8.0;
+    const OFFICER_FLEE_DISTANCE: f32 = 28.0;
 
     pub(super) fn publish_park_collision_bodies(
         game: Option<Res<crate::Game>>,
@@ -79,20 +81,29 @@ mod base {
         }
     }
 
+    /// GTA-возврат: офицеры садятся обратно в машину, когда розыск окончен
+    /// или игрок улизнул — уехал далеко или набрал скорость на дистанции.
     fn officer_should_return_to_patrol(
         wanted_level: u8,
         player_position: Vec2,
         patrol_position: Vec2,
+        player_in_vehicle: bool,
+        player_speed: f32,
     ) -> bool {
-        wanted_level >= 2
-            && player_position.is_finite()
-            && patrol_position.is_finite()
-            && player_position.distance_squared(patrol_position)
-                >= OFFICER_RETURN_DISTANCE * OFFICER_RETURN_DISTANCE
+        if !player_position.is_finite() || !patrol_position.is_finite() {
+            return false;
+        }
+        let distance_squared = player_position.distance_squared(patrol_position);
+        wanted_level == 0
+            || distance_squared >= OFFICER_RETURN_DISTANCE * OFFICER_RETURN_DISTANCE
+            || (player_in_vehicle
+                && player_speed >= OFFICER_FLEE_SPEED
+                && distance_squared >= OFFICER_FLEE_DISTANCE * OFFICER_FLEE_DISTANCE)
     }
 
     pub(super) fn return_foot_officers(
         time: Res<Time>,
+        game: Option<Res<crate::Game>>,
         probe: Res<PlayerProbe>,
         wanted: Res<WantedState>,
         mut officers: Query<
@@ -115,7 +126,7 @@ mod base {
         >,
     ) {
         let dt = time.delta_secs().clamp(0.0, 0.05);
-        if dt <= 0.0 || wanted.level < 2 {
+        if dt <= 0.0 {
             return;
         }
 
@@ -132,7 +143,13 @@ mod base {
             let Some(&patrol_position) = patrol_positions.get(officer.patrol_index) else {
                 continue;
             };
-            if !officer_should_return_to_patrol(wanted.level, player_position, patrol_position) {
+            if !officer_should_return_to_patrol(
+                wanted.level,
+                player_position,
+                patrol_position,
+                probe.in_vehicle,
+                game.as_ref().map_or(0.0, |game| game.speed.abs()),
+            ) {
                 continue;
             }
 
@@ -221,26 +238,60 @@ mod base {
         use super::*;
 
         #[test]
-        fn officers_return_only_when_a_wanted_player_escapes_the_patrol() {
-            assert!(!officer_should_return_to_patrol(
+        fn officers_return_when_the_wanted_player_escapes_the_patrol() {
+            // Игрок улизнул далеко — офицеры возвращаются на любом уровне розыска.
+            assert!(officer_should_return_to_patrol(
                 1,
                 Vec2::new(OFFICER_RETURN_DISTANCE + 1.0, 0.0),
                 Vec2::ZERO,
-            ));
-            assert!(!officer_should_return_to_patrol(
-                2,
-                Vec2::new(OFFICER_RETURN_DISTANCE - 0.01, 0.0),
-                Vec2::ZERO,
+                false,
+                0.0,
             ));
             assert!(officer_should_return_to_patrol(
                 2,
                 Vec2::new(OFFICER_RETURN_DISTANCE, 0.0),
                 Vec2::ZERO,
+                false,
+                0.0,
             ));
+            // Розыск окончен — тоже садятся обратно.
+            assert!(officer_should_return_to_patrol(
+                0,
+                Vec2::ZERO,
+                Vec2::ZERO,
+                false,
+                0.0,
+            ));
+            // Рядом — продолжают погоню пешком.
+            assert!(!officer_should_return_to_patrol(
+                2,
+                Vec2::new(OFFICER_RETURN_DISTANCE - 0.01, 0.0),
+                Vec2::ZERO,
+                false,
+                0.0,
+            ));
+            // Уехал на скорости — возвращаются, даже на средней дистанции.
+            assert!(officer_should_return_to_patrol(
+                3,
+                Vec2::new(OFFICER_FLEE_DISTANCE, 0.0),
+                Vec2::ZERO,
+                true,
+                OFFICER_FLEE_SPEED,
+            ));
+            assert!(!officer_should_return_to_patrol(
+                3,
+                Vec2::new(OFFICER_FLEE_DISTANCE - 5.0, 0.0),
+                Vec2::ZERO,
+                true,
+                OFFICER_FLEE_SPEED,
+            ));
+            // Нечисловые позиции игнорируются.
             assert!(!officer_should_return_to_patrol(
                 6,
                 Vec2::new(f32::INFINITY, 0.0),
                 Vec2::ZERO,
+                false,
+                0.0,
             ));
         }
 

@@ -4,13 +4,13 @@
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub enum Language {
     #[default]
-    Russian,
     English,
+    Russian,
     Persian,
 }
 
 impl Language {
-    pub const ALL: [Language; 3] = [Language::Russian, Language::English, Language::Persian];
+    pub const ALL: [Language; 3] = [Language::English, Language::Russian, Language::Persian];
 
     pub fn code(self) -> &'static str {
         match self {
@@ -29,12 +29,13 @@ impl Language {
         }
     }
 
-    /// Родное название языка — одинаково на обоих языках.
+    /// Родное название языка с английским пояснением в скобках —
+    /// так игрок понимает каждый пункт списка на любом языке.
     pub fn native_name(self) -> &'static str {
         match self {
-            Language::Russian => "Русский",
+            Language::Russian => "Русский (Russian)",
             Language::English => "English",
-            Language::Persian => "فارسی",
+            Language::Persian => "فارسی (Persian)",
         }
     }
 
@@ -920,15 +921,22 @@ mod tests {
         assert_eq!(Language::from_code("FA"), Some(Language::Persian));
         assert_eq!(Language::from_code("فارسی"), Some(Language::Persian));
         assert_eq!(Language::from_code("de"), None);
-        assert_eq!(Language::default(), Language::Russian);
+        assert_eq!(Language::default(), Language::English);
     }
 
     #[test]
     fn native_names_are_stable() {
-        assert_eq!(Language::Russian.native_name(), "Русский");
+        assert_eq!(Language::Russian.native_name(), "Русский (Russian)");
         assert_eq!(Language::English.native_name(), "English");
-        assert_eq!(Language::Persian.native_name(), "فارسی");
+        assert_eq!(Language::Persian.native_name(), "فارسی (Persian)");
         assert!(Language::Persian.is_rtl());
         assert!(!Language::Russian.is_rtl());
+    }
+
+    #[test]
+    fn default_language_is_english() {
+        // При первом запуске (без файла выбора языка) игра общается по-английски.
+        assert_eq!(Language::default(), Language::English);
+        assert_eq!(Language::ALL[0], Language::English);
     }
 }

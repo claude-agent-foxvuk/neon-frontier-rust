@@ -57,18 +57,35 @@ pub(super) fn police_search_target(
 }
 
 pub(super) const POLICE_OFFICER_DISEMBARK_DISTANCE: f32 = 30.0;
+pub(super) const OFFICER_EXIT_STOPPED_DISTANCE: f32 = 22.0;
+pub(super) const OFFICER_EXIT_STUCK_DISTANCE: f32 = 24.0;
+pub(super) const OFFICER_EXIT_SECONDS: f32 = 0.5;
+pub(super) const PATROL_STUCK_EXIT_SECONDS: f32 = 2.5;
 
-pub(super) fn foot_officer_can_deploy(wanted_level: u8, patrol_position: Vec2, player_position: Vec2) -> bool {
-    wanted_level >= 2
-        && patrol_position.is_finite()
-        && player_position.is_finite()
-        && patrol_position.distance_squared(player_position)
-            <= POLICE_OFFICER_DISEMBARK_DISTANCE * POLICE_OFFICER_DISEMBARK_DISTANCE
+/// GTA-логика выхода офицеров из машины: они покидают патруль, когда игрок
+/// идёт пешком рядом, застрял/остановился за рулём или сам крейсер увяз
+/// (застревание — единственная «поломка» у патрулей, прочности у них нет).
+pub(super) fn officer_should_exit(
+    wanted_level: u8,
+    patrol_distance: f32,
+    player_in_vehicle: bool,
+    player_speed: f32,
+    patrol_stuck_seconds: f32,
+) -> bool {
+    if wanted_level == 0 || !patrol_distance.is_finite() || patrol_distance < 0.0 {
+        return false;
+    }
+    let player_on_foot = !player_in_vehicle;
+    let player_stopped = player_in_vehicle && player_speed <= 1.5;
+    (player_on_foot && patrol_distance <= POLICE_OFFICER_DISEMBARK_DISTANCE)
+        || (player_stopped && patrol_distance <= OFFICER_EXIT_STOPPED_DISTANCE)
+        || (patrol_stuck_seconds >= PATROL_STUCK_EXIT_SECONDS
+            && patrol_distance <= OFFICER_EXIT_STUCK_DISTANCE)
 }
 
 pub(super) fn foot_officer_count(level: u8) -> usize {
     match level {
-        0..=1 => 0,
+        0 => 0,
         _ => 2,
     }
 }
@@ -121,6 +138,7 @@ pub(super) fn simulate_police(
     now: f32,
     player_flat: Vec2,
     player_incident: bool,
+    player_speed: f32,
     player_contact_body: &Body,
     traffic_vehicle_bodies: &[Body],
     patrol_vehicle_bodies: &mut Vec<Body>,
@@ -129,6 +147,8 @@ pub(super) fn simulate_police(
     wanted: &mut WantedState,
     mut search_memory: &mut Option<ResMut<'_, PoliceSearchMemory>>,
     commands: &mut Commands<'_, '_>,
+    patrol_history: &mut Vec<(Vec2, f32)>,
+    exit_timers: &mut Vec<f32>,
     patrols: &mut Query<'_, '_, (&mut Transform, &mut PolicePatrol), (Without<TrafficCar>, Without<Citizen>, Without<FootOfficer>)>,
     officers: &mut Query<'_, '_, (&mut Transform, &mut FootOfficer, &mut Visibility), (Without<TrafficCar>, Without<Citizen>, Without<PolicePatrol>, Without<PoliceSirenLight>)>,
     siren_lights: &mut Query<'_, '_, (&mut Visibility, &PoliceSirenLight), (Without<FootOfficer>, Without<OfficerMuzzleFlash>)>,
@@ -254,6 +274,23 @@ pub(super) fn simulate_police(
         .iter()
         .map(|(transform, _)| Vec2::new(transform.translation.x, transform.translation.z))
         .collect();
+    // Застревание патрулей: крейсер хочет ехать, но не двигается. Застрявшая
+    // машина — сигнал выйти из неё и продолжить погоню пешком.
+    patrol_history.resize(updated_patrol_positions.len(), (Vec2::NAN, 0.0));
+    for (index, position) in updated_patrol_positions.iter().enumerate() {
+        let entry = &mut patrol_history[index];
+        if !entry.0.is_finite() {
+            *entry = (*position, 0.0);
+            continue;
+        }
+        let moved = (*position - entry.0).length();
+        entry.0 = *position;
+        entry.1 = if moved < 0.05 {
+            (entry.1 + dt).min(30.0)
+        } else {
+            0.0
+        };
+    }
     let mut officer_bodies: Vec<Option<Body>> = officers
         .iter()
         .map(|(transform, officer, _)| {
@@ -265,37 +302,72 @@ pub(super) fn simulate_police(
             })
         })
         .collect();
+    exit_timers.resize(officers.iter().count(), 0.0);
     let mut shots_fired = Vec::new();
     for (officer_index, (mut transform, mut officer, mut visibility)) in
         officers.iter_mut().enumerate()
     {
-        if wanted.level < 2 || officer.patrol_index >= foot_officer_count(wanted.level) {
-            officer.active = false;
-            officer_bodies[officer_index] = None;
-            *visibility = Visibility::Hidden;
-            continue;
-        }
-        if !officer.active {
-            let patrol_position = updated_patrol_positions
+        let patrol_position = updated_patrol_positions
+            .get(officer.patrol_index)
+            .copied()
+            .unwrap_or(player_flat);
+        if officer.active {
+            // Игрок улизнул или розыск окончен — офицер идёт обратно к машине
+            // (движение делает return_foot_officers), погоню не продолжает.
+            if officer_should_return_to_patrol(
+                wanted.level,
+                player_flat,
+                patrol_position,
+                probe.in_vehicle,
+                player_speed,
+            ) {
+                officer.shot_timer = (officer.shot_timer - dt).max(0.0);
+                officer_bodies[officer_index] = Some(Body::person(Vec2::new(
+                    transform.translation.x,
+                    transform.translation.z,
+                )));
+                continue;
+            }
+            // Выход из машины: модель за полсекунды вышагивает от кузова к двери.
+            if exit_timers[officer_index] > 0.0 {
+                let progress =
+                    1.0 - (exit_timers[officer_index] / OFFICER_EXIT_SECONDS).clamp(0.0, 1.0);
+                let side = if officer.patrol_index % 2 == 0 {
+                    Vec2::X
+                } else {
+                    -Vec2::X
+                };
+                let door = side * (CAR_BODY_RADIUS + OFFICER_BODY_RADIUS + 0.35);
+                let flat = patrol_position + door * progress;
+                transform.translation = Vec3::new(flat.x, 0.82, flat.y);
+                exit_timers[officer_index] = (exit_timers[officer_index] - dt).max(0.0);
+                officer_bodies[officer_index] = Some(Body::person(flat));
+                continue;
+            }
+        } else {
+            // Офицер в машине и выходит только по правилам GTA: игрок пешком
+            // рядом, застрял за рулём или сам патруль увяз. Слоты резерва
+            // (patrol_index = usize::MAX) остаются ждать в машине.
+            let stuck = patrol_history
                 .get(officer.patrol_index)
-                .copied()
-                .unwrap_or(player_flat);
-            if !foot_officer_can_deploy(wanted.level, patrol_position, player_flat) {
+                .map_or(0.0, |entry| entry.1);
+            if officer.patrol_index >= foot_officer_count(wanted.level)
+                || !officer_should_exit(
+                    wanted.level,
+                    patrol_position.distance(player_flat),
+                    probe.in_vehicle,
+                    player_speed,
+                    stuck,
+                )
+            {
                 officer_bodies[officer_index] = None;
                 *visibility = Visibility::Hidden;
                 continue;
             }
-            let side = if officer.patrol_index % 2 == 0 {
-                Vec2::X
-            } else {
-                -Vec2::X
-            };
-            transform.translation = Vec3::new(
-                patrol_position.x + side.x * (CAR_BODY_RADIUS + OFFICER_BODY_RADIUS + 0.35),
-                0.82,
-                patrol_position.y + side.y * (CAR_BODY_RADIUS + OFFICER_BODY_RADIUS + 0.35),
-            );
+            // Выход из машины: модель появляется в кузове и вышагивает к двери.
             officer.active = true;
+            exit_timers[officer_index] = OFFICER_EXIT_SECONDS;
+            transform.translation = Vec3::new(patrol_position.x, 0.82, patrol_position.y);
         }
         *visibility = Visibility::Visible;
 
@@ -356,7 +428,7 @@ pub(super) fn simulate_police(
         }
     }
     for (mut visibility, mut flash) in muzzle_flashes.iter_mut() {
-        if wanted.level < 2 {
+        if wanted.level == 0 {
             flash.remaining = 0.0;
         } else if shots_fired.contains(&flash.patrol_index) {
             flash.remaining = POLICE_MUZZLE_FLASH_SECONDS;
