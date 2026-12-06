@@ -235,6 +235,9 @@ pub(super) fn simulate_police(
             let step = next - position;
             transform.translation.x = next.x;
             transform.translation.z = next.y;
+            // Кузов всегда развёрнут по фактическому шагу: тело машины
+            // совпадает с проверками коллизий, поэтому полиция физически
+            // не может проехать сквозь стену или другую машину.
             if step.length_squared() > 1.0e-5 {
                 transform.rotation = Quat::from_rotation_y(step.x.atan2(step.y));
             }

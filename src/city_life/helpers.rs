@@ -11,6 +11,21 @@ pub(super) fn citizen_offset(now: f32, phase: f32, speed: f32, range: f32) -> f3
     range * (0.58 * (t * 0.83).sin() + 0.42 * (t * 0.29 + phase * 1.7).sin())
 }
 
+/// Плавный доворот угла к цели по кратчайшей дуге: кузов машины
+/// поворачивается за ~четверть секунды, а не щёлкает мгновенно.
+/// Детерминировано — тесты воспроизводимы.
+pub(super) fn smooth_yaw(current: f32, target: f32, dt: f32) -> f32 {
+    if !current.is_finite() || !target.is_finite() {
+        return current;
+    }
+    if !dt.is_finite() || dt <= 0.0 {
+        return target;
+    }
+    let delta = (target - current + std::f32::consts::PI).rem_euclid(std::f32::consts::TAU)
+        - std::f32::consts::PI;
+    current + delta * (1.0 - (-9.0 * dt).exp())
+}
+
 pub(super) fn resolve_knock(displacement: &mut Vec3, velocity: &mut Vec3, knocked: &mut f32, dt: f32) {
     if !dt.is_finite() || dt <= 0.0 {
         return;
@@ -514,5 +529,29 @@ mod oriented_traffic_tests {
         assert_eq!(position.y, 0.0);
         assert_eq!(velocity.y, 0.0);
         assert_eq!(timer, 0.0);
+    }
+
+    #[test]
+    fn smooth_yaw_converges_to_target_and_takes_the_short_arc() {
+        let turned = smooth_yaw(0.0, std::f32::consts::FRAC_PI_2, 1.0 / 60.0);
+        assert!(turned > 0.0 && turned < std::f32::consts::FRAC_PI_2);
+
+        // Через ±π выбирается короткая дуга, а не длинный путь.
+        let wrapped = smooth_yaw(-3.0, 3.0, 0.05);
+        assert!(wrapped < -3.0);
+
+        // К цели возвращается монотонно и не перелетает.
+        let mut yaw = 0.0;
+        for _ in 0..240 {
+            yaw = smooth_yaw(yaw, 1.2, 1.0 / 60.0);
+        }
+        assert!((yaw - 1.2).abs() < 1.0e-3);
+    }
+
+    #[test]
+    fn smooth_yaw_is_safe_for_degenerate_inputs() {
+        assert!(smooth_yaw(f32::NAN, 1.0, 0.05).is_nan());
+        assert_eq!(smooth_yaw(0.5, 1.0, 0.0), 1.0);
+        assert_eq!(smooth_yaw(0.5, 1.0, f32::NAN), 1.0);
     }
 }

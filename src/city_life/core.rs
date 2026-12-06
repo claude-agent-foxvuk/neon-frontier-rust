@@ -542,9 +542,13 @@ pub(super) fn update_mission_world(
     status.alive = alive;
 }
 
-fn traffic_rotation(along_x: bool, direction: f32) -> Quat {
+pub(super) fn traffic_yaw(along_x: bool, direction: f32) -> f32 {
     let forward = (if along_x { Vec3::X } else { Vec3::Z }) * direction;
-    Quat::from_rotation_y(forward.x.atan2(forward.z))
+    forward.x.atan2(forward.z)
+}
+
+fn traffic_rotation(along_x: bool, direction: f32) -> Quat {
+    Quat::from_rotation_y(traffic_yaw(along_x, direction))
 }
 
 fn vehicle_body_from_forward(position: Vec3, forward: Vec3) -> Body {

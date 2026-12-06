@@ -126,10 +126,19 @@ pub(super) fn simulate_traffic(
                     .wrapping_mul(2_654_435_761);
                 if dice % 5 == 0 && car.along_x == ((dice / 5) % 2 == 0) {
                     let turn = if dice / 10 % 2 == 0 { 1.0 } else { -1.0 };
-                    car.along_x = !car.along_x;
-                    car.direction = turn;
-                    car.lane_offset = 0.0;
-                    car.avoid_offset = 0.0;
+                    // Перестроение только если кузов в новой ориентации
+                    // не влезает в стену — машина не «режет» углы зданий
+                    // и не уезжает сквозь фасад после смены оси.
+                    let new_yaw = traffic_yaw(!car.along_x, turn);
+                    if !vehicle_city_collision(here, new_yaw) {
+                        car.along_x = !car.along_x;
+                        car.direction = turn;
+                        car.lane_offset = 0.0;
+                        car.avoid_offset = 0.0;
+                        // Перед перестроением машина притормаживает — поворот
+                        // выглядит естественно и не вырезает углы.
+                        car.stop_timer = car.stop_timer.max(0.35);
+                    }
                 }
             }
         }
@@ -211,8 +220,13 @@ pub(super) fn simulate_traffic(
             transform.translation.x = candidate.x;
             transform.translation.z = candidate.y;
         }
-        traffic_vehicle_bodies[index] =
-            traffic_vehicle_body(&transform, car.along_x, car.direction);
+        // Кузов плавно доворачивается к направлению движения: никакой
+        // «езды боком» после перестроений и мгновенных щелчков на 90°.
+        // Физ. тело остаётся осевым (по флагам) — коллизии детерминированы.
+        let (visual_yaw, _, _) = transform.rotation.to_euler(bevy::math::EulerRot::YXZ);
+        let target_yaw = traffic_yaw(car.along_x, car.direction);
+        transform.rotation = Quat::from_rotation_y(smooth_yaw(visual_yaw, target_yaw, dt));
+        traffic_vehicle_bodies[index] = traffic_vehicle_body(&transform, car.along_x, car.direction);
         for (citizen_index, position) in traffic_citizen_positions.iter().enumerate() {
             let person_body = Body::person(Vec2::new(position.x, position.z));
             if bodies_overlap(&traffic_vehicle_bodies[index], &person_body) {
@@ -270,8 +284,7 @@ pub(super) fn simulate_traffic(
             transform.translation.x = body.center.x;
             transform.translation.z = body.center.y;
         }
-        traffic_vehicle_bodies[index] =
-            traffic_vehicle_body(&transform, car.along_x, car.direction);
+        traffic_vehicle_bodies[index] = traffic_vehicle_body(&transform, car.along_x, car.direction);
         car_bodies[index] = (
             Vec2::new(transform.translation.x, transform.translation.z),
             CAR_BODY_RADIUS,

@@ -10,6 +10,11 @@ mod procedural;
 mod save;
 mod ui;
 mod updater;
+mod vehicle;
+mod world_gen;
+
+use vehicle::*;
+use world_gen::*;
 
 use bevy::{
     anti_alias::fxaa::Fxaa,
@@ -335,14 +340,52 @@ fn game_atmosphere_settings() -> AtmosphereSettings {
     }
 }
 
-/// Ошибки рендера (включая нехватку VRAM) не должны убивать игру:
-/// логируем проблему и продолжаем работу вместо мгновенного выхода.
+static RENDER_ERROR_TOTAL: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+static RENDER_ERROR_BURST: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+static RENDER_QUIET_UNTIL_MS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// Ошибки рендера (включая нехватку VRAM) не должны убивать игру.
+/// Политика противодействует реальному симптому на слабых GPU (GTX-серия):
+/// 1) лог не засоряется — печатаются первые ошибки и затем редкие контрольные,
+///    вместо потока «ui_material_bind_group is invalid» каждый кадр;
+/// 2) на восьмой ошибке отключается bloom — крупнейший потребитель VRAM
+///    под нашим контролем (update_world сам снимает компонент Bloom);
+/// 3) если ошибки продолжаются — кадр замораживается на 8 секунд вместо
+///    опасного стробоскопа (постоянный Ignore мог вызывать мигание),
+///    затем рендер пробуется заново.
 fn survive_render_errors(
     error: &bevy::render::error_handler::RenderError,
-    _main_world: &mut World,
+    main_world: &mut World,
     _render_world: &mut World,
 ) -> bevy::render::error_handler::RenderErrorPolicy {
-    error!("mem-diag: rendering error survived instead of quitting: {error:?}");
+    use std::sync::atomic::Ordering;
+    let total = RENDER_ERROR_TOTAL.fetch_add(1, Ordering::Relaxed) + 1;
+    if total <= 3 || total % 300 == 0 {
+        error!("mem-diag: render error #{total}: {error:?}");
+    }
+    if total == 8 {
+        if let Some(mut game) = main_world.get_resource_mut::<Game>() {
+            if game.bloom {
+                game.bloom = false;
+                game.settings.bloom = false;
+                warn!("mem-diag: GPU memory pressure — bloom disabled to free VRAM");
+            }
+        }
+    }
+    let now_ms = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|since| since.as_millis() as u64)
+        .unwrap_or(0);
+    if now_ms < RENDER_QUIET_UNTIL_MS.load(Ordering::Relaxed) {
+        return bevy::render::error_handler::RenderErrorPolicy::StopRendering;
+    }
+    let burst = RENDER_ERROR_BURST.fetch_add(1, Ordering::Relaxed) + 1;
+    if burst >= 25 {
+        RENDER_ERROR_BURST.store(0, Ordering::Relaxed);
+        RENDER_QUIET_UNTIL_MS.store(now_ms + 8_000, Ordering::Relaxed);
+        warn!("mem-diag: persistent render errors — freezing rendering for 8s, then retrying");
+        return bevy::render::error_handler::RenderErrorPolicy::StopRendering;
+    }
     bevy::render::error_handler::RenderErrorPolicy::Ignore
 }
 
@@ -1478,263 +1521,6 @@ fn setup(
     ));
 }
 
-/// Visible world boundaries: a wooden bulkhead along the sand line and metal
-/// guardrails on the land edges, so the invisible collision limits read clearly.
-fn spawn_world_boundaries(
-    commands: &mut Commands,
-    meshes: &mut Assets<Mesh>,
-    materials: &mut Assets<StandardMaterial>,
-) {
-    let post_mesh = meshes.add(Cuboid::new(0.22, 1.0, 0.22));
-    let rail_mesh = meshes.add(Cuboid::new(1.0, 0.12, 0.12));
-    let wood = materials.add(StandardMaterial {
-        base_color: Color::srgb(0.46, 0.31, 0.16),
-        perceptual_roughness: 0.88,
-        ..default()
-    });
-    let metal = materials.add(StandardMaterial {
-        base_color: Color::srgb(0.52, 0.57, 0.62),
-        metallic: 0.85,
-        perceptual_roughness: 0.38,
-        ..default()
-    });
-
-    // Sand-line bulkhead (the car limit at the beach).
-    commands.spawn((
-        Mesh3d(rail_mesh.clone()),
-        MeshMaterial3d(wood.clone()),
-        Transform::from_xyz(0.0, 0.38, NORTH_BEACH_START).with_scale(Vec3::new(
-            CITY_GROUND_SIZE,
-            2.4,
-            1.4,
-        )),
-    ));
-    let mut x = -CITY_GROUND_SIZE * 0.5 + 4.0;
-    while x < CITY_GROUND_SIZE * 0.5 {
-        commands.spawn((
-            Mesh3d(post_mesh.clone()),
-            MeshMaterial3d(wood.clone()),
-            Transform::from_xyz(x, 0.45, NORTH_BEACH_START).with_scale(Vec3::splat(1.15)),
-        ));
-        x += 24.0;
-    }
-
-    // Metal guardrails on the east, west and south edges.
-    for edge in [-WORLD_EDGE, WORLD_EDGE] {
-        for height in [0.55, 0.92] {
-            commands.spawn((
-                Mesh3d(rail_mesh.clone()),
-                MeshMaterial3d(metal.clone()),
-                Transform::from_xyz(edge, height, 0.0).with_scale(Vec3::new(
-                    1.4,
-                    1.0,
-                    CITY_GROUND_SIZE,
-                )),
-            ));
-        }
-        let mut z = -CITY_GROUND_SIZE * 0.5 + 4.0;
-        while z < CITY_GROUND_SIZE * 0.5 {
-            commands.spawn((
-                Mesh3d(post_mesh.clone()),
-                MeshMaterial3d(metal.clone()),
-                Transform::from_xyz(edge, 0.55, z),
-            ));
-            z += 16.0;
-        }
-    }
-    for height in [0.55, 0.92] {
-        commands.spawn((
-            Mesh3d(rail_mesh.clone()),
-            MeshMaterial3d(metal.clone()),
-            Transform::from_xyz(0.0, height, -WORLD_EDGE).with_scale(Vec3::new(
-                CITY_GROUND_SIZE,
-                1.0,
-                1.4,
-            )),
-        ));
-    }
-    let mut x = -CITY_GROUND_SIZE * 0.5 + 4.0;
-    while x < CITY_GROUND_SIZE * 0.5 {
-        commands.spawn((
-            Mesh3d(post_mesh.clone()),
-            MeshMaterial3d(metal.clone()),
-            Transform::from_xyz(x, 0.55, -WORLD_EDGE),
-        ));
-        x += 16.0;
-    }
-}
-
-fn building_body(center: Vec2) -> physics::Body {
-    let (half_x, half_z) = match district_layout::lot_at_center(center.x, center.y) {
-        Some(district_layout::Lot {
-            kind: district_layout::LotKind::Building { half_x, half_z },
-            ..
-        }) => (half_x, half_z),
-        _ => (BUILDING_HALF, BUILDING_HALF),
-    };
-    physics::Body::new(center, half_x, half_z, 0.0)
-}
-
-fn walking_player_body(position: Vec2, clearance: f32) -> physics::Body {
-    physics::Body::new(position, clearance, clearance, 0.0)
-}
-
-fn collides(pos: Vec2, radius: f32, buildings: &[Vec2]) -> bool {
-    if !pos.is_finite()
-        || !radius.is_finite()
-        || pos.x.abs() + radius > WORLD_EDGE
-        || pos.y - radius < -WORLD_EDGE
-        || pos.y + radius > NORTH_WATER_START
-    {
-        return true;
-    }
-    let player = walking_player_body(pos, radius);
-    buildings
-        .iter()
-        .any(|center| physics::bodies_overlap(&player, &building_body(*center)))
-        || city_life::central_park_collision_bodies()
-            .iter()
-            .any(|obstacle| physics::bodies_overlap(&player, obstacle))
-}
-
-fn player_vehicle_body(position: Vec2, yaw: f32) -> physics::Body {
-    physics::Body::vehicle(position, std::f32::consts::FRAC_PI_2 - yaw)
-}
-
-fn collides_vehicle(pos: Vec2, yaw: f32, buildings: &[Vec2]) -> bool {
-    if !pos.is_finite() || !yaw.is_finite() {
-        return true;
-    }
-    let body = player_vehicle_body(pos, yaw);
-    let (sin_yaw, cos_yaw) = body.yaw.sin_cos();
-    let extent_x =
-        physics::VEHICLE_HALF_LENGTH * cos_yaw.abs() + physics::VEHICLE_HALF_WIDTH * sin_yaw.abs();
-    let extent_z =
-        physics::VEHICLE_HALF_LENGTH * sin_yaw.abs() + physics::VEHICLE_HALF_WIDTH * cos_yaw.abs();
-    if pos.x.abs() + extent_x > WORLD_EDGE
-        || pos.y - extent_z < -WORLD_EDGE
-        || pos.y + extent_z > NORTH_WATER_START
-    {
-        return true;
-    }
-    buildings
-        .iter()
-        .any(|center| physics::bodies_overlap(&body, &building_body(*center)))
-        || city_life::central_park_collision_bodies()
-            .iter()
-            .any(|obstacle| physics::bodies_overlap(&body, obstacle))
-}
-
-fn blocked_by_traffic(bodies: &[physics::Body], next: Vec3, clearance: f32) -> bool {
-    let player = walking_player_body(Vec2::new(next.x, next.z), clearance);
-    bodies
-        .iter()
-        .any(|body| physics::bodies_overlap(&player, body))
-}
-
-fn blocked_by_parked_car(next: Vec3, car: Vec3, yaw: f32, clearance: f32) -> bool {
-    let player = walking_player_body(Vec2::new(next.x, next.z), clearance);
-    let parked = player_vehicle_body(Vec2::new(car.x, car.z), yaw);
-    physics::bodies_overlap(&player, &parked)
-}
-
-fn vehicle_movement_obstacles(bodies: &[physics::Body]) -> Vec<physics::Body> {
-    bodies
-        .iter()
-        .copied()
-        .filter(|body| {
-            body.half_x > physics::PERSON_HALF_EXTENT || body.half_y > physics::PERSON_HALF_EXTENT
-        })
-        .collect()
-}
-
-fn vehicle_overlaps_any(position: Vec2, yaw: f32, obstacles: &[physics::Body]) -> bool {
-    let vehicle = player_vehicle_body(position, yaw);
-    obstacles
-        .iter()
-        .any(|obstacle| physics::bodies_overlap(&vehicle, obstacle))
-}
-
-/// Bodies that can hold the car inside them: nearby buildings, park objects
-/// and traffic. Used to push the car out when a bad frame leaves it embedded.
-fn vehicle_solid_obstacles(
-    buildings: &[Vec2],
-    blockers: &[physics::Body],
-    near: Vec2,
-) -> Vec<physics::Body> {
-    let mut solids: Vec<physics::Body> = blockers.to_vec();
-    solids.extend(city_life::central_park_collision_bodies());
-    for center in buildings {
-        if center.distance(near) < 42.0 {
-            solids.push(building_body(*center));
-        }
-    }
-    solids
-}
-
-/// Turning in place must not rotate the car body into a wall or another car.
-fn vehicle_rotation_allowed(
-    position: Vec3,
-    yaw: f32,
-    buildings: &[Vec2],
-    traffic_bodies: &[physics::Body],
-) -> bool {
-    let center = Vec2::new(position.x, position.z);
-    let body = player_vehicle_body(center, yaw);
-    !buildings
-        .iter()
-        .filter(|building| building.distance(center) < 42.0)
-        .map(|building| building_body(*building))
-        .chain(vehicle_movement_obstacles(traffic_bodies))
-        .any(|obstacle| physics::bodies_overlap(&body, &obstacle))
-}
-
-/// Slide-friendly impact model: grazing and wall slides keep momentum, only
-/// head-on impacts shed speed, and a stuck car settles at zero instead of
-/// jittering between accelerate and impact frames.
-fn impact_response(speed: f32, lateral_speed: f32, moved: Vec2, intended: Vec2) -> (f32, f32) {
-    let intended_len = intended.length();
-    if !speed.is_finite() || !lateral_speed.is_finite() || intended_len <= 0.05 {
-        return (speed, lateral_speed);
-    }
-    let progress = moved.length() / intended_len;
-    let alignment = if moved.length_squared() > 1.0e-6 {
-        moved.normalize().dot(intended.normalize_or_zero())
-    } else {
-        0.0
-    };
-    if progress < 0.4 && alignment < 0.55 {
-        let mut speed = speed * 0.22;
-        if speed.abs() < 0.8 {
-            speed = 0.0;
-        }
-        (speed, lateral_speed * 0.25)
-    } else if progress < 0.8 {
-        (speed * 0.94, lateral_speed * 0.9)
-    } else {
-        (speed, lateral_speed)
-    }
-}
-
-/// Сцепление шин: меньше на высокой скорости, заметно меньше на песке
-/// и почти пропадает при зажатом ручном тормозе — так машина уходит
-/// в контролируемый занос.
-pub fn tire_grip(handbrake: bool, speed_ratio: f32, on_sand: bool) -> f32 {
-    let mut grip = 2.5 + 4.0 * (1.0 - speed_ratio.clamp(0.0, 1.0));
-    if on_sand {
-        grip *= 0.55;
-    }
-    if handbrake {
-        grip *= 0.18;
-    }
-    grip
-}
-
-/// В заносе машина поворотчива: скорость набора угла рыскания растёт.
-pub fn drift_yaw_boost(handbrake: bool) -> f32 {
-    if handbrake { 1.45 } else { 1.0 }
-}
-
 /// Shift Lock (Roblox-style): the character always faces the camera.
 fn facing_yaw_with_shift_lock(
     shift_lock: bool,
@@ -1747,27 +1533,6 @@ fn facing_yaw_with_shift_lock(
     } else {
         movement_yaw.unwrap_or(current)
     }
-}
-
-fn collides_walking_with_bodies(
-    position: Vec2,
-    buildings: &[Vec2],
-    obstacles: &[physics::Body],
-    clearance: f32,
-) -> bool {
-    collides(position, clearance, buildings)
-        || obstacles.iter().any(|obstacle| {
-            physics::bodies_overlap(&walking_player_body(position, clearance), obstacle)
-        })
-}
-
-fn collides_vehicle_with_bodies(
-    position: Vec2,
-    yaw: f32,
-    buildings: &[Vec2],
-    obstacles: &[physics::Body],
-) -> bool {
-    collides_vehicle(position, yaw, buildings) || vehicle_overlaps_any(position, yaw, obstacles)
 }
 
 fn walk_direction(horizontal: f32, forward: f32, yaw: f32) -> Vec3 {
@@ -1790,60 +1555,6 @@ fn limb_swing(phase: f32, offset: f32, amplitude: f32, moving: bool) -> f32 {
     } else {
         0.0
     }
-}
-
-fn vehicle_speed_step(speed: f32, accelerating: bool, braking: bool, dt: f32) -> f32 {
-    let dt = dt.max(0.0);
-    if dt == 0.0 {
-        return speed;
-    }
-
-    if braking {
-        if speed > 0.0 {
-            (speed - 15.0 * dt).max(0.0)
-        } else {
-            (speed - 5.5 * dt).max(-8.0)
-        }
-    } else if accelerating {
-        if speed < 0.0 {
-            (speed + 15.0 * dt).min(0.0)
-        } else {
-            (speed + 9.0 * dt).min(24.0)
-        }
-    } else {
-        let rolling_and_aero_drag = (0.35 + speed.abs() * 0.025) * dt;
-        if speed.abs() <= rolling_and_aero_drag {
-            0.0
-        } else {
-            speed - speed.signum() * rolling_and_aero_drag
-        }
-    }
-}
-
-fn vehicle_forward(yaw: f32) -> Vec3 {
-    Vec3::new(-yaw.sin(), 0.0, -yaw.cos())
-}
-
-fn vehicle_right(yaw: f32) -> Vec3 {
-    Vec3::new(yaw.cos(), 0.0, -yaw.sin())
-}
-
-fn vehicle_steering_input(steer_left: bool, steer_right: bool) -> f32 {
-    (steer_left as i32 - steer_right as i32) as f32
-}
-
-fn vehicle_steering_step(steering: f32, input: f32, dt: f32) -> f32 {
-    let input = input.clamp(-1.0, 1.0);
-    let dt = dt.max(0.0);
-    let steering_rate = if input.abs() > 0.01 { 3.2 } else { 2.0 };
-    let max_change = steering_rate * dt;
-    let change = (input - steering).clamp(-max_change, max_change);
-    (steering + change).clamp(-1.0, 1.0)
-}
-
-fn vehicle_yaw_step(yaw: f32, steering: f32, speed: f32, dt: f32) -> f32 {
-    let yaw_rate = (speed / 3.2 * 0.50).clamp(-1.8, 1.8);
-    yaw + steering * yaw_rate * dt.max(0.0)
 }
 
 fn integrate_jump(
@@ -2036,11 +1747,14 @@ fn controls(
                 game.camera_orbit *= (1.0 - dt * 5.0).max(0.0);
             } else {
                 game.camera_orbit -= mouse_delta.x * sensitivity;
+                // Как только мышь стоит, камера мягко возвращается за корму
+                // и смотрит по курсу машины — как в GTA.
+                game.camera_orbit *= (1.0 - dt * 1.6).max(0.0);
             }
         } else {
             game.camera_yaw -= mouse_delta.x * sensitivity;
         }
-        game.camera_pitch = (game.camera_pitch - mouse_delta.y * sensitivity).clamp(0.12, 1.05);
+        game.camera_pitch = (game.camera_pitch - mouse_delta.y * sensitivity).clamp(0.22, 0.92);
     }
 
     if keys.just_pressed(KeyCode::KeyB) {
@@ -2585,12 +2299,14 @@ fn update_world(
     } else {
         game.camera_yaw
     };
+    let speed_ratio = (game.speed.abs() / 24.0).clamp(0.0, 1.0);
+    // Пешком камера ближе к герою; за рулём отъезжает назад с ростом скорости.
     let radius = if menu_view {
         96.0
     } else if game.driving {
-        14.0
+        14.0 + speed_ratio * 3.5
     } else {
-        12.0
+        11.0
     };
     let pitch = if menu_view {
         0.24 + (menu_t * 0.11).sin() * 0.06
@@ -2614,13 +2330,16 @@ fn update_world(
                 (real.elapsed_secs() * 53.0).sin() * shake,
             );
         }
-        // GTA-прицеливание: герой смещён влево, центр экрана — точка прицела.
-        let aim_offset = if menu_view || game.driving {
-            Vec3::ZERO
+        // Прицел всегда в центре экрана: камера смотрит ровно на героя/машину,
+        // без боковых смещений — выстрел идёт туда, куда указывает прицел.
+        let look_height = if menu_view {
+            0.0
+        } else if game.driving {
+            0.9
         } else {
-            Vec3::new(camera_yaw.cos(), 0.0, -camera_yaw.sin()) * 1.15
+            1.15
         };
-        camera.look_at(target + aim_offset, Vec3::Y);
+        camera.look_at(target + Vec3::Y * look_height, Vec3::Y);
         if let Projection::Perspective(perspective) = projection.as_mut() {
             let target_fov = if menu_view {
                 0.82
@@ -2851,67 +2570,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn building_collision_and_clear_road() {
-        let buildings = vec![Vec2::new(24.0, 24.0)];
-        assert!(collides(Vec2::new(24.0, 24.0), 0.5, &buildings));
-        assert!(!collides(Vec2::new(0.0, 0.0), 0.5, &buildings));
-    }
-
-    #[test]
-    fn world_boundary_blocks_escape_except_through_the_north_coast() {
-        assert!(collides(Vec2::new(WORLD_EDGE, 0.0), 1.0, &[]));
-        assert!(collides(Vec2::new(0.0, -WORLD_EDGE), 1.0, &[]));
-        assert!(collides(Vec2::new(0.0, NORTH_WATER_FAR_EDGE), 1.0, &[]));
-        assert!(!collides(Vec2::new(0.0, WORLD_EDGE), 1.0, &[]));
-        assert!(!collides(Vec2::new(0.0, 0.0), 1.0, &[]));
-    }
-
-    #[test]
-    fn walking_crosses_the_full_beach_but_stops_before_water() {
-        let start = Vec2::new(0.0, NORTH_BEACH_START - 1.0);
-        let destination = Vec2::new(0.0, NORTH_WATER_START + 20.0);
-        let crossed = physics::move_with_slide(start, destination - start, |point| {
-            collides(point, PLAYER_BODY_RADIUS, &[])
-        });
-        assert!(crossed.y > NORTH_WATER_START - 1.0);
-        assert!(crossed.y <= NORTH_WATER_START - PLAYER_BODY_RADIUS + 0.01);
-        assert!(!collides(crossed, PLAYER_BODY_RADIUS, &[]));
-        assert!(collides(
-            Vec2::new(0.0, NORTH_WATER_START + 1.0),
-            PLAYER_BODY_RADIUS,
-            &[]
-        ));
-    }
-
-    #[test]
-    fn car_drives_freely_on_sand_and_stops_only_before_deep_water() {
-        let start = Vec2::new(0.0, NORTH_BEACH_START - 8.0);
-        let blocked = physics::move_with_slide(start, Vec2::new(0.0, 400.0), |point| {
-            collides_vehicle(point, 0.0, &[])
-        });
-        // Пляж открыт: машина проходит линию песка и упирается только в воду.
-        assert!(blocked.y > NORTH_BEACH_START);
-        assert!(blocked.y <= NORTH_WATER_START - physics::VEHICLE_HALF_LENGTH + 0.01);
-        assert!(!collides_vehicle(blocked, 0.0, &[]));
-        assert!(!collides_vehicle(
-            Vec2::new(0.0, NORTH_BEACH_START + 1.0),
-            0.0,
-            &[]
-        ));
-        assert!(collides_vehicle(
-            Vec2::new(0.0, NORTH_WATER_START),
-            0.0,
-            &[]
-        ));
-    }
-
-    #[test]
-    fn beach_is_one_third_of_its_previous_width() {
-        assert!((NORTH_BEACH_WIDTH - 340.0 / 3.0).abs() < 1.0e-3);
-        assert!((NORTH_WATER_START - NORTH_BEACH_START - NORTH_BEACH_WIDTH).abs() < 1.0e-3);
-    }
-
-    #[test]
     fn sun_arcs_from_horizon_to_horizon_over_the_day_cycle() {
         let noon = sun_direction(0.5);
         let midnight = sun_direction(0.0);
@@ -2932,32 +2590,6 @@ mod tests {
     }
 
     #[test]
-    fn player_vehicle_building_contact_uses_its_oriented_obb() {
-        let buildings = [Vec2::new(24.0, 24.0)];
-        let near_wall = Vec2::new(39.5, 24.0);
-
-        assert!(collides(near_wall, 2.2, &buildings));
-        assert!(!collides_vehicle(near_wall, 0.0, &buildings));
-        assert!(collides_vehicle(
-            near_wall,
-            std::f32::consts::FRAC_PI_2,
-            &buildings,
-        ));
-
-        let start = Vec2::new(42.0, 24.0);
-        let stopped = physics::move_with_slide(start, Vec2::new(-5.0, 0.0), |position| {
-            collides_vehicle(position, std::f32::consts::FRAC_PI_2, &buildings)
-        });
-        assert!(stopped.x < start.x);
-        assert!(stopped.x > 40.0);
-        assert!(!collides_vehicle(
-            stopped,
-            std::f32::consts::FRAC_PI_2,
-            &buildings,
-        ));
-    }
-
-    #[test]
     fn walking_uses_camera_relative_directions() {
         let forward = walk_direction(0.0, 1.0, 0.0);
         let right = walk_direction(1.0, 0.0, 0.0);
@@ -2965,38 +2597,6 @@ mod tests {
         assert!(right.distance(Vec3::X) < 1.0e-5);
         let turned_forward = walk_direction(0.0, 1.0, std::f32::consts::FRAC_PI_2);
         assert!(turned_forward.distance(Vec3::NEG_X) < 1.0e-5);
-    }
-
-    #[test]
-    fn parked_own_car_blocks_the_walking_player() {
-        let car = SPAWN_CAR;
-        assert!(blocked_by_parked_car(
-            Vec3::new(0.0, 0.9, 8.0),
-            car,
-            0.0,
-            PLAYER_BODY_RADIUS,
-        ));
-        assert!(!blocked_by_parked_car(
-            Vec3::new(2.0, 0.9, 6.0),
-            car,
-            0.0,
-            PLAYER_BODY_RADIUS,
-        ));
-    }
-
-    #[test]
-    fn spawn_points_start_on_the_ground_and_on_the_road() {
-        assert_eq!(SPAWN_PLAYER.y, PLAYER_GROUND_Y);
-        assert!(!collides(
-            Vec2::new(SPAWN_PLAYER.x, SPAWN_PLAYER.z),
-            PLAYER_BODY_RADIUS,
-            &[]
-        ));
-        assert!(!collides_vehicle(
-            Vec2::new(SPAWN_CAR.x, SPAWN_CAR.z),
-            0.0,
-            &[],
-        ));
     }
 
     #[test]
@@ -3042,31 +2642,6 @@ mod tests {
         assert!(left.abs() > 0.0);
         assert_eq!(limb_swing(phase, 0.0, RUN_LIMB_SWING, false), 0.0);
         assert!(limb_swing(phase, 0.0, RUN_LIMB_SWING, true).abs() <= RUN_LIMB_SWING);
-    }
-
-    #[test]
-    fn oriented_traffic_and_pedestrians_block_a_walking_player() {
-        let car = physics::Body::vehicle(Vec2::new(4.0, 0.0), std::f32::consts::FRAC_PI_2);
-        let pedestrian = physics::Body::person(Vec2::new(12.0, 0.0));
-        let bodies = [car, pedestrian];
-        assert!(blocked_by_traffic(&bodies, Vec3::new(5.0, 0.0, 0.0), 0.45));
-        assert!(blocked_by_traffic(&bodies, Vec3::new(12.0, 0.0, 0.0), 0.45));
-        assert!(!blocked_by_traffic(
-            &bodies,
-            Vec3::new(12.0, 0.0, 2.0),
-            0.45
-        ));
-    }
-
-    #[test]
-    fn player_vehicle_obb_matches_visual_heading_at_diagonal_yaw() {
-        let yaw = std::f32::consts::FRAC_PI_4;
-        let forward = Vec2::new(-yaw.sin(), -yaw.cos());
-        let side = Vec2::new(yaw.cos(), -yaw.sin());
-        let body = player_vehicle_body(Vec2::ZERO, yaw);
-
-        assert!(body.contains_point(forward * 1.8, 0.0));
-        assert!(!body.contains_point(side * 1.8, 0.0));
     }
 
     #[test]
@@ -3215,139 +2790,10 @@ mod tests {
     }
 
     #[test]
-    fn head_on_impact_stops_cleanly_without_speed_jitter() {
-        let (speed, lateral) = impact_response(12.0, 1.0, Vec2::ZERO, Vec2::new(0.0, 1.0));
-        assert!((speed - 12.0 * 0.22).abs() < 1.0e-4);
-        assert!((lateral - 0.25).abs() < 1.0e-4);
-        let (settled, _) = impact_response(speed, 0.0, Vec2::ZERO, Vec2::new(0.0, 1.0));
-        assert_eq!(settled, 0.0);
-    }
-
-    #[test]
-    fn wall_slides_keep_momentum_and_grazes_only_damp_softly() {
-        let (slide, _) = impact_response(
-            12.0,
-            0.0,
-            Vec2::new(0.6, 1.0).normalize() * 0.8,
-            Vec2::new(0.0, 1.0),
-        );
-        assert!((slide - 12.0).abs() < 1.0e-4);
-        let (graze, _) = impact_response(12.0, 0.0, Vec2::new(0.0, 0.5), Vec2::new(0.0, 1.0));
-        assert!(graze < 12.0 && graze > 10.0);
-    }
-
-    #[test]
-    fn impact_response_tolerates_zero_and_invalid_inputs() {
-        let (speed, lateral) = impact_response(5.0, 2.0, Vec2::ZERO, Vec2::ZERO);
-        assert_eq!((speed, lateral), (5.0, 2.0));
-        let (speed, _) = impact_response(f32::NAN, 0.0, Vec2::new(1.0, 0.0), Vec2::new(1.0, 0.0));
-        assert!(speed.is_nan());
-    }
-
-    #[test]
-    fn turning_in_place_is_blocked_only_by_real_obstacles() {
-        let buildings = vec![Vec2::new(24.0, 24.0)];
-        let open = Vec3::new(0.0, 0.65, 0.0);
-        assert!(vehicle_rotation_allowed(open, 0.0, &buildings, &[]));
-        assert!(vehicle_rotation_allowed(
-            open,
-            std::f32::consts::FRAC_PI_2,
-            &buildings,
-            &[]
-        ));
-        let near_wall = Vec3::new(8.5, 0.65, 24.0);
-        assert!(vehicle_rotation_allowed(near_wall, 0.0, &buildings, &[]));
-        assert!(!vehicle_rotation_allowed(
-            near_wall,
-            std::f32::consts::FRAC_PI_2,
-            &buildings,
-            &[]
-        ));
-    }
-
-    #[test]
-    fn handbrake_and_sand_reduce_grip_for_controlled_drift() {
-        let grip = tire_grip(false, 0.5, false);
-        let handbrake = tire_grip(true, 0.5, false);
-        let sand = tire_grip(false, 0.5, true);
-        assert!(handbrake < grip);
-        assert!(sand < grip);
-        assert!(tire_grip(true, 0.5, true) < handbrake);
-        // На малой скорости сцепление выше — машина не скользит сама по себе.
-        assert!(tire_grip(false, 0.0, false) > tire_grip(false, 1.0, false));
-        assert_eq!(drift_yaw_boost(true) > 1.0, true);
-        assert_eq!(drift_yaw_boost(false), 1.0);
-    }
-
-    #[test]
     fn shift_lock_makes_the_character_face_the_camera() {
         assert_eq!(facing_yaw_with_shift_lock(true, 1.2, Some(0.4), 0.1), 1.2);
         assert_eq!(facing_yaw_with_shift_lock(false, 1.2, Some(0.4), 0.1), 0.4);
         assert_eq!(facing_yaw_with_shift_lock(false, 1.2, None, 0.1), 0.1);
-    }
-
-    #[test]
-    fn braking_reaches_zero_before_reverse() {
-        let moving = vehicle_speed_step(12.0, false, true, 0.25);
-        assert!(moving < 12.0 && moving > 0.0);
-        let stopped = vehicle_speed_step(moving, false, true, 1.0);
-        assert_eq!(stopped, 0.0);
-        let reversing = vehicle_speed_step(stopped, false, true, 0.1);
-        assert!(reversing < 0.0);
-    }
-
-    #[test]
-    fn throttle_change_from_reverse_brakes_before_accelerating_forward() {
-        let first = vehicle_speed_step(-8.0, true, false, 0.25);
-        assert!(first < 0.0);
-        let at_rest = vehicle_speed_step(first, true, false, 1.0);
-        assert_eq!(at_rest, 0.0);
-        let forward = vehicle_speed_step(at_rest, true, false, 0.1);
-        assert!(forward > 0.0);
-    }
-
-    #[test]
-    fn coasting_keeps_momentum_then_settles_without_reversing() {
-        let first = vehicle_speed_step(20.0, false, false, 0.1);
-        assert!(first < 20.0 && first > 0.0);
-        let mut speed = 1.0;
-        for _ in 0..300 {
-            speed = vehicle_speed_step(speed, false, false, 0.05);
-            assert!(speed >= 0.0);
-        }
-        assert_eq!(speed, 0.0);
-    }
-
-    #[test]
-    fn steering_changes_smoothly_toward_input_and_self_centers() {
-        let first = vehicle_steering_step(0.0, 1.0, 0.05);
-        let second = vehicle_steering_step(first, 1.0, 0.05);
-        assert!(first > 0.0 && first < 1.0);
-        assert!(second > first && second < 1.0);
-        let centered = vehicle_steering_step(second, 0.0, 0.05);
-        assert!(centered < second && centered > 0.0);
-    }
-
-    #[test]
-    fn a_and_d_bindings_turn_left_and_right_in_forward_motion() {
-        let a = vehicle_steering_input(true, false);
-        let d = vehicle_steering_input(false, true);
-        assert_eq!(a, 1.0);
-        assert_eq!(d, -1.0);
-        let left = vehicle_yaw_step(0.0, vehicle_steering_step(0.0, a, 0.1), 12.0, 0.1);
-        let right = vehicle_yaw_step(0.0, vehicle_steering_step(0.0, d, 0.1), 12.0, 0.1);
-        assert!(left > 0.0);
-        assert!(right < 0.0);
-        assert_eq!(vehicle_forward(0.0), Vec3::NEG_Z);
-        assert_eq!(vehicle_right(0.0), Vec3::X);
-        assert!(vehicle_forward(left).x < 0.0);
-        assert!(vehicle_forward(right).x > 0.0);
-        let start_forward = Vec3::NEG_Z;
-        let camera_right = Vec3::X;
-        let left_forward = vehicle_forward(left);
-        let right_forward = vehicle_forward(right);
-        assert!((left_forward - start_forward).dot(camera_right) < 0.0);
-        assert!((right_forward - start_forward).dot(camera_right) > 0.0);
     }
 
     #[test]
@@ -3357,17 +2803,6 @@ mod tests {
         assert_ne!(PLAYER_HEADLIGHT_LOCAL_Z, PLAYER_TAILLIGHT_LOCAL_Z);
         assert!(Vec3::new(0.0, 0.0, PLAYER_HEADLIGHT_LOCAL_Z).dot(vehicle_forward(0.0)) > 0.0);
         assert!(Vec3::new(0.0, 0.0, PLAYER_TAILLIGHT_LOCAL_Z).dot(vehicle_forward(0.0)) < 0.0);
-    }
-
-    #[test]
-    fn steering_turns_left_in_forward_motion_and_reverses_in_reverse() {
-        let forward = vehicle_yaw_step(0.0, 1.0, 12.0, 0.1);
-        let reverse = vehicle_yaw_step(0.0, 1.0, -12.0, 0.1);
-        assert!(forward > 0.0);
-        assert!(reverse < 0.0);
-        assert!(vehicle_forward(forward).x < 0.0);
-        assert!(vehicle_forward(reverse).x > 0.0);
-        assert_eq!(vehicle_yaw_step(0.7, 1.0, 12.0, 0.0), 0.7);
     }
 
     #[test]
