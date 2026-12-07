@@ -91,19 +91,19 @@ pub fn equip_weapon(game: &mut Game, wheel: &mut WheelState, weapon: Weapon, cue
 }
 
 #[derive(Component)]
-struct WheelOverlay;
+pub(crate) struct WheelOverlay;
 
 #[derive(Component)]
-struct WheelSector(usize);
+pub(crate) struct WheelSector(usize);
 
 #[derive(Component)]
-struct WheelName;
+pub(crate) struct WheelName;
 
 #[derive(Component)]
-struct WheelAmmo;
+pub(crate) struct WheelAmmo;
 
 #[derive(Component)]
-struct WheelHint;
+pub(crate) struct WheelHint;
 
 impl Plugin for WeaponWheelPlugin {
     fn build(&self, app: &mut App) {
@@ -144,7 +144,7 @@ fn sector_card(index: usize) -> impl Bundle {
     )
 }
 
-fn setup_wheel(mut commands: Commands) {
+pub(crate) fn setup_wheel(mut commands: Commands) {
     commands
         .spawn((
             Node {
@@ -219,7 +219,7 @@ fn setup_wheel(mut commands: Commands) {
         });
 }
 
-fn update_weapon_wheel(
+pub(crate) fn update_weapon_wheel(
     mut virtual_time: ResMut<Time<Virtual>>,
     keys: Res<ButtonInput<KeyCode>>,
     windows: Query<&Window, With<PrimaryWindow>>,
@@ -228,10 +228,37 @@ fn update_weapon_wheel(
     mut wheel: ResMut<WheelState>,
     mut overlays: Query<&mut Visibility, With<WheelOverlay>>,
     mut sectors: Query<(&WheelSector, &mut BorderColor, &mut BackgroundColor), Without<WheelName>>,
-    mut sector_labels: Query<(&WheelSector, &mut Text), Without<WheelName>>,
-    mut names: Query<&mut Text, (With<WheelName>, Without<WheelSector>)>,
-    mut ammo: Query<&mut Text, (With<WheelAmmo>, Without<WheelName>, Without<WheelSector>)>,
-    mut hints: Query<&mut Text, (With<WheelHint>, Without<WheelName>, Without<WheelAmmo>)>,
+    mut sector_labels: Query<
+        (&WheelSector, &mut Text),
+        (Without<WheelName>, Without<WheelAmmo>, Without<WheelHint>),
+    >,
+    mut names: Query<
+        &mut Text,
+        (
+            With<WheelName>,
+            Without<WheelSector>,
+            Without<WheelAmmo>,
+            Without<WheelHint>,
+        ),
+    >,
+    mut ammo: Query<
+        &mut Text,
+        (
+            With<WheelAmmo>,
+            Without<WheelSector>,
+            Without<WheelName>,
+            Without<WheelHint>,
+        ),
+    >,
+    mut hints: Query<
+        &mut Text,
+        (
+            With<WheelHint>,
+            Without<WheelSector>,
+            Without<WheelName>,
+            Without<WheelAmmo>,
+        ),
+    >,
 ) {
     if !game.started || game.paused {
         if wheel.open {

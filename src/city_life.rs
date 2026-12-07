@@ -238,6 +238,37 @@ mod base {
         use super::*;
 
         #[test]
+        fn every_city_system_initializes_without_ecs_conflicts() {
+            use bevy::ecs::system::{IntoSystem, System};
+            // Городские системы инициализируются здесь же — любой конфликт
+            // запросов (B0001) ловится в cargo test, а не в CI-смоуке.
+            let mut world = World::new();
+            macro_rules! init {
+                ($($system:expr),* $(,)?) => {
+                    $({
+                        let mut system = IntoSystem::<(), (), _>::into_system($system);
+                        system.initialize(&mut world);
+                    })*
+                };
+            }
+            init!(
+                simulate_city_life,
+                return_foot_officers,
+                recycle_city_population,
+                advance_officer_reinforcements,
+                register_officer_casualties,
+                capture_wanted_before_incident,
+                suppress_unwitnessed_wanted_increase,
+                turn_traffic_at_world_edge,
+                constrain_citizens_to_land,
+                align_vehicle_visual_heading,
+                publish_park_collision_bodies,
+                super::police_reserve::update_reserve_cruiser_visibility,
+                super::city_events::city_event_system,
+            );
+        }
+
+        #[test]
         fn officers_return_when_the_wanted_player_escapes_the_patrol() {
             // Игрок улизнул далеко — офицеры возвращаются на любом уровне розыска.
             assert!(officer_should_return_to_patrol(

@@ -607,7 +607,9 @@ fn facade_window_transforms() -> Vec<(Vec3, Quat)> {
             let lot = crate::district_layout::lot_at_grid(grid_x, grid_z)
                 .expect("bounded city grid");
             let (half_x, half_z) = match lot.kind {
-                crate::district_layout::LotKind::Park => continue,
+                crate::district_layout::LotKind::Park
+                | crate::district_layout::LotKind::Plaza
+                | crate::district_layout::LotKind::Parking => continue,
                 crate::district_layout::LotKind::Building { half_x, half_z } => (half_x, half_z),
             };
             let center_x = lot.center_x;
@@ -842,6 +844,79 @@ fn spawn_city_life(
                 );
             });
         }
+    }
+
+    // Деревня / пригород: редкие жители вдоль просёлочной дороги.
+    for index in 0..4 {
+        let origin = Vec3::new(
+            -120.0 + index as f32 * 80.0,
+            0.82,
+            -(crate::world_gen::VILLAGE_SOUTH_EDGE - 128.0) + (index % 2) as f32 * 18.0,
+        );
+        let clothing = citizen_materials[index % citizen_materials.len()].clone();
+        commands
+            .spawn((
+                Mesh3d(human.torso.clone()),
+                MeshMaterial3d(clothing.clone()),
+                Transform::from_translation(origin),
+                Citizen {
+                    origin,
+                    phase: index as f32 * 1.13,
+                    speed: 0.3,
+                    range: 9.0,
+                    along_x: index % 2 == 0,
+                    displacement: Vec3::ZERO,
+                    knock_velocity: Vec3::ZERO,
+                    knocked: 0.0,
+                    health: CITIZEN_HEALTH,
+                    dead: false,
+                },
+            ))
+            .with_children(|person| {
+                person.spawn((
+                    Mesh3d(human.head.clone()),
+                    MeshMaterial3d(citizen_skin.clone()),
+                    Transform::from_xyz(0.0, 0.62, 0.0),
+                ));
+            });
+    }
+    // Деревня: редкий трафик по грунтовой дороге.
+    for slot in 0..2 {
+        let direction = if slot % 2 == 0 { 1.0 } else { -1.0 };
+        commands
+            .spawn((
+                Transform::from_xyz(
+                    -160.0 + slot as f32 * 300.0,
+                    0.48,
+                    -(crate::world_gen::VILLAGE_SOUTH_EDGE - 125.0) + CAR_LANE_OFFSET,
+                )
+                .with_rotation(traffic_rotation(true, direction)),
+                Visibility::default(),
+                TrafficCar {
+                    speed: 4.5,
+                    direction,
+                    along_x: true,
+                    stop_timer: 0.0,
+                    lane_offset: 0.0,
+                    avoid_offset: 0.0,
+                },
+            ))
+            .with_children(|car| {
+                crate::models::spawn_car_body(
+                    car,
+                    &car_meshes,
+                    car_materials[slot % car_materials.len()].clone(),
+                    traffic_glass.clone(),
+                    traffic_trim.clone(),
+                    traffic_tire.clone(),
+                    traffic_rim.clone(),
+                    traffic_headlight.clone(),
+                    traffic_taillight.clone(),
+                    false,
+                    -1.0,
+                    crate::models::CarStyle::Sedan,
+                );
+            });
     }
 
     for index in 0..30 {

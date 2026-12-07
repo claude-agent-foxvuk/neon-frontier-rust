@@ -66,7 +66,8 @@ fn streets_keep_lights_and_windows_inside_the_city() {
 
 #[test]
 fn traffic_and_police_cannot_drive_through_buildings() {
-    assert!(city_collision(Vec2::new(24.0, -24.0), CAR_BODY_RADIUS));
+    // Квартал (1, -1) — с гарантированным зданием после прореживания города.
+    assert!(city_collision(Vec2::new(72.0, -24.0), CAR_BODY_RADIUS));
     assert!(!city_collision(Vec2::new(0.0, 0.0), CAR_BODY_RADIUS));
 }
 
@@ -157,7 +158,8 @@ fn player_health_starts_full_and_never_drops_below_zero() {
 
 #[test]
 fn building_blocks_police_line_of_sight() {
-    assert!(!police_line_of_sight_clear(Vec2::new(0.0, -24.0), Vec2::new(48.0, -24.0)));
+    // Линия через квартал (1, -1) — там остаётся здание.
+    assert!(!police_line_of_sight_clear(Vec2::new(48.0, -24.0), Vec2::new(96.0, -24.0)));
     assert!(police_line_of_sight_clear(Vec2::new(0.0, 0.0), Vec2::new(0.0, 20.0)));
 }
 

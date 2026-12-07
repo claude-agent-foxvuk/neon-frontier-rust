@@ -343,7 +343,7 @@ fn setup_audio(mut commands: Commands, mut sources: ResMut<Assets<AudioSource>>)
     commands.insert_resource(audio);
 }
 
-fn play_audio_cues(
+pub(crate) fn play_audio_cues(
     mut commands: Commands,
     mut cues: ResMut<AudioCue>,
     audio: Option<Res<GameAudio>>,
@@ -398,7 +398,7 @@ pub fn fade_gain(current: f32, target: f32, dt: f32) -> f32 {
     current + (target - current) * (1.0 - (-2.2 * dt).exp())
 }
 
-fn update_audio_loops(
+pub(crate) fn update_audio_loops(
     time: Res<Time>,
     game: Res<crate::Game>,
     wanted: Res<crate::city_life::WantedState>,

@@ -106,6 +106,9 @@ struct CarShell;
 struct PlayerPistol;
 
 #[derive(Component)]
+struct PlayerRifle;
+
+#[derive(Component)]
 struct PlayerMuzzle;
 
 #[derive(Component)]
@@ -866,6 +869,16 @@ fn setup(
         }
     }
 
+    let plaza = materials.add(StandardMaterial {
+        base_color: Color::srgb(0.30, 0.34, 0.40),
+        perceptual_roughness: 0.9,
+        ..default()
+    });
+    let parking = materials.add(StandardMaterial {
+        base_color: Color::srgb(0.13, 0.15, 0.18),
+        perceptual_roughness: 0.95,
+        ..default()
+    });
     for x in district_layout::GRID_MIN..=district_layout::GRID_MAX {
         for z in district_layout::GRID_MIN..=district_layout::GRID_MAX {
             let px = x as f32 * ROAD_SPACING + ROAD_SPACING * 0.5;
@@ -873,6 +886,21 @@ fn setup(
             let lot = district_layout::lot_at_grid(x, z).expect("bounded city grid");
             let (half_x, half_z) = match lot.kind {
                 district_layout::LotKind::Park => continue,
+                district_layout::LotKind::Plaza | district_layout::LotKind::Parking => {
+                    // Открытые пространства: мощёная площадь или асфальт
+                    // парковки без высотных объёмов — город дышит.
+                    let tile = if matches!(lot.kind, district_layout::LotKind::Parking) {
+                        parking.clone()
+                    } else {
+                        plaza.clone()
+                    };
+                    commands.spawn((
+                        Mesh3d(cube.clone()),
+                        MeshMaterial3d(tile),
+                        Transform::from_xyz(px, 0.02, pz).with_scale(Vec3::new(38.0, 0.04, 38.0)),
+                    ));
+                    continue;
+                }
                 district_layout::LotKind::Building { half_x, half_z } => (half_x, half_z),
             };
             let height = district_layout::building_height(x, z);
@@ -1140,6 +1168,38 @@ fn setup(
                 emissive: LinearRgba::rgb(11.0, 6.2, 1.6),
                 ..default()
             });
+            let rifle_body = meshes.add(Cuboid::new(0.075, 0.11, 0.62));
+            let rifle_barrel = meshes.add(Cuboid::new(0.045, 0.045, 0.34));
+            let rifle_stock = meshes.add(Cuboid::new(0.07, 0.13, 0.18));
+            let rifle_mag = meshes.add(Cuboid::new(0.055, 0.17, 0.09));
+            parent
+                .spawn((
+                    Transform::from_xyz(0.42, 0.28, 0.22),
+                    Visibility::Hidden,
+                    PlayerRifle,
+                ))
+                .with_children(|gun| {
+                    gun.spawn((
+                        Mesh3d(rifle_body),
+                        MeshMaterial3d(pistol_metal.clone()),
+                        Transform::from_xyz(0.0, 0.0, 0.10),
+                    ));
+                    gun.spawn((
+                        Mesh3d(rifle_barrel),
+                        MeshMaterial3d(pistol_metal.clone()),
+                        Transform::from_xyz(0.0, 0.02, 0.52),
+                    ));
+                    gun.spawn((
+                        Mesh3d(rifle_stock),
+                        MeshMaterial3d(pistol_metal.clone()),
+                        Transform::from_xyz(0.0, -0.03, -0.28),
+                    ));
+                    gun.spawn((
+                        Mesh3d(rifle_mag),
+                        MeshMaterial3d(pistol_metal.clone()),
+                        Transform::from_xyz(0.0, -0.16, 0.12),
+                    ));
+                });
             parent
                 .spawn((
                     Transform::from_xyz(0.42, 0.26, 0.16),
@@ -1388,6 +1448,38 @@ fn setup(
                 emissive: LinearRgba::rgb(11.0, 6.2, 1.6),
                 ..default()
             });
+            let rifle_body = meshes.add(Cuboid::new(0.075, 0.11, 0.62));
+            let rifle_barrel = meshes.add(Cuboid::new(0.045, 0.045, 0.34));
+            let rifle_stock = meshes.add(Cuboid::new(0.07, 0.13, 0.18));
+            let rifle_mag = meshes.add(Cuboid::new(0.055, 0.17, 0.09));
+            parent
+                .spawn((
+                    Transform::from_xyz(0.42, 0.28, 0.22),
+                    Visibility::Hidden,
+                    PlayerRifle,
+                ))
+                .with_children(|gun| {
+                    gun.spawn((
+                        Mesh3d(rifle_body),
+                        MeshMaterial3d(pistol_metal.clone()),
+                        Transform::from_xyz(0.0, 0.0, 0.10),
+                    ));
+                    gun.spawn((
+                        Mesh3d(rifle_barrel),
+                        MeshMaterial3d(pistol_metal.clone()),
+                        Transform::from_xyz(0.0, 0.02, 0.52),
+                    ));
+                    gun.spawn((
+                        Mesh3d(rifle_stock),
+                        MeshMaterial3d(pistol_metal.clone()),
+                        Transform::from_xyz(0.0, -0.03, -0.28),
+                    ));
+                    gun.spawn((
+                        Mesh3d(rifle_mag),
+                        MeshMaterial3d(pistol_metal.clone()),
+                        Transform::from_xyz(0.0, -0.16, 0.12),
+                    ));
+                });
             parent
                 .spawn((
                     Transform::from_xyz(0.42, 0.26, 0.16),
@@ -2517,14 +2609,40 @@ fn update_world(
 
 fn update_player_weapon(
     game: Res<Game>,
-    mut pistols: Query<&mut Visibility, (With<PlayerPistol>, Without<PlayerMuzzle>)>,
-    mut muzzles: Query<&mut Visibility, (With<PlayerMuzzle>, Without<PlayerPistol>)>,
+    mut pistols: Query<
+        &mut Visibility,
+        (
+            With<PlayerPistol>,
+            Without<PlayerMuzzle>,
+            Without<PlayerRifle>,
+        ),
+    >,
+    mut rifles: Query<
+        &mut Visibility,
+        (
+            With<PlayerRifle>,
+            Without<PlayerMuzzle>,
+            Without<PlayerPistol>,
+        ),
+    >,
+    mut muzzles: Query<
+        &mut Visibility,
+        (
+            With<PlayerMuzzle>,
+            Without<PlayerPistol>,
+            Without<PlayerRifle>,
+        ),
+    >,
 ) {
-    let armed = game.started && !game.driving && game.weapon == ui::Weapon::Pistol;
+    let pistol = game.started && !game.driving && game.weapon == ui::Weapon::Pistol;
+    let rifle = game.started && !game.driving && game.weapon == ui::Weapon::Rifle;
     for mut visibility in &mut pistols {
-        write_visibility_local(&mut visibility, armed);
+        write_visibility_local(&mut visibility, pistol);
     }
-    let flashing = armed && game.fire_cooldown > 0.30;
+    for mut visibility in &mut rifles {
+        write_visibility_local(&mut visibility, rifle);
+    }
+    let flashing = pistol && game.fire_cooldown > 0.30;
     for mut visibility in &mut muzzles {
         write_visibility_local(&mut visibility, flashing);
     }
@@ -2739,6 +2857,50 @@ mod tests {
         assert!(sunrise.y.abs() < 1.0e-3);
         assert!(sunset.y.abs() < 1.0e-3);
         assert!(sunrise.x > 0.0 && sunset.x < 0.0);
+    }
+
+    #[test]
+    fn every_game_system_initializes_without_ecs_conflicts() {
+        use bevy::ecs::system::{IntoSystem, System};
+        // Инициализация каждой системы проверяет доступы её параметров:
+        // любой конфликт запросов (B0001) паникует здесь, в cargo test,
+        // а не в CI-смоуке при запуске игры.
+        let mut world = World::new();
+        macro_rules! init {
+            ($($system:expr),* $(,)?) => {
+                $({
+                    let mut system = IntoSystem::<(), (), _>::into_system($system);
+                    system.initialize(&mut world);
+                })*
+            };
+        }
+        init!(
+            setup,
+            controls,
+            update_sky,
+            update_world,
+            update_vehicle_fx,
+            update_player_weapon,
+            service_points,
+            vehicle_effects,
+            log_render_stats,
+            dump_startup_textures,
+            watch_new_textures,
+            apply_game_update,
+            menu::setup_interface,
+            menu::build_interface,
+            menu::menu_input,
+            menu::style_menu,
+            menu::update_hud_panels,
+            menu::update_speed_readout,
+            menu::fade_overlay,
+            menu::update_banner,
+            weapon_wheel::setup_wheel,
+            weapon_wheel::update_weapon_wheel,
+            audio::play_audio_cues,
+            audio::update_audio_loops,
+            updater::tick_update_flow,
+        );
     }
 
     #[test]

@@ -2,6 +2,8 @@ use super::*;
 
 const NORTH_SHORE_FAR_EDGE: f32 = crate::NORTH_WATER_START;
 const VEHICLE_WATER_LIMIT: f32 = crate::NORTH_WATER_START;
+/// Южная граница с деревней: пригород открыт для жителей и трафика.
+const SOUTH_LIMIT: f32 = crate::world_gen::VILLAGE_SOUTH_EDGE;
 
 /// Плавное «блуждание» пешехода: две медленные синусоиды с неравномерной
 /// скоростью дают естественные остановки и смену направления вместо
@@ -70,7 +72,7 @@ pub(super) fn city_collision(position: Vec2, radius: f32) -> bool {
         || !radius.is_finite()
         || radius < 0.0
         || position.x.abs() + radius > CITY_LIMIT
-        || position.y - radius < -CITY_LIMIT
+        || position.y - radius < -SOUTH_LIMIT
         || position.y + radius > NORTH_SHORE_FAR_EDGE
     {
         return true;
@@ -89,7 +91,7 @@ pub(super) fn vehicle_city_collision(position: Vec2, yaw: f32) -> bool {
     let extent_z = crate::physics::VEHICLE_HALF_LENGTH * sin_yaw.abs()
         + crate::physics::VEHICLE_HALF_WIDTH * cos_yaw.abs();
     if position.x.abs() + extent_x > CITY_LIMIT
-        || position.y - extent_z < -CITY_LIMIT
+        || position.y - extent_z < -SOUTH_LIMIT
         || position.y + extent_z > VEHICLE_WATER_LIMIT
     {
         return true;
@@ -103,7 +105,9 @@ fn district_obstacle_overlap(body: &Body) -> bool {
     (-4_i32..=3).any(|x| (-4_i32..=3).any(|z| {
         let lot = crate::district_layout::lot_at_grid(x, z).expect("bounded city grid");
         match lot.kind {
-            crate::district_layout::LotKind::Park => false,
+            crate::district_layout::LotKind::Park
+            | crate::district_layout::LotKind::Plaza
+            | crate::district_layout::LotKind::Parking => false,
             crate::district_layout::LotKind::Building { half_x, half_z } => {
                 let building = Body::new(Vec2::new(lot.center_x, lot.center_z), half_x, half_z, 0.0);
                 bodies_overlap(body, &building)
@@ -116,7 +120,9 @@ fn building_contains(position: Vec2) -> bool {
     (-4_i32..=3).any(|x| (-4_i32..=3).any(|z| {
         let lot = crate::district_layout::lot_at_grid(x, z).expect("bounded city grid");
         match lot.kind {
-            crate::district_layout::LotKind::Park => false,
+            crate::district_layout::LotKind::Park
+            | crate::district_layout::LotKind::Plaza
+            | crate::district_layout::LotKind::Parking => false,
             crate::district_layout::LotKind::Building { half_x, half_z } => {
                 (position.x - lot.center_x).abs() < half_x && (position.y - lot.center_z).abs() < half_z
             }
@@ -454,8 +460,12 @@ mod oriented_traffic_tests {
         assert!(!vehicle_city_collision(Vec2::new(0.0, 120.0), 0.0));
         assert!(city_collision(Vec2::new(0.0, NORTH_SHORE_FAR_EDGE), 0.45));
         assert!(vehicle_city_collision(Vec2::new(0.0, NORTH_SHORE_FAR_EDGE), 0.0));
-        assert!(city_collision(Vec2::new(0.0, -CITY_LIMIT), 0.45));
-        assert!(vehicle_city_collision(Vec2::new(0.0, -CITY_LIMIT), 0.0));
+        // Юг открыт до деревни: бывшая кромка города проходима, стена стоит
+        // только на внешней границе пригорода.
+        assert!(!city_collision(Vec2::new(0.0, -CITY_LIMIT), 0.45));
+        assert!(!vehicle_city_collision(Vec2::new(0.0, -CITY_LIMIT), 0.0));
+        assert!(city_collision(Vec2::new(0.0, -SOUTH_LIMIT), 0.45));
+        assert!(vehicle_city_collision(Vec2::new(0.0, -SOUTH_LIMIT), 0.0));
         assert!(city_collision(Vec2::new(CITY_LIMIT, 192.0), 0.45));
         assert!(vehicle_city_collision(Vec2::new(CITY_LIMIT, 192.0), 0.0));
     }

@@ -29,7 +29,7 @@ pub(crate) struct FadeRoot;
 pub(crate) struct HurtRoot;
 
 #[derive(Component)]
-struct UpdateBannerNode;
+pub(crate) struct UpdateBannerNode;
 
 #[derive(Component)]
 struct UpdateBannerText;
@@ -235,7 +235,11 @@ fn bar_fill(width_percent: f32, color: Color) -> (Node, BackgroundColor) {
     )
 }
 
-fn setup_interface(mut commands: Commands, mut state: ResMut<InterfaceState>, game: Res<Game>) {
+pub(crate) fn setup_interface(
+    mut commands: Commands,
+    mut state: ResMut<InterfaceState>,
+    game: Res<Game>,
+) {
     let menu_root = commands
         .spawn((full_screen_node(), Visibility::Hidden, MenuRoot))
         .id();
@@ -775,7 +779,7 @@ fn spawn_value_arrow(
     });
 }
 
-fn menu_input(
+pub(crate) fn menu_input(
     keys: Res<ButtonInput<KeyCode>>,
     real: Res<Time<Real>>,
     mut exit: MessageWriter<AppExit>,
@@ -1027,7 +1031,11 @@ fn on_entry_pointer_over(
     }
 }
 
-fn build_interface(mut commands: Commands, mut state: ResMut<InterfaceState>, game: Res<Game>) {
+pub(crate) fn build_interface(
+    mut commands: Commands,
+    mut state: ResMut<InterfaceState>,
+    game: Res<Game>,
+) {
     let desired = active_screen(&game);
     if state.built_screen != desired {
         state.fade = 1.0;

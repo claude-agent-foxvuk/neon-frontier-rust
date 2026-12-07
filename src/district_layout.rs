@@ -28,7 +28,14 @@ pub enum District {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum LotKind {
     Park,
-    Building { half_x: f32, half_z: f32 },
+    /// Открытая площадь: ровное мощёное пространство без застройки.
+    Plaza,
+    /// Парковка: плоский асфальт без высотных объёмов.
+    Parking,
+    Building {
+        half_x: f32,
+        half_z: f32,
+    },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -65,16 +72,26 @@ pub fn lot_at_grid(grid_x: i32, grid_z: i32) -> Option<Lot> {
     let kind = if PARK_GRIDS.contains(&(grid_x, grid_z)) {
         LotKind::Park
     } else {
-        // Единая таблица форм для всех районов: различия дают высоты и
-        // отделка, а геометрия остаётся проверенной и стабильной.
-        let shape = ((grid_x + 3) * 7 + (grid_z + 3) * 11).rem_euclid(4);
-        let (half_x, half_z) = match shape {
-            0 => (14.0, 14.0),
-            1 => (11.0, 14.0),
-            2 => (14.0, 11.0),
-            _ => (11.0, 11.0),
-        };
-        LotKind::Building { half_x, half_z }
+        // Город дышит: каждый седьмой квартал — открытая площадь, каждый
+        // седьмой со сдвигом — парковка. Плотность однотипных коробок падает,
+        // появляются кварталы-«вдохи» и разнообразный силуэт застройки.
+        let open = ((grid_x + 5) * 13 + (grid_z + 5) * 17).rem_euclid(7);
+        if open == 0 {
+            LotKind::Plaza
+        } else if open == 3 {
+            LotKind::Parking
+        } else {
+            // Единая таблица форм для всех районов: различия дают высоты и
+            // отделка, а геометрия остаётся проверенной и стабильной.
+            let shape = ((grid_x + 3) * 7 + (grid_z + 3) * 11).rem_euclid(4);
+            let (half_x, half_z) = match shape {
+                0 => (14.0, 14.0),
+                1 => (11.0, 14.0),
+                2 => (14.0, 11.0),
+                _ => (11.0, 11.0),
+            };
+            LotKind::Building { half_x, half_z }
+        }
     };
     Some(Lot {
         grid_x,
@@ -135,12 +152,18 @@ mod tests {
             .filter(|lot| lot.kind == LotKind::Park)
             .collect();
         assert_eq!(parks.len(), PARK_GRIDS.len());
-        assert_eq!(
-            lots.iter()
-                .filter(|lot| matches!(lot.kind, LotKind::Building { .. }))
-                .count(),
-            256 - PARK_GRIDS.len()
+        // Город прорежен: часть кварталов — открытые площади и парковки,
+        // а не однотипные коробки.
+        let buildings = lots
+            .iter()
+            .filter(|lot| matches!(lot.kind, LotKind::Building { .. }))
+            .count();
+        assert!(
+            buildings < 256 - PARK_GRIDS.len(),
+            "город не прорежен: {buildings} зданий"
         );
+        assert!(lots.iter().any(|lot| lot.kind == LotKind::Plaza));
+        assert!(lots.iter().any(|lot| lot.kind == LotKind::Parking));
     }
 
     #[test]
@@ -158,6 +181,7 @@ mod tests {
         for lot in city_lots() {
             let (half_x, half_z) = match lot.kind {
                 LotKind::Park => (PARK_HALF_SIZE, PARK_HALF_SIZE),
+                LotKind::Plaza | LotKind::Parking => (0.0, 0.0),
                 LotKind::Building { half_x, half_z } => (half_x, half_z),
             };
             assert!(ROAD_SPACING * 0.5 - half_x >= 10.0);

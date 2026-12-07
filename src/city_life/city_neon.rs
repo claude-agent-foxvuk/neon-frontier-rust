@@ -30,6 +30,8 @@ fn city_neon_details() -> Vec<NeonDetail> {
                 crate::district_layout::lot_at_grid(grid_x, grid_z).expect("bounded city grid");
             let (half_x, half_z) = match lot.kind {
                 crate::district_layout::LotKind::Park => continue,
+                crate::district_layout::LotKind::Plaza
+                | crate::district_layout::LotKind::Parking => continue,
                 crate::district_layout::LotKind::Building { half_x, half_z } => (half_x, half_z),
             };
             let x = lot.center_x;
@@ -552,8 +554,18 @@ mod tests {
     #[test]
     fn every_building_gets_signs_and_only_downtown_gets_roof_strips() {
         let details = city_neon_details();
-        let buildings = 256 - crate::district_layout::PARK_GRIDS.len();
-        let downtown_buildings = 15;
+        let lots = crate::district_layout::city_lots();
+        let buildings = lots
+            .iter()
+            .filter(|lot| matches!(lot.kind, crate::district_layout::LotKind::Building { .. }))
+            .count();
+        let downtown_buildings = lots
+            .iter()
+            .filter(|lot| {
+                matches!(lot.kind, crate::district_layout::LotKind::Building { .. })
+                    && lot.district == crate::district_layout::District::Downtown
+            })
+            .count();
         assert_eq!(
             details.iter().filter(|detail| detail.sign).count(),
             buildings * 2
