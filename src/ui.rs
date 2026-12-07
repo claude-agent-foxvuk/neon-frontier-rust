@@ -564,11 +564,21 @@ static UI_FONTS: OnceLock<UiFonts> = OnceLock::new();
 
 impl UiFonts {
     /// Создаёт общий набор из встроенных шрифтов и делает его единственным
-    /// источником текста для `ui::font`.
+    /// источником текста для `ui::font`. Повторный вызов возвращает уже
+    /// установленный набор — идентичности шрифтов стабильны для всех текстов.
     pub fn install(fonts: &mut Assets<Font>) -> Self {
+        if let Some(existing) = UI_FONTS.get() {
+            return existing.clone();
+        }
         let ui_fonts = Self::new(fonts);
         let _ = UI_FONTS.set(ui_fonts.clone());
         ui_fonts
+    }
+
+    /// Шрифт для языка: единый набор с fallback (Latin + кириллица →
+    /// персидский арабский). Язык не меняет набор — квадратов не бывает.
+    pub fn font_for(&self, _lang: Language) -> FontSource {
+        self.source()
     }
 
     pub fn new(fonts: &mut Assets<Font>) -> Self {
@@ -788,6 +798,14 @@ impl Weapon {
             Weapon::Pistol => Weapon::Rifle,
             Weapon::Rifle => Weapon::Fists,
         }
+    }
+}
+
+/// Компактная строка оружия для HUD: название и боезапас, без подсказок.
+pub fn weapon_tag(lang: Language, weapon: Weapon, mag: u32) -> String {
+    match weapon {
+        Weapon::Fists => weapon.name(lang).to_string(),
+        weapon => format!("{} {}/{}", weapon.name(lang), mag, weapon.mag_size()),
     }
 }
 
@@ -1511,6 +1529,65 @@ mod tests {
             missing.is_empty(),
             "нет глифов в шрифтах: {}",
             missing.join(", ")
+        );
+    }
+
+    fn collect_font_ids(source: &FontSource, out: &mut Vec<bevy::asset::AssetId<Font>>) {
+        match source {
+            FontSource::Handle(handle) => out.push(handle.id()),
+            FontSource::List(list) => {
+                for source in list {
+                    collect_font_ids(source, out);
+                }
+            }
+            other => panic!("неожиданный источник шрифта в UI: {other:?}"),
+        }
+    }
+
+    #[test]
+    fn every_text_node_uses_the_shared_ui_fonts() {
+        use bevy::ecs::system::RunSystemOnce;
+        // Весь интерфейс строится после установки шрифтов — как в игре:
+        // ни один Text/TextSpan не может получить дефолтный шрифт Bevy
+        // без кириллицы и персидского (квадратики ▯▯▯ в HUD).
+        let mut world = bevy::ecs::world::World::new();
+        world.init_resource::<Assets<Font>>();
+        world.init_resource::<crate::menu::InterfaceState>();
+        world.insert_resource(crate::Game::default());
+        let ui_fonts = {
+            let mut fonts = world.resource_mut::<Assets<Font>>();
+            UiFonts::install(&mut fonts)
+        };
+        world
+            .run_system_once(crate::menu::setup_interface)
+            .expect("корни интерфейса спавнятся");
+        world
+            .run_system_once(crate::menu::build_interface)
+            .expect("HUD строится");
+        world
+            .run_system_once(crate::weapon_wheel::setup_wheel)
+            .expect("колесо оружия строится");
+        let allowed = [ui_fonts.primary.id(), ui_fonts.persian.id()];
+        let mut checked = 0usize;
+        let mut query = world.query::<&TextFont>();
+        for text_font in query.iter(&world) {
+            let mut ids = Vec::new();
+            collect_font_ids(&text_font.font, &mut ids);
+            assert!(!ids.is_empty(), "текст без шрифта из UiFonts");
+            for id in ids {
+                assert!(
+                    allowed.contains(&id),
+                    "текст использует шрифт вне UiFonts: {id:?}"
+                );
+            }
+            checked += 1;
+        }
+        assert!(checked > 20, "интерфейс не построился: {checked} текстов");
+        let mut spans = world.query::<&bevy::text::TextSpan>();
+        assert_eq!(
+            spans.iter(&world).count(),
+            0,
+            "TextSpan обязан наследовать шрифт UiFonts"
         );
     }
 }

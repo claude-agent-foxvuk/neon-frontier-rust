@@ -108,7 +108,7 @@ pub(crate) struct WheelHint;
 impl Plugin for WeaponWheelPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<WheelState>()
-            .add_systems(Startup, setup_wheel)
+            .add_systems(Startup, setup_wheel.after(crate::setup))
             .add_systems(Update, update_weapon_wheel);
     }
 }

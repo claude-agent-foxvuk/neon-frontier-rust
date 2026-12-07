@@ -63,7 +63,6 @@ pub(crate) enum HudSlot {
     Objective,
     Distance,
     Credits,
-    Health,
     WantedCaption,
     Clock,
     Mode,
@@ -117,7 +116,7 @@ pub struct InterfacePlugin;
 impl Plugin for InterfacePlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<InterfaceState>()
-            .add_systems(Startup, setup_interface)
+            .add_systems(Startup, setup_interface.after(crate::setup))
             .add_systems(
                 Update,
                 (
@@ -324,7 +323,7 @@ pub(crate) fn setup_interface(
     build_hud_tree(&mut commands, hud_root, game.settings.language);
 }
 
-fn build_hud_tree(commands: &mut Commands, root: Entity, lang: Language) {
+fn build_hud_tree(commands: &mut Commands, root: Entity, _lang: Language) {
     commands.entity(root).with_children(|screen| {
         screen
             .spawn(Node {
@@ -357,22 +356,18 @@ fn build_hud_tree(commands: &mut Commands, root: Entity, lang: Language) {
                     });
                     left.spawn(text_row("", 12.0, TEXT_SECONDARY))
                         .insert(HudSlot::Help);
-                    left.spawn(text_row("", 15.0, TEXT_PRIMARY))
-                        .insert(HudSlot::Credits);
-                    left.spawn(text_row("", 13.0, ACCENT_MAGENTA))
-                        .insert(HudSlot::Weapon);
+                    left.spawn(text_row("", 14.0, TEXT_SECONDARY))
+                        .insert(HudSlot::Distance);
                     left.spawn((
                         bar_track(),
-                        BackgroundColor(Color::srgba(0.10, 0.05, 0.07, 0.9)),
-                        BorderColor::all(Color::srgba(0.55, 0.30, 0.32, 0.45)),
+                        BackgroundColor(Color::srgba(0.05, 0.10, 0.17, 0.9)),
+                        BorderColor::all(Color::srgba(0.30, 0.48, 0.62, 0.4)),
                     ))
                     .with_children(|track| {
                         track
-                            .spawn(bar_fill(100.0, Color::srgb(0.24, 0.82, 0.45)))
-                            .insert(HudFill::Health);
+                            .spawn(bar_fill(0.0, ACCENT_AMBER))
+                            .insert(HudFill::Mission);
                     });
-                    left.spawn(text_row("", 13.0, TEXT_SECONDARY))
-                        .insert(HudSlot::Health);
                 });
 
                 top.spawn(Node {
@@ -435,10 +430,10 @@ fn build_hud_tree(commands: &mut Commands, root: Entity, lang: Language) {
                             for index in 0..ui::WANTED_LEVELS {
                                 stars.spawn((
                                     Node {
-                                        width: px(11.0),
-                                        height: px(11.0),
-                                        border_radius: BorderRadius::all(px(3.0)),
-                                        border: UiRect::all(px(1.5)),
+                                        width: px(15.0),
+                                        height: px(15.0),
+                                        border_radius: BorderRadius::all(px(4.0)),
+                                        border: UiRect::all(px(2.0)),
                                         ..default()
                                     },
                                     BorderColor::all(ACCENT_AMBER),
@@ -449,16 +444,10 @@ fn build_hud_tree(commands: &mut Commands, root: Entity, lang: Language) {
                         });
                     right
                         .spawn(text_row("", 12.0, TEXT_SECONDARY))
-                        .insert(HudSlot::WantedCaption);
-                    right
-                        .spawn(text_row("", 15.0, TEXT_PRIMARY))
                         .insert(HudSlot::Clock);
                     right
-                        .spawn(text_row("", 13.0, ACCENT_CYAN))
-                        .insert(HudSlot::Mode);
-                    right
-                        .spawn(text_row("", 12.0, ACCENT_MAGENTA))
-                        .insert(HudSlot::ShiftLock);
+                        .spawn(text_row("", 22.0, ACCENT_AMBER))
+                        .insert(HudSlot::Credits);
                 });
             });
 
@@ -471,20 +460,24 @@ fn build_hud_tree(commands: &mut Commands, root: Entity, lang: Language) {
                 ..default()
             })
             .with_children(|bottom| {
+                // Левый низ: тонкая полоска здоровья — чисто, без подписей.
                 bottom
                     .spawn((
                         Node {
-                            width: px(330.0),
-                            padding: UiRect::axes(px(14.0), px(10.0)),
+                            width: px(240.0),
+                            height: px(12.0),
+                            padding: UiRect::ZERO,
                             border: UiRect::all(px(1.0)),
-                            border_radius: BorderRadius::all(px(12.0)),
+                            border_radius: BorderRadius::all(px(6.0)),
                             ..default()
                         },
-                        BackgroundColor(Color::srgba(0.02, 0.05, 0.10, 0.72)),
-                        BorderColor::all(Color::srgba(0.22, 0.62, 0.86, 0.30)),
+                        BackgroundColor(Color::srgba(0.10, 0.05, 0.07, 0.75)),
+                        BorderColor::all(Color::srgba(0.55, 0.30, 0.32, 0.45)),
                     ))
-                    .with_children(|hint| {
-                        hint.spawn(text_row(t(lang, Message::HelpLine), 12.0, TEXT_SECONDARY));
+                    .with_children(|track| {
+                        track
+                            .spawn(bar_fill(100.0, Color::srgb(0.24, 0.82, 0.45)))
+                            .insert(HudFill::Health);
                     });
                 bottom
                     .spawn(Node {
@@ -526,6 +519,16 @@ fn build_hud_tree(commands: &mut Commands, root: Entity, lang: Language) {
                                             .insert(HudFill::Speed);
                                     });
                             });
+                        // Оружие, режим и Shift Lock — компактно у миникарты.
+                        center
+                            .spawn(text_row("", 13.0, ACCENT_CYAN))
+                            .insert(HudSlot::Weapon);
+                        center
+                            .spawn(text_row("", 12.0, TEXT_SECONDARY))
+                            .insert(HudSlot::Mode);
+                        center
+                            .spawn(text_row("", 11.0, ACCENT_MAGENTA))
+                            .insert(HudSlot::ShiftLock);
                     });
 
                 bottom
@@ -1050,6 +1053,15 @@ pub(crate) fn build_interface(
         }
     }
     let menu_visible = desired.is_some();
+    // Игровой HUD не виден под меню: подсказки иначе просвечивают сквозь
+    // паузу и выглядят дублями пунктов меню.
+    if let Some(hud) = state.hud_root {
+        commands.entity(hud).insert(if menu_visible {
+            Visibility::Hidden
+        } else {
+            Visibility::Visible
+        });
+    }
     if state.menu_visible != menu_visible {
         if let Some(root) = state.menu_root {
             commands.entity(root).insert(if menu_visible {
@@ -1264,7 +1276,6 @@ pub(crate) fn update_hud_panels(
             HudSlot::Objective => crate::missions::mission_title(lang, game.stage),
             HudSlot::Distance => ui::objective_distance(lang, distance),
             HudSlot::Credits => ui::credits_value(lang, game.credits),
-            HudSlot::Health => ui::health_caption(lang, probe.health),
             HudSlot::WantedCaption => ui::wanted_caption(lang, wanted.level).to_string(),
             HudSlot::Clock => {
                 format!(
@@ -1288,9 +1299,9 @@ pub(crate) fn update_hud_panels(
             HudSlot::Help => {
                 let plan = crate::missions::stage_plan(game.stage);
                 let def = crate::missions::mission_def(plan.mission_index);
+                // Компактная цель миссии с таймером — без простыни статусов.
                 format!(
-                    "{} • {} • {}",
-                    crate::missions::status_line(lang, game.stage),
+                    "{} · {}",
                     t(lang, def.brief),
                     t(lang, Message::EventTimeLeft)
                         .replace("{}", &format!("{:.0}", game.mission_timer.max(0.0)))
@@ -1303,7 +1314,7 @@ pub(crate) fn update_hud_panels(
                     String::new()
                 }
             }
-            HudSlot::Weapon => ui::weapon_line(lang, game.weapon, game.mag, game.reload > 0.0),
+            HudSlot::Weapon => ui::weapon_tag(lang, game.weapon, game.mag),
         };
         write_text(&mut text, value);
     }
