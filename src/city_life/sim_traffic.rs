@@ -99,6 +99,7 @@ pub(super) fn simulate_traffic(
     traffic_citizen_positions: &[Vec3],
     knock_events: &mut Vec<(usize, Vec3)>,
     car_bodies: &mut Vec<(Vec2, f32)>,
+    traffic_stuck: &mut Vec<f32>,
     traffic: &mut Query<
         (&mut Transform, &mut TrafficCar),
         (Without<Citizen>, Without<PolicePatrol>, Without<FootOfficer>),
@@ -108,8 +109,41 @@ pub(super) fn simulate_traffic(
         (Without<TrafficCar>, Without<PolicePatrol>, Without<FootOfficer>),
     >,
 ) {
+    traffic_stuck.resize(traffic.iter().count(), 0.0);
     for (index, (mut transform, mut car)) in traffic.iter_mut().enumerate() {
         car.stop_timer = (car.stop_timer - dt).max(0.0);
+        let was_moving = car.stop_timer <= 0.0 && car.speed.abs() > 0.1;
+        // Анти-дедлок: застрявшие машины сначала сдают назад к своей полосе,
+        // потом разворачиваются, а совсем глухие тихо уезжают из зоны
+        // видимости — их подхватит штатный ресайкл населения.
+        let stuck_seconds = traffic_stuck[index];
+        if stuck_seconds > 2.5 {
+            car.avoid_offset = 0.0;
+            car.stop_timer = 0.0;
+            if stuck_seconds < 4.0 {
+                // Шаг 1: назад и вправо, к своей полосе.
+                car.speed = -car.speed.abs() * 0.45;
+            } else if stuck_seconds < 6.0 {
+                // Шаг 2: вперёд с новым разъездом.
+                car.speed = car.speed.abs();
+            } else if stuck_seconds < 9.0 {
+                // Шаг 3: разворот по своей оси — путь разблокирован.
+                car.direction *= -1.0;
+                car.speed = car.speed.abs();
+                traffic_stuck[index] = 0.0;
+            } else {
+                // Шаг 4: тихий деспавн вне поля зрения игрока.
+                let away = (Vec2::new(transform.translation.x, transform.translation.z)
+                    - player_flat)
+                    .normalize_or_zero();
+                if away != Vec2::ZERO {
+                    transform.translation.x += away.x * 300.0;
+                    transform.translation.z += away.y * 300.0;
+                }
+                car.speed = car.speed.abs();
+                traffic_stuck[index] = 0.0;
+            }
+        }
         // Живой выбор маршрута: на перекрёстках машины иногда поворачивают,
         // вместо того чтобы ехать «по рельсам» до конца улицы.
         let here = Vec2::new(transform.translation.x, transform.translation.z);
@@ -194,6 +228,7 @@ pub(super) fn simulate_traffic(
             car.avoid_offset = 0.0;
         }
 
+        let mut moved_distance = 0.0_f32;
         if car.stop_timer <= 0.0 {
             let lateral_step = (car.avoid_offset - car.lane_offset)
                 .clamp(-car.speed.abs() * dt, car.speed.abs() * dt);
@@ -217,8 +252,19 @@ pub(super) fn simulate_traffic(
                     car.stop_timer = 0.2;
                 }
             }
+            moved_distance = candidate.distance(current);
             transform.translation.x = candidate.x;
             transform.translation.z = candidate.y;
+        }
+        // Счётчик застревания: машина хочет ехать, но стоит на месте.
+        if was_moving {
+            if moved_distance < 0.02 {
+                traffic_stuck[index] = (traffic_stuck[index] + dt).min(30.0);
+            } else {
+                traffic_stuck[index] = 0.0;
+            }
+        } else {
+            traffic_stuck[index] = 0.0;
         }
         // Кузов плавно доворачивается к направлению движения: никакой
         // «езды боком» после перестроений и мгновенных щелчков на 90°.

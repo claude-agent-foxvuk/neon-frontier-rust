@@ -20,7 +20,7 @@ pub(super) fn simulate_city_life(
     mut restore: ResMut<WorldRestore>,
     mut commands: Commands,
     mut search_memory: Option<ResMut<PoliceSearchMemory>>,
-    mut police_foot_state: Local<(Vec<(Vec2, f32)>, Vec<f32>)>,
+    mut police_foot_state: Local<(Vec<(Vec2, f32)>, Vec<f32>, Vec<f32>)>,
     mut traffic: Query<
         (&mut Transform, &mut TrafficCar),
         (
@@ -132,6 +132,7 @@ pub(super) fn simulate_city_life(
         &traffic_citizen_positions,
         &mut knock_events,
         &mut car_bodies,
+        &mut police_foot_state.2,
         &mut traffic,
         &citizens,
     );
@@ -149,7 +150,7 @@ pub(super) fn simulate_city_life(
         &mut citizens,
     );
 
-    let (patrol_history, exit_timers) = &mut *police_foot_state;
+    let (patrol_history, exit_timers, traffic_stuck) = &mut *police_foot_state;
     sim_police::simulate_police(
         dt,
         now,

@@ -236,6 +236,23 @@ pub fn music_loop() -> Vec<f32> {
     samples
 }
 
+/// Выстрел автомата: короткий резкий треск с низким ударом — своя очередь
+/// звучит иначе, чем одиночный пистолет.
+pub fn rifle_shot() -> Vec<f32> {
+    let len = (SAMPLE_RATE as f32 * 0.12) as usize;
+    let mut samples = vec![0.0_f32; len];
+    let mut noise = 0x2545_F491_u32;
+    for (i, sample) in samples.iter_mut().enumerate() {
+        let t = i as f32 / SAMPLE_RATE as f32;
+        noise = noise.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+        let white = (noise >> 16) as f32 / 32768.0 - 1.0;
+        let env = (-38.0 * t).exp();
+        let thump = (std::f32::consts::TAU * 105.0 * t).sin() * (-26.0 * t).exp();
+        *sample = (white * 0.32 * env + thump * 0.5) * 0.9;
+    }
+    samples
+}
+
 #[derive(Component, Clone, Copy)]
 pub enum AudioLoop {
     Music,
@@ -252,6 +269,7 @@ pub struct AudioCue {
     pub impact: bool,
     pub reward: bool,
     pub shot: bool,
+    pub shot_rifle: bool,
     pub reload: bool,
 }
 
@@ -263,6 +281,7 @@ pub struct GameAudio {
     pub impact: Handle<AudioSource>,
     pub reward: Handle<AudioSource>,
     pub shot: Handle<AudioSource>,
+    pub rifle: Handle<AudioSource>,
     pub reload: Handle<AudioSource>,
 }
 
@@ -294,6 +313,7 @@ fn setup_audio(mut commands: Commands, mut sources: ResMut<Assets<AudioSource>>)
         impact: load(impact()),
         reward: load(chime()),
         shot: load(gunshot()),
+        rifle: load(rifle_shot()),
         reload: load(reload_sound()),
     };
     commands.spawn((
@@ -344,6 +364,7 @@ fn play_audio_cues(
         (pending.impact, &audio.impact),
         (pending.reward, &audio.reward),
         (pending.shot, &audio.shot),
+        (pending.shot_rifle, &audio.rifle),
         (pending.reload, &audio.reload),
     ] {
         if play && game.settings.sound {
@@ -454,6 +475,7 @@ mod tests {
             ("impact", impact()),
             ("chime", chime()),
             ("gunshot", gunshot()),
+            ("rifle", rifle_shot()),
             ("reload", reload_sound()),
             ("siren", siren_loop()),
             ("engine", engine_loop()),

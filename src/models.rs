@@ -23,13 +23,14 @@ impl HumanMeshes {
     }
 }
 
-/// Стиль кузова: седан, маслкар или внедорожник — разные пропорции
-/// одного блочного конструктора.
+/// Стиль кузова: седан, маслкар, внедорожник или спортивное купе —
+/// разные пропорции одного блочного конструктора.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum CarStyle {
     Sedan,
     Muscle,
     Suv,
+    Sport,
 }
 
 impl CarStyle {
@@ -39,6 +40,7 @@ impl CarStyle {
             CarStyle::Sedan => 0.0,
             CarStyle::Muscle => -0.06,
             CarStyle::Suv => 0.22,
+            CarStyle::Sport => -0.14,
         }
     }
 
@@ -47,6 +49,7 @@ impl CarStyle {
             CarStyle::Sedan => 1.55,
             CarStyle::Muscle => 1.95,
             CarStyle::Suv => 1.45,
+            CarStyle::Sport => 1.75,
         }
     }
 
@@ -55,6 +58,7 @@ impl CarStyle {
             CarStyle::Sedan => 0.62,
             CarStyle::Muscle => 0.52,
             CarStyle::Suv => 0.86,
+            CarStyle::Sport => 0.44,
         }
     }
 }
@@ -277,6 +281,27 @@ pub fn spawn_car_body(
             Mesh3d(meshes.bumper.clone()),
             MeshMaterial3d(trim.clone()),
             Transform::from_xyz(0.0, ride + 0.02, z(axle)),
+        ));
+    }
+    if style == CarStyle::Sport {
+        // Антикрыло и неоновая подсветка днища — стартовая спортивная тачка.
+        for side in [-0.78_f32, 0.78] {
+            parent.spawn((
+                Mesh3d(meshes.bumper.clone()),
+                MeshMaterial3d(trim.clone()),
+                Transform::from_xyz(side, ride + 0.72, z(2.05))
+                    .with_scale(Vec3::new(0.12, 0.34, 0.12)),
+            ));
+        }
+        parent.spawn((
+            Mesh3d(meshes.bumper.clone()),
+            MeshMaterial3d(trim.clone()),
+            Transform::from_xyz(0.0, ride + 0.88, z(2.12)).with_scale(Vec3::new(2.0, 0.10, 0.5)),
+        ));
+        parent.spawn((
+            Mesh3d(meshes.bumper.clone()),
+            MeshMaterial3d(headlight.clone()),
+            Transform::from_xyz(0.0, ride - 0.12, 0.0).with_scale(Vec3::new(1.7, 0.06, 3.6)),
         ));
     }
 }

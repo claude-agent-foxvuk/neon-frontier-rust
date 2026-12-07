@@ -64,7 +64,6 @@ pub(crate) enum HudSlot {
     Distance,
     Credits,
     Health,
-    WantedStars,
     WantedCaption,
     Clock,
     Mode,
@@ -85,6 +84,10 @@ pub(crate) enum HudFill {
 
 #[derive(Component)]
 pub(crate) struct HudSpeedPanel;
+
+/// Бейдж звезды розыска — рисуется плашкой вместо глифа ★/☆.
+#[derive(Component, Clone, Copy)]
+pub(crate) struct HudWantedBadge(usize);
 
 #[derive(Component)]
 pub(crate) struct HudNoticePanel;
@@ -122,6 +125,7 @@ impl Plugin for InterfacePlugin {
                     build_interface,
                     style_menu,
                     update_hud_panels,
+                    update_speed_readout,
                     fade_overlay,
                     update_banner,
                 )
@@ -418,8 +422,27 @@ fn build_hud_tree(commands: &mut Commands, root: Entity, lang: Language) {
                 ))
                 .with_children(|right| {
                     right
-                        .spawn(text_row("", 22.0, ACCENT_AMBER))
-                        .insert(HudSlot::WantedStars);
+                        .spawn(Node {
+                            flex_direction: FlexDirection::Row,
+                            column_gap: px(4.0),
+                            ..default()
+                        })
+                        .with_children(|stars| {
+                            for index in 0..ui::WANTED_LEVELS {
+                                stars.spawn((
+                                    Node {
+                                        width: px(11.0),
+                                        height: px(11.0),
+                                        border_radius: BorderRadius::all(px(3.0)),
+                                        border: UiRect::all(px(1.5)),
+                                        ..default()
+                                    },
+                                    BorderColor::all(ACCENT_AMBER),
+                                    BackgroundColor(Color::NONE),
+                                    HudWantedBadge(index),
+                                ));
+                            }
+                        });
                     right
                         .spawn(text_row("", 12.0, TEXT_SECONDARY))
                         .insert(HudSlot::WantedCaption);
@@ -1142,6 +1165,30 @@ pub(crate) fn style_menu(
 #[derive(Component, Clone, Copy)]
 pub(crate) struct MenuTitleGlow(f32, f32, f32);
 
+/// Спидометр живёт на каждом кадре: скорость пишется сразу, без рывков
+/// 4-герцового троттлинга. Строка пишется только при изменении (write_text),
+/// глифы цифр уже в атласе — GPU-чёрновик не растёт.
+pub(crate) fn update_speed_readout(
+    game: Res<Game>,
+    mut slots: Query<(&HudSlot, &mut Text), (Without<MenuHintText>, Without<MenuNoticeText>)>,
+    mut fills: Query<(&HudFill, &mut Node), Without<MiniDot>>,
+) {
+    if !game.started {
+        return;
+    }
+    let lang = game.settings.language;
+    for (slot, mut text) in &mut slots {
+        if matches!(slot, HudSlot::Speed) {
+            write_text(&mut text, ui::speed_text(lang, game.speed));
+        }
+    }
+    for (fill, mut node) in &mut fills {
+        if matches!(fill, HudFill::Speed) {
+            write_width(&mut node, Val::Percent(ui::speed_fill(game.speed) * 100.0));
+        }
+    }
+}
+
 pub(crate) fn update_hud_panels(
     game: Res<Game>,
     wanted: Res<WantedState>,
@@ -1169,6 +1216,7 @@ pub(crate) fn update_hud_panels(
             Without<HudNoticePanel>,
         ),
     >,
+    mut badges: Query<(&HudWantedBadge, &mut BackgroundColor)>,
     mut dynamic_tick: Local<f32>,
     mut panel_tick: Local<f32>,
     real: Res<Time<Real>>,
@@ -1209,7 +1257,6 @@ pub(crate) fn update_hud_panels(
             HudSlot::Distance => ui::objective_distance(lang, distance),
             HudSlot::Credits => ui::credits_value(lang, game.credits),
             HudSlot::Health => ui::health_caption(lang, probe.health),
-            HudSlot::WantedStars => ui::wanted_stars(wanted.level),
             HudSlot::WantedCaption => ui::wanted_caption(lang, wanted.level).to_string(),
             HudSlot::Clock => {
                 format!(
@@ -1259,6 +1306,18 @@ pub(crate) fn update_hud_panels(
             HudFill::Speed => ui::speed_fill(game.speed) * 100.0,
         };
         write_width(&mut node, Val::Percent(percent));
+    }
+    // Звёзды розыска — UI-бейджи (встроенные шрифты не рисуют ★/☆).
+    let star_flags = ui::wanted_star_flags(wanted.level);
+    for (badge, mut background) in &mut badges {
+        let target = if star_flags[badge.0] {
+            BackgroundColor(ACCENT_AMBER)
+        } else {
+            BackgroundColor(Color::NONE)
+        };
+        if *background != target {
+            *background = target;
+        }
     }
     for (mut visibility, _) in &mut speed_panel {
         write_visibility(

@@ -7,7 +7,7 @@ use crate::i18n::{Language, Message, t};
 
 pub const GAME_TITLE: &str = "NEON FRONTIER";
 
-const WANTED_LEVELS: usize = 6;
+pub const WANTED_LEVELS: usize = 6;
 
 pub const ACCENT_CYAN: Color = Color::srgb(0.29, 0.86, 1.0);
 pub const ACCENT_MAGENTA: Color = Color::srgb(1.0, 0.32, 0.72);
@@ -649,9 +649,12 @@ pub fn health_caption(lang: Language, health: f32) -> String {
     format!("{} {value}%{status}", t(lang, Message::HudHealth))
 }
 
+/// Потолок скорости игрока, м/с (158 км/ч) — спортивная стартовая тачка.
+pub const MAX_CAR_SPEED: f32 = 44.0;
+
 pub fn speed_fill(speed: f32) -> f32 {
     if speed.is_finite() {
-        (speed.abs() / 24.0).clamp(0.0, 1.0)
+        (speed.abs() / MAX_CAR_SPEED).clamp(0.0, 1.0)
     } else {
         0.0
     }
@@ -674,11 +677,11 @@ pub fn speed_hint(lang: Language, driving: bool, speed: f32) -> &'static str {
     }
 }
 
-pub fn wanted_stars(level: u8) -> String {
+/// Звёзды розыска рисуются UI-бейджами (без глифов ★/☆, которых нет во
+/// встроенных шрифтах): true — залитая звезда, false — пустая.
+pub fn wanted_star_flags(level: u8) -> [bool; WANTED_LEVELS] {
     let level = (level as usize).min(WANTED_LEVELS);
-    let filled = "★".repeat(level);
-    let empty = "☆".repeat(WANTED_LEVELS - level);
-    format!("{filled}{empty}")
+    std::array::from_fn(|index| index < level)
 }
 
 pub fn wanted_caption(lang: Language, level: u8) -> &'static str {
@@ -739,22 +742,51 @@ pub enum Weapon {
     #[default]
     Fists,
     Pistol,
+    Rifle,
 }
 
 pub const WEAPON_MAG_SIZE: u32 = 12;
+pub const RIFLE_MAG_SIZE: u32 = 30;
 
 impl Weapon {
     pub fn name(self, lang: Language) -> &'static str {
         match self {
             Weapon::Fists => t(lang, Message::WeaponFists),
             Weapon::Pistol => t(lang, Message::WeaponPistol),
+            Weapon::Rifle => t(lang, Message::WeaponRifle),
+        }
+    }
+
+    pub fn mag_size(self) -> u32 {
+        match self {
+            Weapon::Fists => 0,
+            Weapon::Pistol => WEAPON_MAG_SIZE,
+            Weapon::Rifle => RIFLE_MAG_SIZE,
+        }
+    }
+
+    /// Скорострельность, сек/выстрел: автомат бьёт очередью.
+    pub fn fire_cooldown(self) -> f32 {
+        match self {
+            Weapon::Fists => 0.35,
+            Weapon::Pistol => 0.42,
+            Weapon::Rifle => 0.12,
+        }
+    }
+
+    pub fn reload_time(self) -> f32 {
+        match self {
+            Weapon::Fists => 0.0,
+            Weapon::Pistol => 1.25,
+            Weapon::Rifle => 1.8,
         }
     }
 
     pub fn next(self) -> Self {
         match self {
             Weapon::Fists => Weapon::Pistol,
-            Weapon::Pistol => Weapon::Fists,
+            Weapon::Pistol => Weapon::Rifle,
+            Weapon::Rifle => Weapon::Fists,
         }
     }
 }
@@ -766,7 +798,7 @@ pub fn weapon_line(lang: Language, weapon: Weapon, mag: u32, reloading: bool) ->
             weapon.name(lang),
             t(lang, Message::WeaponFistsHint)
         ),
-        Weapon::Pistol if reloading => format!(
+        Weapon::Pistol | Weapon::Rifle if reloading => format!(
             "{} • {}",
             weapon.name(lang),
             t(lang, Message::WeaponReloading)
@@ -776,14 +808,19 @@ pub fn weapon_line(lang: Language, weapon: Weapon, mag: u32, reloading: bool) ->
             weapon.name(lang),
             t(lang, Message::WeaponPistolHint)
         ),
+        Weapon::Rifle => format!(
+            "{} {mag}/{RIFLE_MAG_SIZE} • {}",
+            weapon.name(lang),
+            t(lang, Message::WeaponRifleHint)
+        ),
     }
 }
 
 pub const MINIMAP_SIZE: f32 = 176.0;
 const MINIMAP_X_MIN: f32 = -425.0;
 const MINIMAP_X_MAX: f32 = 425.0;
-const MINIMAP_Z_MIN: f32 = -425.0;
-const MINIMAP_Z_MAX: f32 = 660.0;
+const MINIMAP_Z_MIN: f32 = -690.0;
+const MINIMAP_Z_MAX: f32 = 780.0;
 const MINIMAP_ROAD_WIDTH: f32 = 11.0;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -796,6 +833,7 @@ pub enum MiniKind {
     Downtown,
     Industrial,
     Service,
+    Village,
 }
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -877,6 +915,8 @@ pub fn minimap_rects() -> Vec<MiniRect> {
     // Точки сервиса: автосервис и оружейный тайник.
     rects.push(mini_rect(112.0, -80.0, 128.0, -64.0, MiniKind::Service));
     rects.push(mini_rect(-80.0, 112.0, -64.0, 128.0, MiniKind::Service));
+    // Деревня / пригород южнее города.
+    rects.push(mini_rect(-220.0, -640.0, 220.0, -460.0, MiniKind::Village));
     rects.push(mini_rect(
         MINIMAP_X_MIN,
         crate::NORTH_BEACH_START,
@@ -897,6 +937,7 @@ pub fn minimap_rects() -> Vec<MiniRect> {
 pub fn minimap_rect_color(kind: MiniKind) -> Color {
     match kind {
         MiniKind::Ground => Color::srgba(0.05, 0.10, 0.16, 0.92),
+        MiniKind::Village => Color::srgb(0.62, 0.52, 0.32),
         MiniKind::Road => Color::srgba(0.32, 0.42, 0.52, 0.95),
         MiniKind::Park => Color::srgba(0.16, 0.42, 0.26, 0.95),
         MiniKind::Sand => Color::srgba(0.72, 0.58, 0.34, 0.95),
@@ -1115,15 +1156,18 @@ mod tests {
         assert_eq!(speed_text(ru(), 24.0), "86 км/ч");
         assert_eq!(speed_text(ru(), -10.0), "36 км/ч");
         assert_eq!(speed_text(ru(), 0.0), "0 км/ч");
-        assert!((speed_fill(12.0) - 0.5).abs() < 1.0e-5);
+        assert!((speed_fill(22.0) - 0.5).abs() < 1.0e-5);
         assert_eq!(speed_fill(90.0), 1.0);
     }
 
     #[test]
     fn wanted_meter_shows_six_stars_and_level_responses() {
-        assert_eq!(wanted_stars(0), "☆☆☆☆☆☆");
-        assert_eq!(wanted_stars(3), "★★★☆☆☆");
-        assert_eq!(wanted_stars(9), "★★★★★★");
+        assert_eq!(wanted_star_flags(0), [false; 6]);
+        assert_eq!(
+            wanted_star_flags(3),
+            [true, true, true, false, false, false]
+        );
+        assert_eq!(wanted_star_flags(9), [true; 6]);
         assert_eq!(wanted_caption(ru(), 0), "патрули не разыскивают игрока");
         assert!(wanted_caption(Language::Persian, 6).len() > 10);
     }
@@ -1335,8 +1379,11 @@ mod tests {
         assert!(pistol.contains("Пистолет 7/12") && pistol.contains("перезарядка"));
         let reloading = weapon_line(ru(), Weapon::Pistol, 0, true);
         assert!(reloading.contains("перезарядка…"));
+        let rifle = weapon_line(ru(), Weapon::Rifle, 30, false);
+        assert!(rifle.contains("Автомат 30/30") && rifle.contains("очередь"));
         assert_eq!(Weapon::Fists.next(), Weapon::Pistol);
-        assert_eq!(Weapon::Pistol.next(), Weapon::Fists);
+        assert_eq!(Weapon::Pistol.next(), Weapon::Rifle);
+        assert_eq!(Weapon::Rifle.next(), Weapon::Fists);
     }
 
     #[test]
@@ -1357,6 +1404,113 @@ mod tests {
         assert_eq!(
             menu_title(MenuScreen::Settings, Language::Persian),
             "تنظیمات"
+        );
+    }
+
+    /// Покрытие кодовых точек из cmap-таблиц TTF (форматы 4 и 12).
+    fn ttf_chars(data: &[u8]) -> std::collections::HashSet<u32> {
+        let u16_at = |o: usize| u16::from_be_bytes([data[o], data[o + 1]]) as usize;
+        let u32_at = |o: usize| {
+            u32::from_be_bytes([data[o], data[o + 1], data[o + 2], data[o + 3]]) as usize
+        };
+        let num_tables = u16_at(4);
+        let mut cmap_offset = 0usize;
+        for i in 0..num_tables {
+            let rec = 12 + i * 16;
+            if &data[rec..rec + 4] == b"cmap" {
+                cmap_offset = u32_at(rec + 8);
+            }
+        }
+        let mut chars = std::collections::HashSet::new();
+        let num_sub = u16_at(cmap_offset + 2);
+        for i in 0..num_sub {
+            let rec = cmap_offset + 4 + i * 8;
+            let sub = cmap_offset + u32_at(rec + 4);
+            match u16_at(sub) {
+                4 => {
+                    let seg_x2 = u16_at(sub + 6);
+                    let seg = seg_x2 / 2;
+                    let end = sub + 14;
+                    let start = end + seg_x2 + 2;
+                    let delta = start + seg_x2;
+                    let range_off = delta + seg_x2;
+                    for s in 0..seg {
+                        let end_c = u16_at(end + s * 2) as u32;
+                        let start_c = u16_at(start + s * 2) as u32;
+                        let id_delta = (u16_at(delta + s * 2) as u16 as i16) as i32;
+                        let id_ro = u16_at(range_off + s * 2);
+                        for c in start_c..=end_c.min(0xFFFE) {
+                            let glyph = if id_ro == 0 {
+                                ((c as i32 + id_delta) & 0xFFFF) as u32
+                            } else {
+                                let idx = range_off + s * 2 + id_ro + ((c - start_c) as usize) * 2;
+                                if idx + 1 >= data.len() {
+                                    continue;
+                                }
+                                let g = u16_at(idx) as u32;
+                                if g == 0 {
+                                    continue;
+                                }
+                                ((g as i32 + id_delta) & 0xFFFF) as u32
+                            };
+                            if glyph != 0 {
+                                chars.insert(c);
+                            }
+                        }
+                    }
+                }
+                12 => {
+                    let n_groups = u32_at(sub + 12);
+                    for g in 0..n_groups {
+                        let rec = sub + 16 + g * 12;
+                        let start_c = u32_at(rec) as u64;
+                        let end_c = (u32_at(rec + 4) as u64).min(0x10FFFF);
+                        for c in start_c..=end_c {
+                            chars.insert(c as u32);
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+        chars
+    }
+
+    #[test]
+    fn every_ui_string_uses_only_glyphs_from_the_bundled_fonts() {
+        // Ни одного пустого квадрата в интерфейсе: каждый символ каждой
+        // строки на всех трёх языках обязан быть в одном из двух шрифтов.
+        let primary = ttf_chars(include_bytes!("../assets/fonts/NotoSans-Regular.ttf"));
+        let persian = ttf_chars(include_bytes!("../assets/fonts/NotoSansArabic-Regular.ttf"));
+        assert!(primary.len() > 1000, "cmap основного шрифта не прочитан");
+        assert!(persian.len() > 100, "cmap персидского шрифта не прочитан");
+        let mut missing = Vec::new();
+        let mut check = |source: &str, text: &str| {
+            for ch in text.chars() {
+                if ch == '\n' || ch == '\r' {
+                    continue;
+                }
+                let c = ch as u32;
+                if !(primary.contains(&c) || persian.contains(&c)) {
+                    missing.push(format!("{source} '{ch}' U+{c:04X}"));
+                }
+            }
+        };
+        for language in Language::ALL {
+            for message in Message::ALL {
+                check(&format!("{language:?}/{message:?}"), language.t(message));
+            }
+            check(&format!("{language:?}/native"), language.native_name());
+            check(
+                &format!("{language:?}/credits"),
+                &credits_value(language, 7),
+            );
+        }
+        check("title", GAME_TITLE);
+        assert!(
+            missing.is_empty(),
+            "нет глифов в шрифтах: {}",
+            missing.join(", ")
         );
     }
 }

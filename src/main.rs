@@ -11,6 +11,7 @@ mod save;
 mod ui;
 mod updater;
 mod vehicle;
+mod weapon_wheel;
 mod world_gen;
 
 use vehicle::*;
@@ -33,11 +34,16 @@ use std::io;
 
 const WORLD_EDGE: f32 = district_layout::WORLD_EDGE;
 const NORTH_BEACH_START: f32 = district_layout::NORTH_BEACH_START;
-const NORTH_BEACH_WIDTH: f32 = 340.0 / 3.0;
+const NORTH_BEACH_WIDTH: f32 = 680.0 / 3.0;
 const NORTH_WATER_START: f32 = NORTH_BEACH_START + NORTH_BEACH_WIDTH;
 const CITY_GROUND_SIZE: f32 = 830.0;
 const NORTH_WATER_DEPTH: f32 = 120.0;
 const NORTH_WATER_FAR_EDGE: f32 = NORTH_WATER_START + NORTH_WATER_DEPTH;
+/// Дороги и разметка обрываются строго до пляжа: ни метра полотна на
+/// песке и тем более в воде.
+const ROAD_NORTH_LIMIT: f32 = NORTH_BEACH_START - 3.0;
+const ROAD_Z_CENTER: f32 = (ROAD_NORTH_LIMIT - CITY_GROUND_SIZE * 0.5) * 0.5;
+const ROAD_Z_SPAN: f32 = ROAD_NORTH_LIMIT + CITY_GROUND_SIZE * 0.5;
 const PLAYER_HEADLIGHT_LOCAL_Z: f32 = -2.02;
 const PLAYER_TAILLIGHT_LOCAL_Z: f32 = 2.02;
 const ROAD_SPACING: f32 = 48.0;
@@ -130,12 +136,14 @@ const SERVICE_STASH: Vec2 = Vec2::new(-72.0, 120.0);
 const SPRAY_PRICE: u32 = 250;
 const STASH_PRICE: u32 = 200;
 
-/// Трамплины на магистралях.
-const RAMP_SPOTS: [Vec2; 4] = [
+/// Трамплины на магистралях и дюнах пляжа.
+const RAMP_SPOTS: [Vec2; 6] = [
     Vec2::new(192.0, -96.0),
     Vec2::new(-192.0, 96.0),
     Vec2::new(96.0, 192.0),
     Vec2::new(-96.0, -192.0),
+    Vec2::new(60.0, 470.0),
+    Vec2::new(-140.0, 545.0),
 ];
 
 #[derive(Component)]
@@ -185,6 +193,7 @@ struct Game {
     shake: f32,
     mission_timer: f32,
     car_health: f32,
+    car_max_speed: f32,
     jump_t: f32,
     jump_duration: f32,
     jump_speed: f32,
@@ -235,6 +244,7 @@ impl Default for Game {
             shake: 0.0,
             mission_timer: 180.0,
             car_health: 100.0,
+            car_max_speed: ui::MAX_CAR_SPEED,
             jump_t: 0.0,
             jump_duration: 0.0,
             jump_speed: 0.0,
@@ -554,6 +564,7 @@ fn main() {
                 .after(controls),
         )
         .add_plugins(menu::InterfacePlugin)
+        .add_plugins(weapon_wheel::WeaponWheelPlugin)
         .add_systems(Startup, setup)
         .add_systems(
             Update,
@@ -765,7 +776,11 @@ fn setup(
         commands.spawn((
             Mesh3d(cube.clone()),
             MeshMaterial3d(asphalt.clone()),
-            Transform::from_xyz(c, 0.01, 0.0).with_scale(Vec3::new(11.0, 0.04, CITY_GROUND_SIZE)),
+            Transform::from_xyz(c, 0.01, ROAD_Z_CENTER).with_scale(Vec3::new(
+                11.0,
+                0.04,
+                ROAD_Z_SPAN,
+            )),
         ));
         commands.spawn((
             Mesh3d(cube.clone()),
@@ -776,6 +791,9 @@ fn setup(
         if n % 4 == 0 {
             for dash in -33..=33 {
                 let d = dash as f32 * 12.0;
+                if d > ROAD_NORTH_LIMIT {
+                    continue;
+                }
                 commands.spawn((
                     Mesh3d(cube.clone()),
                     MeshMaterial3d(stripe.clone()),
@@ -790,8 +808,8 @@ fn setup(
         }
     }
 
-    let sidewalk_mesh = meshes.add(Cuboid::new(CITY_GROUND_SIZE, 0.12, 1.8));
-    let side_curb_mesh = meshes.add(Cuboid::new(CITY_GROUND_SIZE, 0.18, 0.18));
+    let sidewalk_mesh = meshes.add(Cuboid::new(ROAD_Z_SPAN, 0.12, 1.8));
+    let side_curb_mesh = meshes.add(Cuboid::new(ROAD_Z_SPAN, 0.18, 0.18));
     let crosswalk_x_mesh = meshes.add(Cuboid::new(0.42, 0.035, 6.2));
     let crosswalk_z_mesh = meshes.add(Cuboid::new(6.2, 0.035, 0.42));
     for road in -8..=8 {
@@ -1039,6 +1057,7 @@ fn setup(
     }
 
     spawn_world_boundaries(&mut commands, &mut meshes, &mut materials);
+    spawn_village(&mut commands, &mut meshes, &mut materials);
 
     let human = models::HumanMeshes::new(&mut meshes);
     commands
@@ -1169,7 +1188,7 @@ fn setup(
                 taillight.clone(),
                 true,
                 1.0,
-                crate::models::CarStyle::Muscle,
+                crate::models::CarStyle::Sport,
             );
             for side in [-1.0_f32, 1.0] {
                 parent.spawn((
@@ -1290,6 +1309,7 @@ fn setup(
     }
 
     spawn_world_boundaries(&mut commands, &mut meshes, &mut materials);
+    spawn_village(&mut commands, &mut meshes, &mut materials);
 
     commands
         .spawn((
@@ -1796,6 +1816,7 @@ fn controls(
     update_flow: Res<updater::UpdateFlow>,
     bandit_status: Res<city_life::BanditStatus>,
     mut audio_cues: ResMut<audio::AudioCue>,
+    mut wheel_state: ResMut<weapon_wheel::WheelState>,
     mut game: ResMut<Game>,
 ) {
     if !game.started {
@@ -1820,7 +1841,7 @@ fn controls(
             attack_pressed = true;
         }
     }
-    if game.paused {
+    if game.paused || wheel_state.open {
         game.mouse_captured = false;
     }
     cursor_options.visible = !game.mouse_captured;
@@ -1829,6 +1850,12 @@ fn controls(
     } else {
         CursorGrabMode::None
     };
+    // Колесо оружия управляет паузой боя: замедление, курсор и выбор сектора.
+    if wheel_state.open {
+        game.player_moving = false;
+        game.player_running = false;
+        return;
+    }
 
     let dt = time.delta_secs().min(0.05);
     let mouse_delta = mouse_motion
@@ -1888,28 +1915,50 @@ fn controls(
             audio_cues.click = true;
         }
     }
-    if !game.driving && keys.just_pressed(KeyCode::Digit1) && game.weapon != ui::Weapon::Fists {
-        game.weapon = ui::Weapon::Fists;
-        audio_cues.click = true;
+    if !game.driving && keys.just_pressed(KeyCode::Digit1) {
+        weapon_wheel::equip_weapon(
+            &mut game,
+            &mut wheel_state,
+            ui::Weapon::Fists,
+            &mut audio_cues,
+        );
     }
-    if !game.driving && keys.just_pressed(KeyCode::Digit2) && game.weapon != ui::Weapon::Pistol {
-        game.weapon = ui::Weapon::Pistol;
-        audio_cues.click = true;
+    if !game.driving && keys.just_pressed(KeyCode::Digit2) {
+        weapon_wheel::equip_weapon(
+            &mut game,
+            &mut wheel_state,
+            ui::Weapon::Pistol,
+            &mut audio_cues,
+        );
+    }
+    if !game.driving && keys.just_pressed(KeyCode::Digit3) {
+        weapon_wheel::equip_weapon(
+            &mut game,
+            &mut wheel_state,
+            ui::Weapon::Rifle,
+            &mut audio_cues,
+        );
     }
     if !game.driving
-        && game.weapon == ui::Weapon::Pistol
         && game.reload <= 0.0
-        && game.mag < ui::WEAPON_MAG_SIZE
+        && game.mag < game.weapon.mag_size()
         && keys.just_pressed(KeyCode::KeyR)
     {
-        game.reload = 1.25;
+        game.reload = game.weapon.reload_time();
         audio_cues.reload = true;
     }
-    if !game.driving && game.fire_cooldown <= 0.0 && attack_pressed {
+    // Автомат стреляет очередью при зажатой ЛКМ, остальное оружие — по нажатию.
+    let attack_held = game.mouse_captured && mouse_buttons.pressed(MouseButton::Left);
+    let wants_fire = if game.weapon == ui::Weapon::Rifle {
+        attack_held
+    } else {
+        attack_pressed
+    };
+    if !game.driving && game.fire_cooldown <= 0.0 && wants_fire {
         match game.weapon {
             ui::Weapon::Fists => {
                 game.punch_cooldown = PUNCH_COOLDOWN;
-                game.fire_cooldown = 0.35;
+                game.fire_cooldown = ui::Weapon::Fists.fire_cooldown();
                 game.shake = 0.9;
                 audio_cues.punch = true;
                 probe.punch = true;
@@ -1917,15 +1966,30 @@ fn controls(
             ui::Weapon::Pistol => {
                 if game.reload <= 0.0 && game.mag > 0 {
                     game.mag -= 1;
-                    game.fire_cooldown = 0.42;
+                    game.fire_cooldown = ui::Weapon::Pistol.fire_cooldown();
                     game.shake = 0.55;
                     audio_cues.shot = true;
                     probe.shoot = true;
                     if game.mag == 0 {
-                        game.reload = 1.25;
+                        game.reload = ui::Weapon::Pistol.reload_time();
                     }
                 } else if game.mag == 0 && game.reload <= 0.0 {
-                    game.reload = 1.25;
+                    game.reload = ui::Weapon::Pistol.reload_time();
+                    audio_cues.reload = true;
+                }
+            }
+            ui::Weapon::Rifle => {
+                if game.reload <= 0.0 && game.mag > 0 {
+                    game.mag -= 1;
+                    game.fire_cooldown = ui::Weapon::Rifle.fire_cooldown();
+                    game.shake = 0.38;
+                    audio_cues.shot_rifle = true;
+                    probe.shoot = true;
+                    if game.mag == 0 {
+                        game.reload = ui::Weapon::Rifle.reload_time();
+                    }
+                } else if game.mag == 0 && game.reload <= 0.0 {
+                    game.reload = ui::Weapon::Rifle.reload_time();
                     audio_cues.reload = true;
                 }
             }
@@ -1976,9 +2040,9 @@ fn controls(
         let steer_input =
             vehicle_steering_input(keys.pressed(KeyCode::KeyA), keys.pressed(KeyCode::KeyD));
         game.braking = braking && game.speed > 0.2;
-        game.speed = vehicle_speed_step(game.speed, accelerating, braking, dt);
+        game.speed = vehicle_speed_step(game.speed, accelerating, braking, dt, game.car_max_speed);
         game.steering = vehicle_steering_step(game.steering, steer_input, dt);
-        let speed_ratio = (game.speed.abs() / 24.0).clamp(0.0, 1.0);
+        let speed_ratio = (game.speed.abs() / ui::MAX_CAR_SPEED).clamp(0.0, 1.0);
         // Ручной тормоз (Space) — управляемый занос: сцепление падает,
         // машина охотнее поворачивает и срывается в дрифт.
         let handbrake = keys.pressed(KeyCode::Space);
@@ -2394,7 +2458,7 @@ fn update_world(
     } else {
         game.camera_yaw
     };
-    let speed_ratio = (game.speed.abs() / 24.0).clamp(0.0, 1.0);
+    let speed_ratio = (game.speed.abs() / ui::MAX_CAR_SPEED).clamp(0.0, 1.0);
     // Пешком камера ближе к герою; за рулём отъезжает назад с ростом скорости.
     let radius = if menu_view {
         96.0
@@ -2680,8 +2744,8 @@ mod tests {
     #[test]
     fn camera_fov_widens_with_speed() {
         assert!((camera_fov(0.0) - 0.88).abs() < 1.0e-5);
-        assert!((camera_fov(24.0) - 1.04).abs() < 1.0e-5);
-        assert!(camera_fov(12.0) > camera_fov(0.0));
+        assert!((camera_fov(ui::MAX_CAR_SPEED) - 1.04).abs() < 1.0e-5);
+        assert!(camera_fov(22.0) > camera_fov(0.0));
     }
 
     #[test]

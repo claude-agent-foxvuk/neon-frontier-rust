@@ -144,13 +144,13 @@ impl Language {
             (Language::Persian, Message::SubtitleLanguage) => "زبان بازی را انتخاب کنید",
             (Language::English, Message::SubtitleLanguage) => "Choose the game language",
             (Language::Russian, Message::MenuNavHint) => {
-                "↑ ↓ — выбор • Enter — подтвердить • Esc — назад"
+                "Стрелки — выбор • Enter — подтвердить • Esc — назад"
             }
             (Language::Persian, Message::MenuNavHint) => {
-                "↑ ↓ — انتخاب • Enter — تأیید • Esc — بازگشت"
+                "کلیدهای جهت — انتخاب • Enter — تأیید • Esc — بازگشت"
             }
             (Language::English, Message::MenuNavHint) => {
-                "↑ ↓ — select • Enter — confirm • Esc — back"
+                "Arrows — select • Enter — confirm • Esc — back"
             }
             (Language::Russian, Message::CreditsLine) => "Сделано FoxVuk и Claude Opus 5.5",
             (Language::Persian, Message::CreditsLine) => "ساخته‌شده توسط FoxVuk و Claude Opus 5.5",
@@ -253,6 +253,12 @@ impl Language {
             (Language::Russian, Message::WeaponPistolHint) => "ЛКМ — выстрел • R — перезарядка",
             (Language::English, Message::WeaponPistolHint) => "LMB — fire • R — reload",
             (Language::Persian, Message::WeaponPistolHint) => "کلیک چپ — شلیک • R — بارگذاری",
+            (Language::Russian, Message::WeaponRifle) => "Автомат",
+            (Language::English, Message::WeaponRifle) => "Assault Rifle",
+            (Language::Persian, Message::WeaponRifle) => "مسلسل",
+            (Language::Russian, Message::WeaponRifleHint) => "ЛКМ — очередь • R — перезарядка",
+            (Language::English, Message::WeaponRifleHint) => "LMB — auto fire • R — reload",
+            (Language::Persian, Message::WeaponRifleHint) => "کلیک چپ — رگبار • R — بارگذاری",
             (Language::Russian, Message::MissionDeliveryName) => "Доставка груза",
             (Language::English, Message::MissionDeliveryName) => "Cargo Delivery",
             (Language::Persian, Message::MissionDeliveryName) => "تحمیل بار",
@@ -725,6 +731,8 @@ pub enum Message {
     WeaponReloading,
     WeaponFistsHint,
     WeaponPistolHint,
+    WeaponRifle,
+    WeaponRifleHint,
     ControlsBody,
     CreditsBody,
     NoticeSaved,
@@ -755,7 +763,7 @@ pub enum Message {
 
 impl Message {
     /// Полный список ключей — для тестов покрытия перевода.
-    pub const ALL: [Message; 129] = [
+    pub const ALL: [Message; 131] = [
         Message::MenuNewGame,
         Message::MenuLoadGame,
         Message::MenuSettings,
@@ -859,6 +867,8 @@ impl Message {
         Message::WeaponReloading,
         Message::WeaponFistsHint,
         Message::WeaponPistolHint,
+        Message::WeaponRifle,
+        Message::WeaponRifleHint,
         Message::ControlsBody,
         Message::CreditsBody,
         Message::NoticeSaved,

@@ -50,11 +50,22 @@ pub fn drift_yaw_boost(handbrake: bool) -> f32 {
     if handbrake { 1.45 } else { 1.0 }
 }
 
-pub fn vehicle_speed_step(speed: f32, accelerating: bool, braking: bool, dt: f32) -> f32 {
+pub fn vehicle_speed_step(
+    speed: f32,
+    accelerating: bool,
+    braking: bool,
+    dt: f32,
+    max_speed: f32,
+) -> f32 {
     let dt = dt.max(0.0);
     if dt == 0.0 {
         return speed;
     }
+    let max_speed = if max_speed.is_finite() && max_speed > 0.0 {
+        max_speed
+    } else {
+        crate::ui::MAX_CAR_SPEED
+    };
 
     if braking {
         if speed > 0.0 {
@@ -66,7 +77,11 @@ pub fn vehicle_speed_step(speed: f32, accelerating: bool, braking: bool, dt: f32
         if speed < 0.0 {
             (speed + 15.0 * dt).min(0.0)
         } else {
-            (speed + 9.0 * dt).min(24.0)
+            // Реалистичная тяга: уверенный разгон с места, затухающий
+            // к своему потолку скорости — как у настоящей машины.
+            let ratio = (speed / max_speed).clamp(0.0, 1.0);
+            let accel = 8.4 - 5.2 * ratio;
+            (speed + accel * dt).min(max_speed)
         }
     } else {
         let rolling_and_aero_drag = (0.35 + speed.abs() * 0.025) * dt;
@@ -154,34 +169,48 @@ mod tests {
 
     #[test]
     fn braking_reaches_zero_before_reverse() {
-        let moving = vehicle_speed_step(12.0, false, true, 0.25);
+        let moving = vehicle_speed_step(12.0, false, true, 0.25, crate::ui::MAX_CAR_SPEED);
         assert!(moving < 12.0 && moving > 0.0);
-        let stopped = vehicle_speed_step(moving, false, true, 1.0);
+        let stopped = vehicle_speed_step(moving, false, true, 1.0, crate::ui::MAX_CAR_SPEED);
         assert_eq!(stopped, 0.0);
-        let reversing = vehicle_speed_step(stopped, false, true, 0.1);
+        let reversing = vehicle_speed_step(stopped, false, true, 0.1, crate::ui::MAX_CAR_SPEED);
         assert!(reversing < 0.0);
     }
 
     #[test]
     fn throttle_change_from_reverse_brakes_before_accelerating_forward() {
-        let first = vehicle_speed_step(-8.0, true, false, 0.25);
+        let first = vehicle_speed_step(-8.0, true, false, 0.25, crate::ui::MAX_CAR_SPEED);
         assert!(first < 0.0);
-        let at_rest = vehicle_speed_step(first, true, false, 1.0);
+        let at_rest = vehicle_speed_step(first, true, false, 1.0, crate::ui::MAX_CAR_SPEED);
         assert_eq!(at_rest, 0.0);
-        let forward = vehicle_speed_step(at_rest, true, false, 0.1);
+        let forward = vehicle_speed_step(at_rest, true, false, 0.1, crate::ui::MAX_CAR_SPEED);
         assert!(forward > 0.0);
     }
 
     #[test]
     fn coasting_keeps_momentum_then_settles_without_reversing() {
-        let first = vehicle_speed_step(20.0, false, false, 0.1);
+        let first = vehicle_speed_step(20.0, false, false, 0.1, crate::ui::MAX_CAR_SPEED);
         assert!(first < 20.0 && first > 0.0);
         let mut speed = 1.0;
         for _ in 0..300 {
-            speed = vehicle_speed_step(speed, false, false, 0.05);
+            speed = vehicle_speed_step(speed, false, false, 0.05, crate::ui::MAX_CAR_SPEED);
             assert!(speed >= 0.0);
         }
         assert_eq!(speed, 0.0);
+    }
+
+    #[test]
+    fn speed_reaches_its_ceiling_and_never_exceeds_it() {
+        let mut speed = 0.0;
+        for _ in 0..2000 {
+            speed = vehicle_speed_step(speed, true, false, 0.05, 44.0);
+        }
+        assert!((speed - 44.0).abs() < 1.0e-3);
+        let mut turbo = 0.0;
+        for _ in 0..400 {
+            turbo = vehicle_speed_step(turbo, true, false, 0.05, 44.0);
+            assert!(turbo <= 44.0 + 1.0e-4);
+        }
     }
 
     #[test]

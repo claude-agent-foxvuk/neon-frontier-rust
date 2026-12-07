@@ -49,7 +49,7 @@ pub fn spawn_world_boundaries(
         commands.spawn((
             Mesh3d(rail_mesh.clone()),
             MeshMaterial3d(metal.clone()),
-            Transform::from_xyz(0.0, height, -WORLD_EDGE).with_scale(Vec3::new(
+            Transform::from_xyz(0.0, height, -VILLAGE_SOUTH_EDGE).with_scale(Vec3::new(
                 CITY_GROUND_SIZE,
                 1.0,
                 1.4,
@@ -61,9 +61,86 @@ pub fn spawn_world_boundaries(
         commands.spawn((
             Mesh3d(post_mesh.clone()),
             MeshMaterial3d(metal.clone()),
-            Transform::from_xyz(x, 0.55, -WORLD_EDGE),
+            Transform::from_xyz(x, 0.55, -VILLAGE_SOUTH_EDGE),
         ));
         x += 16.0;
+    }
+}
+
+/// Южная граница мира расширена деревней: игрок уходит в пригород за
+/// прежнюю кромку города.
+pub const VILLAGE_SOUTH_EDGE: f32 = WORLD_EDGE + 250.0;
+
+/// Деревня / пригород: грунтовая дорога, дома с крышами, сараи и заборы
+/// вдоль просёлка — светлый контраст неоновому центру.
+pub fn spawn_village(
+    commands: &mut Commands,
+    meshes: &mut Assets<Mesh>,
+    materials: &mut Assets<StandardMaterial>,
+) {
+    let dirt = materials.add(StandardMaterial {
+        base_color: Color::srgb(0.42, 0.32, 0.20),
+        perceptual_roughness: 1.0,
+        ..default()
+    });
+    let wall = materials.add(StandardMaterial {
+        base_color: Color::srgb(0.86, 0.79, 0.62),
+        perceptual_roughness: 0.95,
+        ..default()
+    });
+    let roof = materials.add(StandardMaterial {
+        base_color: Color::srgb(0.55, 0.19, 0.14),
+        perceptual_roughness: 0.85,
+        ..default()
+    });
+    let wood = materials.add(StandardMaterial {
+        base_color: Color::srgb(0.48, 0.34, 0.20),
+        perceptual_roughness: 0.95,
+        ..default()
+    });
+    let ground = meshes.add(Cuboid::new(430.0, 0.08, 240.0));
+    commands.spawn((
+        Mesh3d(ground),
+        MeshMaterial3d(dirt.clone()),
+        Transform::from_xyz(0.0, -0.32, -(WORLD_EDGE + 125.0)),
+    ));
+    let road = meshes.add(Cuboid::new(430.0, 0.06, 7.0));
+    commands.spawn((
+        Mesh3d(road),
+        MeshMaterial3d(wood.clone()),
+        Transform::from_xyz(0.0, -0.12, -(WORLD_EDGE + 125.0)),
+    ));
+    let hut = meshes.add(Cuboid::new(7.0, 3.0, 6.0));
+    let roof_mesh = meshes.add(Cuboid::new(8.0, 0.55, 7.0));
+    let barn = meshes.add(Cuboid::new(11.0, 4.2, 8.0));
+    let fence_post = meshes.add(Cuboid::new(0.16, 1.1, 0.16));
+    for index in 0..5_i32 {
+        let x = -140.0 + index as f32 * 70.0;
+        let z = -(WORLD_EDGE + 92.0) - (index % 2) as f32 * 30.0;
+        commands.spawn((
+            Mesh3d(hut.clone()),
+            MeshMaterial3d(wall.clone()),
+            Transform::from_xyz(x, 1.2, z),
+        ));
+        commands.spawn((
+            Mesh3d(roof_mesh.clone()),
+            MeshMaterial3d(roof.clone()),
+            Transform::from_xyz(x, 2.95, z),
+        ));
+    }
+    for x in [-95.0_f32, 105.0] {
+        commands.spawn((
+            Mesh3d(barn.clone()),
+            MeshMaterial3d(wood.clone()),
+            Transform::from_xyz(x, 1.8, -(WORLD_EDGE + 185.0)),
+        ));
+    }
+    for post in -21..=21 {
+        commands.spawn((
+            Mesh3d(fence_post.clone()),
+            MeshMaterial3d(wood.clone()),
+            Transform::from_xyz(post as f32 * 10.0, 0.25, -(WORLD_EDGE + 108.0)),
+        ));
     }
 }
 
@@ -86,7 +163,7 @@ pub fn collides(pos: Vec2, radius: f32, buildings: &[Vec2]) -> bool {
     if !pos.is_finite()
         || !radius.is_finite()
         || pos.x.abs() + radius > WORLD_EDGE
-        || pos.y - radius < -WORLD_EDGE
+        || pos.y - radius < -VILLAGE_SOUTH_EDGE
         || pos.y + radius > NORTH_WATER_START
     {
         return true;
@@ -115,7 +192,7 @@ pub fn collides_vehicle(pos: Vec2, yaw: f32, buildings: &[Vec2]) -> bool {
     let extent_z =
         physics::VEHICLE_HALF_LENGTH * sin_yaw.abs() + physics::VEHICLE_HALF_WIDTH * cos_yaw.abs();
     if pos.x.abs() + extent_x > WORLD_EDGE
-        || pos.y - extent_z < -WORLD_EDGE
+        || pos.y - extent_z < -VILLAGE_SOUTH_EDGE
         || pos.y + extent_z > NORTH_WATER_START
     {
         return true;
@@ -227,7 +304,9 @@ mod tests {
     #[test]
     fn world_boundary_blocks_escape_except_through_the_north_coast() {
         assert!(collides(Vec2::new(WORLD_EDGE, 0.0), 1.0, &[]));
-        assert!(collides(Vec2::new(0.0, -WORLD_EDGE), 1.0, &[]));
+        assert!(collides(Vec2::new(0.0, -VILLAGE_SOUTH_EDGE), 1.0, &[]));
+        // Деревня открыта для игрока южнее прежней кромки города.
+        assert!(!collides(Vec2::new(0.0, -(WORLD_EDGE + 120.0)), 1.0, &[]));
         assert!(collides(Vec2::new(0.0, NORTH_WATER_FAR_EDGE), 1.0, &[]));
         assert!(!collides(Vec2::new(0.0, WORLD_EDGE), 1.0, &[]));
         assert!(!collides(Vec2::new(0.0, 0.0), 1.0, &[]));
@@ -273,8 +352,8 @@ mod tests {
     }
 
     #[test]
-    fn beach_is_one_third_of_its_previous_width() {
-        assert!((NORTH_BEACH_WIDTH - 340.0 / 3.0).abs() < 1.0e-3);
+    fn beach_is_twice_as_wide_as_the_original_strip() {
+        assert!((NORTH_BEACH_WIDTH - 680.0 / 3.0).abs() < 1.0e-3);
         assert!((NORTH_WATER_START - NORTH_BEACH_START - NORTH_BEACH_WIDTH).abs() < 1.0e-3);
     }
 

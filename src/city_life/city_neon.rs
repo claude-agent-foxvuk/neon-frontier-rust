@@ -324,6 +324,69 @@ fn spawn_north_coast(
         Transform::from_xyz(0.0, 0.04, NORTH_WATER_START + NORTH_WATER_DEPTH * 0.5),
     ));
 
+    // Удвоенный пляж наполнен жизнью: шезлонги с зонтами, вышки
+    // спасателей и деревянный пирс, уходящий в воду.
+    let lounger = meshes.add(Cuboid::new(1.9, 0.28, 0.8));
+    let umbrella_pole = meshes.add(Cuboid::new(0.12, 2.2, 0.12));
+    let umbrella_top = meshes.add(Cuboid::new(2.6, 0.14, 2.6));
+    let tower_leg = meshes.add(Cuboid::new(0.18, 3.0, 0.18));
+    let cabin = meshes.add(Cuboid::new(2.4, 1.6, 2.0));
+    let plank = meshes.add(Cuboid::new(2.2, 0.16, 3.2));
+    let hot = materials.add(StandardMaterial {
+        base_color: Color::srgb(0.96, 0.32, 0.34),
+        perceptual_roughness: 0.7,
+        ..default()
+    });
+    let cool = materials.add(StandardMaterial {
+        base_color: Color::srgb(0.26, 0.55, 0.86),
+        perceptual_roughness: 0.7,
+        ..default()
+    });
+    let wood = materials.add(StandardMaterial {
+        base_color: Color::srgb(0.55, 0.38, 0.22),
+        perceptual_roughness: 0.9,
+        ..default()
+    });
+    for (index, z) in [455.0_f32, 480.0, 505.0, 530.0].into_iter().enumerate() {
+        let x = -150.0 + index as f32 * 95.0;
+        commands.spawn((
+            Mesh3d(lounger.clone()),
+            MeshMaterial3d(hot.clone()),
+            Transform::from_xyz(x, 0.16, z),
+        ));
+        commands.spawn((
+            Mesh3d(umbrella_pole.clone()),
+            MeshMaterial3d(wood.clone()),
+            Transform::from_xyz(x + 2.6, 1.15, z),
+        ));
+        commands.spawn((
+            Mesh3d(umbrella_top.clone()),
+            MeshMaterial3d(cool.clone()),
+            Transform::from_xyz(x + 2.6, 2.3, z),
+        ));
+    }
+    for x in [-210.0_f32, 210.0] {
+        for (dx, dz) in [(-0.9_f32, -0.8), (0.9, -0.8), (-0.9, 0.8), (0.9, 0.8)] {
+            commands.spawn((
+                Mesh3d(tower_leg.clone()),
+                MeshMaterial3d(wood.clone()),
+                Transform::from_xyz(x + dx, 1.5, 470.0 + dz),
+            ));
+        }
+        commands.spawn((
+            Mesh3d(cabin.clone()),
+            MeshMaterial3d(hot.clone()),
+            Transform::from_xyz(x, 3.7, 470.0),
+        ));
+    }
+    for step in 0..9 {
+        commands.spawn((
+            Mesh3d(plank.clone()),
+            MeshMaterial3d(wood.clone()),
+            Transform::from_xyz(120.0, 0.2, NORTH_WATER_START - 4.0 + step as f32 * 3.1),
+        ));
+    }
+
     let nature = crate::models::NatureMeshes::new(meshes);
     let trunk_mesh = meshes.add(ConicalFrustum {
         radius_top: 0.13,
@@ -575,7 +638,7 @@ mod tests {
         let sidewalk_outer_edge = 391.2;
         assert!(building_edge < NORTH_BEACH_START);
         assert!(sidewalk_outer_edge < NORTH_BEACH_START);
-        assert!((NORTH_WATER_START - NORTH_BEACH_START - 340.0 / 3.0).abs() < 1.0e-3);
+        assert!((NORTH_WATER_START - NORTH_BEACH_START - 680.0 / 3.0).abs() < 1.0e-3);
         assert_eq!(crate::NORTH_WATER_DEPTH, 120.0);
         assert!(NORTH_WATER_START < crate::NORTH_WATER_FAR_EDGE);
         assert!(NORTH_WATER_START + NORTH_WATER_DEPTH >= crate::NORTH_WATER_FAR_EDGE);
