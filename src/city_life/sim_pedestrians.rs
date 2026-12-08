@@ -1,5 +1,21 @@
 use super::*;
 
+/// Радиус преследования и удара агрессивного жителя.
+const AGGRESSIVE_CHASE_RANGE: f32 = 14.0;
+const AGGRESSIVE_PUNCH_RANGE: f32 = 1.9;
+const AGGRESSIVE_PUNCH_DAMAGE: f32 = 6.0;
+
+/// Агрессивный житель (детерминированно ~четверть): вступает в драку
+/// с игроком, а не убегает в панике.
+pub(super) fn citizen_is_aggressive(phase: f32) -> bool {
+    ((phase * 100.0) as i32).rem_euclid(4) == 0
+}
+
+/// Пульсирующая перезарядка удара — своя фаза у каждого жителя.
+pub(super) fn citizen_strike_ready(phase: f32, now: f32) -> bool {
+    (now * 0.8 + phase * 3.1).sin() > 0.93
+}
+
 pub(super) fn simulate_pedestrians(
     dt: f32,
     now: f32,
@@ -11,6 +27,7 @@ pub(super) fn simulate_pedestrians(
     shooting: bool,
     in_vehicle: bool,
     knock_events: &[(usize, Vec3)],
+    player_probe: &mut PlayerProbe,
     citizens: &mut Query<
         (&mut Transform, &mut Citizen),
         (Without<TrafficCar>, Without<PolicePatrol>, Without<FootOfficer>),
@@ -39,7 +56,7 @@ pub(super) fn simulate_pedestrians(
         if citizen.dead {
             continue;
         }
-        let phase = now * citizen.speed + citizen.phase;
+        let _phase = now * citizen.speed + citizen.phase;
         let offset = citizen_offset(now, citizen.phase, citizen.speed, citizen.range);
         let ahead = citizen_offset(
             now + 0.08,
@@ -119,6 +136,25 @@ pub(super) fn simulate_pedestrians(
             citizen.knocked = KNOCK_SECONDS;
             citizen.knock_velocity = impact_velocity;
         }
+        // Агрессивные жители идут на игрока и отвечают в ближнем бою.
+        let player_distance = current.distance(player);
+        if citizen_is_aggressive(citizen.phase)
+            && !citizen.dead
+            && !in_vehicle
+            && player_distance < AGGRESSIVE_CHASE_RANGE
+        {
+            let toward = (Vec2::new(player.x, player.z) - Vec2::new(current.x, current.z))
+                .normalize_or_zero();
+            let step =
+                (citizen.speed * 1.6 * dt).min((player_distance - AGGRESSIVE_PUNCH_RANGE).max(0.0));
+            citizen.origin += Vec3::new(toward.x * step, 0.0, toward.y * step);
+            if player_distance < AGGRESSIVE_PUNCH_RANGE + 0.4
+                && citizen_strike_ready(citizen.phase, now)
+            {
+                damage_player(player_probe, AGGRESSIVE_PUNCH_DAMAGE);
+                player_incident = true;
+            }
+        }
         if citizen.knocked > 0.0 {
             let mut displacement = citizen.displacement;
             let mut velocity = citizen.knock_velocity;
@@ -141,4 +177,35 @@ pub(super) fn simulate_pedestrians(
             path_rotation * Quat::from_rotation_x(-std::f32::consts::FRAC_PI_2 * fallen);
     }
     player_incident
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn aggressive_citizens_are_a_stable_quarter_of_the_crowd() {
+        let aggressive = (0..400)
+            .filter(|i| citizen_is_aggressive(*i as f32 * 0.37))
+            .count();
+        assert!(
+            aggressive > 60 && aggressive < 140,
+            "доля агрессивных: {aggressive}"
+        );
+        assert_eq!(
+            citizen_is_aggressive(0.37),
+            citizen_is_aggressive(0.37),
+        );
+    }
+
+    #[test]
+    fn strikes_repeat_with_a_cooldown() {
+        let mut strikes = 0;
+        for step in 0..300 {
+            if citizen_strike_ready(1.23, step as f32 * 0.05) {
+                strikes += 1;
+            }
+        }
+        assert!(strikes > 3 && strikes < 40, "ударов за 15 сек: {strikes}");
+    }
 }

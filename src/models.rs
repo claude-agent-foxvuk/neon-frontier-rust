@@ -68,7 +68,6 @@ impl CarStyle {
 pub struct CarMeshes {
     pub lower: Handle<Mesh>,
     pub hood: Handle<Mesh>,
-    pub trunk: Handle<Mesh>,
     pub cabin: Handle<Mesh>,
     pub roof: Handle<Mesh>,
     pub windshield: Handle<Mesh>,
@@ -78,6 +77,7 @@ pub struct CarMeshes {
     pub hubcap: Handle<Mesh>,
     pub bumper: Handle<Mesh>,
     pub grille: Handle<Mesh>,
+    pub trunk: Handle<Mesh>,
     pub headlight: Handle<Mesh>,
     pub taillight: Handle<Mesh>,
     pub mirror: Handle<Mesh>,
@@ -112,12 +112,8 @@ impl CarMeshes {
 }
 
 pub struct NatureMeshes {
-    pub trunk: Handle<Mesh>,
-    pub canopy: Handle<Mesh>,
-    pub canopy_small: Handle<Mesh>,
     pub frond: Handle<Mesh>,
     pub coconut: Handle<Mesh>,
-    pub rock: Handle<Mesh>,
     pub pole: Handle<Mesh>,
     pub arm: Handle<Mesh>,
     pub lamp_head: Handle<Mesh>,
@@ -127,12 +123,8 @@ pub struct NatureMeshes {
 impl NatureMeshes {
     pub fn new(meshes: &mut Assets<Mesh>) -> Self {
         Self {
-            trunk: meshes.add(Cylinder::new(0.17, 1.0)),
-            canopy: meshes.add(Sphere::new(1.05)),
-            canopy_small: meshes.add(Sphere::new(0.78)),
             frond: meshes.add(Capsule3d::new(0.17, 0.95)),
             coconut: meshes.add(Sphere::new(0.16)),
-            rock: meshes.add(Sphere::new(1.0)),
             pole: meshes.add(Cylinder::new(0.09, 1.0)),
             arm: meshes.add(Capsule3d::new(0.055, 0.42)),
             lamp_head: meshes.add(ConicalFrustum {

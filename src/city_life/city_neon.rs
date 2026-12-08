@@ -1,7 +1,5 @@
 use bevy::prelude::*;
 
-const ROAD_SPACING: f32 = 48.0;
-const BUILDING_HALF: f32 = 14.0;
 const PARK_TILE_SIZE: f32 = 4.2;
 const PARK_CORNER_OFFSET: f32 = 7.75;
 const PARK_PATH_WIDTH: f32 = 0.34;
@@ -21,6 +19,9 @@ struct NeonDetail {
     sign: bool,
     length: f32,
 }
+
+#[cfg(test)]
+const BUILDING_HALF: f32 = 14.0;
 
 fn city_neon_details() -> Vec<NeonDetail> {
     let mut details = Vec::with_capacity(640);

@@ -102,7 +102,7 @@ pub(super) fn vehicle_city_collision(position: Vec2, yaw: f32) -> bool {
 }
 
 fn district_obstacle_overlap(body: &Body) -> bool {
-    (-4_i32..=3).any(|x| (-4_i32..=3).any(|z| {
+    (crate::district_layout::GRID_MIN..=crate::district_layout::GRID_MAX).any(|x| (crate::district_layout::GRID_MIN..=crate::district_layout::GRID_MAX).any(|z| {
         let lot = crate::district_layout::lot_at_grid(x, z).expect("bounded city grid");
         match lot.kind {
             crate::district_layout::LotKind::Park
@@ -117,7 +117,7 @@ fn district_obstacle_overlap(body: &Body) -> bool {
 }
 
 fn building_contains(position: Vec2) -> bool {
-    (-4_i32..=3).any(|x| (-4_i32..=3).any(|z| {
+    (crate::district_layout::GRID_MIN..=crate::district_layout::GRID_MAX).any(|x| (crate::district_layout::GRID_MIN..=crate::district_layout::GRID_MAX).any(|z| {
         let lot = crate::district_layout::lot_at_grid(x, z).expect("bounded city grid");
         match lot.kind {
             crate::district_layout::LotKind::Park
@@ -176,6 +176,7 @@ pub(super) fn traffic_obstacle_ahead(
         })
 }
 
+#[cfg(test)]
 pub(super) fn traffic_obstacle_ahead_with_bodies(
     baseline: Vec2,
     forward: Vec2,
@@ -247,37 +248,6 @@ pub(super) fn traffic_obstacle_ahead_with_player_forward(
             // a later car yields to an earlier one, so simultaneous arrivals cannot all wait.
             !(other > car_index && conflicting_approach)
         })
-}
-
-pub(super) fn choose_safe_traffic_offset(
-    current: Vec2,
-    baseline: Vec2,
-    side: Vec2,
-    road_center: f32,
-    road_half_width: f32,
-    mut blocked: impl FnMut(Vec2) -> bool,
-) -> Option<f32> {
-    let forward = Vec2::new(side.y, -side.x);
-    let vehicle_yaw = forward.y.atan2(forward.x);
-    let passing_offset = CAR_PASSING_OFFSET.min(
-        (road_half_width - crate::physics::VEHICLE_HALF_WIDTH - 0.05).max(0.0),
-    );
-    for direction in [1.0, -1.0] {
-        let offset = direction * passing_offset;
-        let target = baseline + side * offset;
-        if (target.dot(side) - road_center).abs() + crate::physics::VEHICLE_HALF_WIDTH
-            > road_half_width
-        {
-            continue;
-        }
-        let candidate = crate::physics::move_with_slide(current, target - current, |point| {
-            vehicle_city_collision(point, vehicle_yaw) || blocked(point)
-        });
-        if candidate.distance(target) < 0.05 {
-            return Some(offset);
-        }
-    }
-    None
 }
 
 #[cfg(test)]
@@ -475,34 +445,6 @@ mod oriented_traffic_tests {
         assert!(vehicle_city_collision(Vec2::new(f32::NAN, 0.0), 0.0));
         assert!(vehicle_city_collision(Vec2::new(CITY_LIMIT - 1.0, 0.0), 0.0));
         assert!(!vehicle_city_collision(Vec2::ZERO, 0.0));
-    }
-
-    #[test]
-    fn offset_planning_uses_vehicle_width_to_fit_a_centered_road() {
-        let selected = choose_safe_traffic_offset(
-            Vec2::ZERO,
-            Vec2::ZERO,
-            Vec2::Y,
-            0.0,
-            ROAD_HALF_WIDTH,
-            |_| false,
-        )
-        .expect("the vehicle footprint fits inside one side of the road");
-
-        assert!((selected.abs() - (ROAD_HALF_WIDTH - crate::physics::VEHICLE_HALF_WIDTH - 0.05)).abs() < 1.0e-5);
-        assert!(selected.abs() >= CAR_PASSING_OFFSET - 0.1);
-        assert!(selected.abs() + crate::physics::VEHICLE_HALF_WIDTH <= ROAD_HALF_WIDTH - 0.049);
-    }
-
-    #[test]
-    fn offset_planning_rejects_an_oriented_car_body_inside_a_building() {
-        let current = Vec2::new(-39.5, -43.0);
-        let side = Vec2::Y;
-        let selected = choose_safe_traffic_offset(current, current, side, -48.0, 10.0, |_| false);
-        assert_eq!(selected, Some(-CAR_PASSING_OFFSET));
-
-        let toward_building = current + side * CAR_PASSING_OFFSET;
-        assert!(vehicle_city_collision(toward_building, 0.0));
     }
 
     #[test]

@@ -227,6 +227,14 @@ mod base {
             .add_systems(Update, return_foot_officers.after(simulate_city_life))
             .add_systems(
                 Update,
+                (
+                    hijack_nearest_vehicle.after(crate::controls),
+                    spin_npc_wheels.after(simulate_city_life),
+                    update_mission_world.after(simulate_city_life),
+                ),
+            )
+            .add_systems(
+                Update,
                 super::police_reserve::update_reserve_cruiser_visibility
                     .after(simulate_city_life)
                     .after(crate::controls),

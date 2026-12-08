@@ -63,7 +63,6 @@ pub(crate) enum HudSlot {
     Objective,
     Distance,
     Credits,
-    WantedCaption,
     Clock,
     Mode,
     Speed,
@@ -1134,7 +1133,7 @@ pub(crate) fn style_menu(
     *style_tick = 0.0;
     let entries = ui::screen_entries(game.menu_screen, lang);
     let settings = game.settings;
-    for (row, mut node, mut background, mut border, hovered) in &mut rows {
+    for (row, _node, mut background, mut border, hovered) in &mut rows {
         let selected = row.index == game.menu_index;
         let hot = hovered.get() || selected;
         let target = BackgroundColor(if selected {
@@ -1276,7 +1275,6 @@ pub(crate) fn update_hud_panels(
             HudSlot::Objective => crate::missions::mission_title(lang, game.stage),
             HudSlot::Distance => ui::objective_distance(lang, distance),
             HudSlot::Credits => ui::credits_value(lang, game.credits),
-            HudSlot::WantedCaption => ui::wanted_caption(lang, wanted.level).to_string(),
             HudSlot::Clock => {
                 format!(
                     "{} • {}",

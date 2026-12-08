@@ -6,7 +6,6 @@ use super::{PlayerProbe, TrafficBodies, WantedState};
 
 const ROAD_SPACING: f32 = 48.0;
 const ROAD_HALF_WIDTH: f32 = 5.5;
-const ROAD_LANE_OFFSET: f32 = 2.1;
 const CITY_LIMIT: f32 = crate::district_layout::WORLD_EDGE - 5.0;
 const NORTH_LIMIT: f32 = crate::NORTH_WATER_START;
 const BUILDING_HALF: f32 = 14.0;
@@ -452,7 +451,7 @@ mod tests {
         for player in edge_players {
             let start = Vec2::new(0.0, 0.0);
             let (next, yaw) = reserve_response_step(start, player, 0.25, &[], None);
-            let body = reserve_vehicle_body(next, yaw);
+            let _body = reserve_vehicle_body(next, yaw);
 
             assert!(next.distance(player) < start.distance(player));
             assert!(reserve_vehicle_center_stays_on_road(next));

@@ -112,9 +112,7 @@ struct PlayerRifle;
 struct PlayerMuzzle;
 
 #[derive(Component)]
-struct ServiceMarker {
-    spray: bool,
-}
+struct ServiceMarker;
 
 #[derive(Component)]
 struct CarSmoke;
@@ -571,7 +569,17 @@ fn main() {
         .add_systems(Startup, setup)
         .add_systems(
             Update,
-            (controls, update_sky, update_world, update_vehicle_fx).chain(),
+            (
+                controls,
+                update_sky,
+                update_world,
+                update_vehicle_fx,
+                service_points,
+                vehicle_effects,
+                update_player_weapon,
+                log_render_stats,
+            )
+                .chain(),
         )
         .add_systems(Update, (dump_startup_textures, watch_new_textures))
         .run();
@@ -588,6 +596,10 @@ fn setup(
 ) {
     // Единый набор шрифтов на всю игру — единственный источник текста.
     commands.insert_resource(ui::UiFonts::install(&mut fonts));
+    info!(
+        "mem-diag: локализация проверена: {} строк",
+        ui::validate_localization()
+    );
     let cube = meshes.add(Cuboid::default());
     let wheel_mesh = meshes.add(Cylinder::new(0.34, 0.24));
     let surfaces = procedural::add_surface_textures(&mut images);
@@ -1064,7 +1076,7 @@ fn setup(
             Mesh3d(service_mesh.clone()),
             MeshMaterial3d(service_glow[index].clone()),
             Transform::from_xyz(spot.x, 2.6, spot.y),
-            ServiceMarker { spray: index == 0 },
+            ServiceMarker,
         ));
     }
 
@@ -1084,6 +1096,14 @@ fn setup(
         ));
     }
 
+    debug_assert_eq!(
+        game.buildings.len(),
+        district_layout::city_lots()
+            .iter()
+            .filter(|lot| matches!(lot.kind, district_layout::LotKind::Building { .. }))
+            .count(),
+        "game.buildings рассинхронизирован с раскладкой города"
+    );
     spawn_world_boundaries(&mut commands, &mut meshes, &mut materials);
     spawn_village(&mut commands, &mut meshes, &mut materials);
 
@@ -1348,7 +1368,7 @@ fn setup(
             Mesh3d(service_mesh.clone()),
             MeshMaterial3d(service_glow[index].clone()),
             Transform::from_xyz(spot.x, 2.6, spot.y),
-            ServiceMarker { spray: index == 0 },
+            ServiceMarker,
         ));
     }
 
@@ -2162,7 +2182,7 @@ fn controls(
             * dt;
         let start = Vec2::new(game.car.x, game.car.z);
         let blockers = vehicle_movement_obstacles(&traffic.oriented);
-        let separated =
+        let _separated =
             physics::resolve_body_overlaps(player_vehicle_body(start, game.yaw), &blockers).center;
         let solid = vehicle_solid_obstacles(&game.buildings, &blockers, start);
         let separated =
@@ -2728,7 +2748,7 @@ fn service_points(
 fn vehicle_effects(
     mut commands: Commands,
     time: Res<Time>,
-    mut game: ResMut<Game>,
+    game: ResMut<Game>,
     effects: Option<Res<EffectsAssets>>,
     mut smoke: Query<(&mut Transform, &mut Visibility), (With<CarSmoke>, Without<ExplosionFlash>)>,
     mut flashes: Query<(&mut Transform, &mut ExplosionFlash, &mut Visibility), Without<CarSmoke>>,

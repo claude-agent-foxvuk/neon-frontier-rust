@@ -57,6 +57,26 @@ pub(super) fn police_search_target(
 }
 
 pub(super) const POLICE_OFFICER_DISEMBARK_DISTANCE: f32 = 30.0;
+/// Магазин и перезарядка табельного оружия офицеров.
+pub(super) const OFFICER_MAG_SIZE: u32 = 8;
+pub(super) const OFFICER_RELOAD_SECONDS: f32 = 2.2;
+
+/// Задержка прицеливания перед выстрелом: 0.6–1.1 секунды в зависимости
+/// от уровня розыска — время на укрытие и уход из-под огня.
+pub(super) fn police_aim_delay(level: u8) -> f32 {
+    (1.1 - level as f32 * 0.08).clamp(0.6, 1.1)
+}
+
+/// Реалистичный разброс: точность падает с дистанцией и скоростью цели,
+/// выстрел детерминированно «шумит» по времени и номеру офицера.
+pub(super) fn officer_shot_hits(distance: f32, target_speed: f32, now: f32, index: usize) -> bool {
+    let noise = ((now * 37.0 + index as f32 * 17.3).sin() * 43_758.5453)
+        .fract()
+        .abs();
+    let accuracy = (1.0 - distance / 26.0).clamp(0.25, 0.92)
+        * (1.0 - (target_speed / 18.0).clamp(0.0, 0.55));
+    noise < accuracy
+}
 pub(super) const OFFICER_EXIT_STOPPED_DISTANCE: f32 = 22.0;
 pub(super) const OFFICER_EXIT_STUCK_DISTANCE: f32 = 24.0;
 pub(super) const OFFICER_EXIT_SECONDS: f32 = 0.5;
@@ -145,10 +165,12 @@ pub(super) fn simulate_police(
     car_bodies: &mut Vec<(Vec2, f32)>,
     probe: &mut PlayerProbe,
     wanted: &mut WantedState,
-    mut search_memory: &mut Option<ResMut<'_, PoliceSearchMemory>>,
+    search_memory: &mut Option<ResMut<'_, PoliceSearchMemory>>,
     commands: &mut Commands<'_, '_>,
     patrol_history: &mut Vec<(Vec2, f32)>,
     exit_timers: &mut Vec<f32>,
+    aim_timers: &mut Vec<f32>,
+    ammo: &mut Vec<u32>,
     patrols: &mut Query<'_, '_, (&mut Transform, &mut PolicePatrol), (Without<TrafficCar>, Without<Citizen>, Without<FootOfficer>)>,
     officers: &mut Query<'_, '_, (&mut Transform, &mut FootOfficer, &mut Visibility), (Without<TrafficCar>, Without<Citizen>, Without<PolicePatrol>, Without<PoliceSirenLight>)>,
     siren_lights: &mut Query<'_, '_, (&mut Visibility, &PoliceSirenLight), (Without<FootOfficer>, Without<OfficerMuzzleFlash>)>,
@@ -302,7 +324,12 @@ pub(super) fn simulate_police(
             })
         })
         .collect();
-    exit_timers.resize(officers.iter().count(), 0.0);
+    let officer_count = officers.iter().count();
+    exit_timers.resize(officer_count, 0.0);
+    aim_timers.resize(officer_count, 0.0);
+    if ammo.len() < officer_count {
+        ammo.extend((ammo.len()..officer_count).map(|_| OFFICER_MAG_SIZE));
+    }
     let mut shots_fired = Vec::new();
     for (officer_index, (mut transform, mut officer, mut visibility)) in
         officers.iter_mut().enumerate()
@@ -420,11 +447,34 @@ pub(super) fn simulate_police(
         officer.shot_timer = (officer.shot_timer - dt).max(0.0);
         let officer_distance = next.distance(player_flat);
         let clear_line = police_line_of_sight_clear(next, player_flat);
-        if officer.shot_timer <= 0.0 && can_police_shoot(officer_distance, clear_line) {
-            let (shot_damage, shot_cooldown) = police_shot_profile(wanted.level);
-            damage_player(probe, shot_damage);
-            officer.shot_timer = shot_cooldown;
+        let in_range = can_police_shoot(officer_distance, clear_line);
+        // Прицеливание: коп не бьёт как электрошокер — нужна задержка
+        // реакции, а огонь ведётся с разбросом и через магазин.
+        if in_range {
+            aim_timers[officer_index] = (aim_timers[officer_index] + dt).min(3.0);
+        } else {
+            aim_timers[officer_index] = 0.0;
+        }
+        let delay = police_aim_delay(wanted.level);
+        if officer.shot_timer <= 0.0 && in_range && aim_timers[officer_index] >= delay {
+            aim_timers[officer_index] = delay * 0.35;
+            if officer_shot_hits(officer_distance, player_speed, now, officer.patrol_index) {
+                let (shot_damage, shot_cooldown) = police_shot_profile(wanted.level);
+                damage_player(probe, shot_damage);
+                officer.shot_timer = shot_cooldown;
+            } else {
+                officer.shot_timer = 0.55;
+            }
+            ammo[officer_index] = ammo[officer_index].saturating_sub(1);
+            if ammo[officer_index] == 0 {
+                ammo[officer_index] = OFFICER_MAG_SIZE;
+                officer.shot_timer = officer.shot_timer.max(OFFICER_RELOAD_SECONDS);
+            }
             shots_fired.push(officer.patrol_index);
+            // Выстрел слышен: дульная вспышка уже есть, добавляем звук.
+            commands.queue(|world: &mut World| {
+                world.resource_mut::<crate::audio::AudioCue>().shot = true;
+            });
         }
     }
     for (mut visibility, mut flash) in muzzle_flashes.iter_mut() {

@@ -12,15 +12,18 @@ use bevy::prelude::*;
 use std::path::{Path, PathBuf};
 
 /// Репозиторий релизов: в CI подставляется `GITHUB_REPOSITORY`, иначе — основной.
+#[cfg(windows)]
 pub const RELEASE_REPO: &str = match option_env!("GITHUB_REPOSITORY") {
     Some(repo) => repo,
     None => "claude-agent-foxvuk/neon-frontier-rust",
 };
 
 /// Имя файла игры без расширения — из Cargo.toml через имя бинарника.
+#[cfg(windows)]
 pub const EXE_STEM: &str = env!("CARGO_BIN_NAME");
 
 /// Переменная окружения, полностью отключающая самообновление.
+#[cfg(windows)]
 pub const SKIP_ENV_VAR: &str = "NEON_FRONTIER_SKIP_UPDATE";
 
 pub const STATE_FILE_NAME: &str = "neon_frontier_update.txt";
@@ -33,6 +36,7 @@ pub struct RemoteBuild {
 }
 
 /// Прямая ссылка на единственный файл вечного релиза.
+#[cfg(any(windows, test))]
 pub fn download_url(repo: &str, exe_stem: &str) -> String {
     format!("https://github.com/{repo}/releases/latest/download/{exe_stem}.exe")
 }
@@ -42,6 +46,7 @@ pub fn download_url(repo: &str, exe_stem: &str) -> String {
 /// Правило: если ETag известен и удалённо, и локально — решает он;
 /// иначе сравниваются размеры (одинаковый размер означает тот же билд);
 /// если данных нет вовсе — обновления нет.
+#[cfg(any(windows, test))]
 pub fn needs_update(remote: &RemoteBuild, local_size: u64, stored_etag: Option<&str>) -> bool {
     if let (Some(remote_etag), Some(stored)) = (&remote.etag, stored_etag) {
         return remote_etag != stored;
@@ -74,6 +79,8 @@ pub fn encode_state(remote: &RemoteBuild) -> String {
     text
 }
 
+#[cfg(any(windows, test))]
+
 pub fn decode_state(text: &str) -> RemoteBuild {
     let mut state = RemoteBuild::default();
     for line in text.lines() {
@@ -91,6 +98,7 @@ pub fn decode_state(text: &str) -> RemoteBuild {
 }
 
 /// Обновление выключено переменной окружения или запуском из клона репозитория.
+#[cfg(any(windows, test))]
 pub fn update_is_suppressed(env_skip: Option<&str>, dev_folder: bool) -> bool {
     env_skip.is_some_and(|value| !value.is_empty() && value != "0") || dev_folder
 }
@@ -184,6 +192,7 @@ fn download_to(
     Some(written)
 }
 
+#[cfg(windows)]
 fn load_state() -> RemoteBuild {
     std::fs::read_to_string(STATE_FILE_NAME)
         .map(|text| decode_state(&text))
@@ -427,7 +436,7 @@ pub fn tick_update_flow(time: Res<Time<Real>>, mut flow: ResMut<UpdateFlow>) {
 /// из главного потока, когда стадия `Ready`.
 pub fn install_and_restart(flow: &mut UpdateFlow) -> bool {
     let remote = {
-        let Ok(mut shared) = flow.shared.lock() else {
+        let Ok(shared) = flow.shared.lock() else {
             return false;
         };
         shared.remote.clone()
@@ -534,7 +543,7 @@ mod tests {
 
     #[test]
     fn background_progress_reports_download_fraction() {
-        let mut flow = UpdateFlow::default();
+        let flow = UpdateFlow::default();
         assert_eq!(flow.progress(), None);
         {
             let mut shared = flow.shared.lock().expect("state");

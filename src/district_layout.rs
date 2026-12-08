@@ -6,7 +6,6 @@ pub const ROAD_SPACING: f32 = 48.0;
 pub const GRID_MIN: i32 = -8;
 pub const GRID_MAX: i32 = 7;
 pub const PARK_GRIDS: [(i32, i32); 2] = [(0, 0), (-6, 6)];
-pub const PARK_HALF_SIZE: f32 = 14.0;
 
 /// Внешняя граница мира: внешняя дорога плюс запас под тротуары и отбойники.
 pub const WORLD_EDGE: f32 = (GRID_MAX as f32 + 1.0) * ROAD_SPACING + 21.0;
@@ -180,10 +179,11 @@ mod tests {
     fn buildings_keep_road_clearance_and_fit_the_world() {
         for lot in city_lots() {
             let (half_x, half_z) = match lot.kind {
-                LotKind::Park => (PARK_HALF_SIZE, PARK_HALF_SIZE),
+                LotKind::Park => (14.0, 14.0),
                 LotKind::Plaza | LotKind::Parking => (0.0, 0.0),
                 LotKind::Building { half_x, half_z } => (half_x, half_z),
             };
+            assert!(NORTH_BEACH_START > GRID_MAX as f32 * ROAD_SPACING);
             assert!(ROAD_SPACING * 0.5 - half_x >= 10.0);
             assert!(ROAD_SPACING * 0.5 - half_z >= 10.0);
             assert!(lot.center_x.abs() + half_x < WORLD_EDGE);

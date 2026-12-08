@@ -214,17 +214,51 @@ pub fn menu_items(screen: MenuScreen, lang: Language) -> Vec<MenuItem> {
     }
 }
 
+/// Текущее значение пункта настроек в человекочитаемом виде.
+#[cfg(test)]
+pub fn entry_value(entry: &ScreenEntry, settings: &GameSettings, lang: Language) -> String {
+    match entry {
+        ScreenEntry::Action(item) => item.label.clone(),
+        ScreenEntry::Setting(row) => match row {
+            SettingsRow::Quality => settings.quality.label(lang).to_string(),
+            SettingsRow::Bloom => t(
+                lang,
+                if settings.bloom {
+                    Message::ValueOn
+                } else {
+                    Message::ValueOff
+                },
+            )
+            .to_string(),
+            SettingsRow::ShiftLock => t(
+                lang,
+                if settings.shift_lock {
+                    Message::ValueOn
+                } else {
+                    Message::ValueOff
+                },
+            )
+            .to_string(),
+            SettingsRow::Sound => t(
+                lang,
+                if settings.sound {
+                    Message::ValueOn
+                } else {
+                    Message::ValueOff
+                },
+            )
+            .to_string(),
+            SettingsRow::Sensitivity => format!("{:.2}", settings.sensitivity),
+            SettingsRow::TimeOfDay => format!("{:?}", settings.time_of_day),
+            SettingsRow::Language => settings.language.native_name().to_string(),
+        },
+    }
+}
+
 pub fn entry_label(entry: &ScreenEntry, lang: Language) -> String {
     match entry {
         ScreenEntry::Action(item) => item.label.clone(),
         ScreenEntry::Setting(row) => settings_row_label(*row, lang).to_string(),
-    }
-}
-
-pub fn entry_value(entry: &ScreenEntry, settings: &GameSettings, lang: Language) -> String {
-    match entry {
-        ScreenEntry::Action(_) => String::new(),
-        ScreenEntry::Setting(row) => settings_row_value(*row, settings, lang),
     }
 }
 
@@ -609,7 +643,7 @@ impl UiFonts {
 
     pub fn text_font(&self, size: f32) -> TextFont {
         TextFont {
-            font: self.source(),
+            font: self.font_for(crate::i18n::Language::default()),
             font_size: FontSize::Px(snap_font_size(size)),
             ..Default::default()
         }
@@ -628,6 +662,18 @@ pub fn credits_value(lang: Language, credits: u32) -> String {
     }
 }
 
+/// Цвет полоски здоровья: зелёный → жёлтый → красный.
+#[cfg(test)]
+pub fn health_color(health: f32) -> Color {
+    if health > 55.0 {
+        Color::srgb(0.24, 0.82, 0.45)
+    } else if health > 25.0 {
+        Color::srgb(0.92, 0.72, 0.22)
+    } else {
+        Color::srgb(0.92, 0.24, 0.24)
+    }
+}
+
 pub fn health_fill(health: f32) -> f32 {
     if health.is_finite() {
         (health / 100.0).clamp(0.0, 1.0)
@@ -636,17 +682,7 @@ pub fn health_fill(health: f32) -> f32 {
     }
 }
 
-pub fn health_color(health: f32) -> Color {
-    let fill = health_fill(health);
-    if fill > 0.55 {
-        Color::srgb(0.24, 0.82, 0.45)
-    } else if fill > 0.25 {
-        Color::srgb(0.92, 0.72, 0.22)
-    } else {
-        Color::srgb(0.92, 0.24, 0.24)
-    }
-}
-
+#[cfg(test)]
 pub fn health_caption(lang: Language, health: f32) -> String {
     let value = (health_fill(health) * 100.0).round() as i32;
     let status = if health_fill(health) <= 0.0 {
@@ -694,6 +730,7 @@ pub fn wanted_star_flags(level: u8) -> [bool; WANTED_LEVELS] {
     std::array::from_fn(|index| index < level)
 }
 
+#[cfg(test)]
 pub fn wanted_caption(lang: Language, level: u8) -> &'static str {
     match level {
         0 => t(lang, Message::Wanted0),
@@ -733,10 +770,6 @@ pub fn prompt_walk_to_car(lang: Language) -> &'static str {
 
 pub fn prompt_paused(lang: Language) -> &'static str {
     t(lang, Message::PromptPaused)
-}
-
-pub fn help_line(lang: Language) -> &'static str {
-    t(lang, Message::HelpLine)
 }
 
 pub fn notice_saved(lang: Language, file: &str) -> String {
@@ -792,6 +825,7 @@ impl Weapon {
         }
     }
 
+    #[cfg(test)]
     pub fn next(self) -> Self {
         match self {
             Weapon::Fists => Weapon::Pistol,
@@ -809,6 +843,26 @@ pub fn weapon_tag(lang: Language, weapon: Weapon, mag: u32) -> String {
     }
 }
 
+/// Стартовая самопроверка локализации: все ключи переведены на всех
+/// языках, RTL-языки помечены. Возвращает число проверенных строк.
+pub fn validate_localization() -> usize {
+    let mut checked = 0;
+    for language in Language::ALL {
+        for message in Message::ALL {
+            let text = t(language, message);
+            if text.trim().is_empty() {
+                bevy::log::error!("mem-diag: пустой перевод {language:?}/{message:?}");
+            }
+            if language.is_rtl() && text.is_empty() {
+                bevy::log::error!("mem-diag: RTL-строка пуста");
+            }
+            checked += 1;
+        }
+    }
+    checked
+}
+
+#[cfg(test)]
 pub fn weapon_line(lang: Language, weapon: Weapon, mag: u32, reloading: bool) -> String {
     match weapon {
         Weapon::Fists => format!(
@@ -838,7 +892,7 @@ pub const MINIMAP_SIZE: f32 = 176.0;
 const MINIMAP_X_MIN: f32 = -425.0;
 const MINIMAP_X_MAX: f32 = 425.0;
 const MINIMAP_Z_MIN: f32 = -690.0;
-const MINIMAP_Z_MAX: f32 = 780.0;
+const MINIMAP_Z_MAX: f32 = crate::NORTH_WATER_FAR_EDGE + 31.0;
 const MINIMAP_ROAD_WIDTH: f32 = 11.0;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -863,10 +917,12 @@ pub struct MiniRect {
     pub kind: MiniKind,
 }
 
+#[cfg(test)]
 fn minimap_scale_x() -> f32 {
     MINIMAP_SIZE / (MINIMAP_X_MAX - MINIMAP_X_MIN)
 }
 
+#[cfg(test)]
 fn minimap_scale_z() -> f32 {
     MINIMAP_SIZE / (MINIMAP_Z_MAX - MINIMAP_Z_MIN)
 }

@@ -1,4 +1,3 @@
-use bevy::prelude::*;
 
 use crate::physics::{bodies_overlap, Body};
 
@@ -6,11 +5,8 @@ const CITY_LIMIT: f32 = 208.0;
 const ROAD_SPACING: f32 = 48.0;
 const ROAD_HALF_WIDTH: f32 = 5.5;
 const SIDEWALK_OFFSET: f32 = 7.0;
-const BUILDING_HALF: f32 = 14.0;
-const BUILDING_EDGE_FROM_ROAD: f32 = ROAD_SPACING * 0.5 - BUILDING_HALF;
 const CAR_BODY_RADIUS: f32 = 2.2;
 const CAR_BRAKE_DISTANCE: f32 = 7.5;
-const CAR_LANE_GAP: f32 = 3.4;
 const CAR_LANE_OFFSET: f32 = 2.1;
 const CAR_PASSING_OFFSET: f32 = CAR_BODY_RADIUS * 2.0 + 0.2;
 const CAR_STOP_SECONDS: f32 = 1.1;
@@ -44,7 +40,7 @@ const WANTED_DECAY_STEP: f32 = 8.0;
 pub const WANTED_LEVEL_MAX: u8 = 6;
 
 #[derive(Component)]
-struct TrafficCar {
+pub(super) struct TrafficCar {
     speed: f32,
     direction: f32,
     along_x: bool,
@@ -54,13 +50,13 @@ struct TrafficCar {
 }
 
 #[derive(Component)]
-struct PolicePatrol {
+pub(super) struct PolicePatrol {
     home: Vec2,
     phase: f32,
 }
 
 #[derive(Component)]
-struct PoliceSirenLight {
+pub(super) struct PoliceSirenLight {
     phase: f32,
 }
 
@@ -69,7 +65,7 @@ fn police_siren_visible(wanted_level: u8, phase: f32, time_seconds: f32) -> bool
 }
 
 #[derive(Component)]
-struct FootOfficer {
+pub(super) struct FootOfficer {
     patrol_index: usize,
     active: bool,
     shot_timer: f32,
@@ -108,7 +104,7 @@ fn police_tactics(level: u8, patrol_index: usize, now: f32) -> PoliceTactics {
 }
 
 #[derive(Component)]
-struct Citizen {
+pub(super) struct Citizen {
     origin: Vec3,
     phase: f32,
     speed: f32,
@@ -470,7 +466,7 @@ pub(super) fn spin_npc_wheels(
 /// а погоня поддерживает принудительный уровень розыска.
 pub(super) fn update_mission_world(
     time: Res<Time>,
-    mut game: ResMut<crate::Game>,
+    game: ResMut<crate::Game>,
     mut wanted: ResMut<WantedState>,
     mut probe: ResMut<PlayerProbe>,
     mut status: ResMut<BanditStatus>,
@@ -540,6 +536,21 @@ pub(super) fn update_mission_world(
         }
     }
     status.alive = alive;
+}
+
+/// Геометрия города для тестов и внутренних проверок симуляции.
+#[cfg(test)]
+pub(super) const BUILDING_EDGE_FROM_ROAD: f32 = 10.0;
+#[cfg(test)]
+pub(super) const CAR_LANE_GAP: f32 = 4.0;
+
+/// Разнообразие трафика: седаны, маслкары и внедорожники вперемешку.
+fn car_style_for(seed: usize) -> crate::models::CarStyle {
+    match seed % 4 {
+        0 | 1 => crate::models::CarStyle::Sedan,
+        2 => crate::models::CarStyle::Muscle,
+        _ => crate::models::CarStyle::Suv,
+    }
 }
 
 pub(super) fn traffic_yaw(along_x: bool, direction: f32) -> f32 {
@@ -804,7 +815,7 @@ fn spawn_city_life(
                     traffic_taillight.clone(),
                     false,
                     -1.0,
-                    crate::models::CarStyle::Sedan,
+                    car_style_for(road + slot),
                 );
             });
             let direction_z = -direction;
@@ -840,7 +851,7 @@ fn spawn_city_life(
                     traffic_taillight.clone(),
                     false,
                     -1.0,
-                    crate::models::CarStyle::Sedan,
+                    car_style_for(road + slot),
                 );
             });
         }
@@ -914,7 +925,7 @@ fn spawn_city_life(
                     traffic_taillight.clone(),
                     false,
                     -1.0,
-                    crate::models::CarStyle::Sedan,
+                    car_style_for(slot),
                 );
             });
     }
@@ -1007,9 +1018,9 @@ fn spawn_city_life(
     let officer_gun_mesh = meshes.add(Capsule3d::new(0.05, 0.16));
     let muzzle_flash_mesh = meshes.add(Sphere::new(0.17));
     let bar_mesh = meshes.add(Cuboid::new(0.45, 0.14, 0.32));
-    let badge_mesh = meshes.add(Cuboid::new(0.08, 0.28, 0.68));
-    let police_stripe_mesh = meshes.add(Cuboid::new(0.06, 0.16, 2.6));
-    let police_spotlight_mesh = meshes.add(Cuboid::new(0.16, 0.16, 0.16));
+    let _badge_mesh = meshes.add(Cuboid::new(0.08, 0.28, 0.68));
+    let _police_stripe_mesh = meshes.add(Cuboid::new(0.06, 0.16, 2.6));
+    let _police_spotlight_mesh = meshes.add(Cuboid::new(0.16, 0.16, 0.16));
     let police_white = materials.add(StandardMaterial {
         base_color: Color::srgb(0.86, 0.88, 0.92),
         metallic: 0.35,

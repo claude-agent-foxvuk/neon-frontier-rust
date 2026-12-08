@@ -170,7 +170,7 @@ pub fn engine_loop() -> Vec<f32> {
                 + sine(2.0, t) * 0.02;
             // Периодический «шум» из целочисленных гармоник петли —
             // чтобы стык начала и конца не щёлкал.
-            let air = (sine(0.5, t) * 0.09 + sine(1.5, t) * 0.05 + sine(3.5, t) * 0.03);
+            let air = sine(0.5, t) * 0.09 + sine(1.5, t) * 0.05 + sine(3.5, t) * 0.03;
             let throb = 0.86 + 0.14 * sine(7.5, t);
             (rumble + air) * throb * 0.5
         })
@@ -359,7 +359,8 @@ pub(crate) fn play_audio_cues(
     };
     let pending = std::mem::take(&mut *cues);
     for (play, handle) in [
-        (pending.click || pending.hover, &audio.click),
+        (pending.click, &audio.click),
+        (pending.hover, &audio.hover),
         (pending.punch, &audio.punch),
         (pending.impact, &audio.impact),
         (pending.reward, &audio.reward),

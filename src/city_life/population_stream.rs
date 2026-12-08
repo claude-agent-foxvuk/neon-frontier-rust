@@ -1,4 +1,3 @@
-use bevy::prelude::*;
 
 const POPULATION_STREAM_RADIUS: f32 = 220.0;
 const TRAFFIC_STREAM_OFFSETS: [f32; 8] = [48.0, -48.0, 64.0, -64.0, 80.0, -80.0, 36.0, -36.0];

@@ -8,6 +8,8 @@ mod sim_traffic;
 mod sim_pedestrians;
 #[path = "sim_police.rs"]
 mod sim_police;
+// Тесты sim_tests используют функции симуляции полиции напрямую.
+#[cfg(test)]
 use sim_police::*;
 
 pub(super) fn simulate_city_life(
@@ -20,7 +22,7 @@ pub(super) fn simulate_city_life(
     mut restore: ResMut<WorldRestore>,
     mut commands: Commands,
     mut search_memory: Option<ResMut<PoliceSearchMemory>>,
-    mut police_foot_state: Local<(Vec<(Vec2, f32)>, Vec<f32>, Vec<f32>)>,
+    mut police_foot_state: Local<(Vec<(Vec2, f32)>, Vec<f32>, Vec<f32>, Vec<f32>, Vec<u32>)>,
     mut traffic: Query<
         (&mut Transform, &mut TrafficCar),
         (
@@ -136,6 +138,7 @@ pub(super) fn simulate_city_life(
         &mut traffic,
         &citizens,
     );
+    let in_vehicle = probe.in_vehicle;
     let player_incident = sim_pedestrians::simulate_pedestrians(
         dt,
         now,
@@ -145,12 +148,13 @@ pub(super) fn simulate_city_life(
         &player_contact_body,
         punching,
         shooting,
-        probe.in_vehicle,
+        in_vehicle,
         &knock_events,
+        &mut probe,
         &mut citizens,
     );
 
-    let (patrol_history, exit_timers, traffic_stuck) = &mut *police_foot_state;
+    let (patrol_history, exit_timers, _traffic_stuck, aim_timers, ammo) = &mut *police_foot_state;
     sim_police::simulate_police(
         dt,
         now,
@@ -167,6 +171,8 @@ pub(super) fn simulate_city_life(
         &mut commands,
         patrol_history,
         exit_timers,
+        aim_timers,
+        ammo,
         &mut patrols,
         &mut officers,
         &mut siren_lights,

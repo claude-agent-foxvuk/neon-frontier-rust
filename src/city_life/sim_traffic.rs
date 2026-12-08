@@ -117,30 +117,36 @@ pub(super) fn simulate_traffic(
         // потом разворачиваются, а совсем глухие тихо уезжают из зоны
         // видимости — их подхватит штатный ресайкл населения.
         let stuck_seconds = traffic_stuck[index];
-        if stuck_seconds > 2.5 {
+        if stuck_seconds > 2.0 {
             car.avoid_offset = 0.0;
             car.stop_timer = 0.0;
             if stuck_seconds < 4.0 {
-                // Шаг 1: назад и вправо, к своей полосе.
+                // Шаг 1: назад и вправо, к своей полосе (без выезда
+                // на встречку — дистанция торможения уже учтена).
                 car.speed = -car.speed.abs() * 0.45;
-            } else if stuck_seconds < 6.0 {
+            } else if stuck_seconds < 5.0 {
                 // Шаг 2: вперёд с новым разъездом.
                 car.speed = car.speed.abs();
-            } else if stuck_seconds < 9.0 {
+            } else if stuck_seconds < 6.0 {
                 // Шаг 3: разворот по своей оси — путь разблокирован.
                 car.direction *= -1.0;
                 car.speed = car.speed.abs();
                 traffic_stuck[index] = 0.0;
             } else {
-                // Шаг 4: тихий деспавн вне поля зрения игрока.
-                let away = (Vec2::new(transform.translation.x, transform.translation.z)
-                    - player_flat)
-                    .normalize_or_zero();
-                if away != Vec2::ZERO {
+                // Шаг 4: плавный деспавн вне поля зрения игрока —
+                // штатный ресайкл подхватит машину и вернёт её в поток.
+                let to_car =
+                    Vec2::new(transform.translation.x, transform.translation.z) - player_flat;
+                if to_car.length() > 80.0 {
+                    let away = to_car.normalize_or_zero();
                     transform.translation.x += away.x * 300.0;
                     transform.translation.z += away.y * 300.0;
+                    car.speed = car.speed.abs();
+                } else {
+                    // Вблизи камеры вместо деспавна — разворот и новый заход.
+                    car.direction *= -1.0;
+                    car.speed = car.speed.abs();
                 }
-                car.speed = car.speed.abs();
                 traffic_stuck[index] = 0.0;
             }
         }

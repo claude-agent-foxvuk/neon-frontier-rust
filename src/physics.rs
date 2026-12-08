@@ -54,6 +54,7 @@ fn finite_half(value: f32) -> f32 {
     }
 }
 
+#[cfg(test)]
 fn push_direction(value: f32) -> f32 {
     if value.abs() < 1.0e-6 {
         1.0
@@ -113,6 +114,7 @@ impl Body {
         )
     }
 
+    #[cfg(test)]
     fn to_world(&self, point: Vec2) -> Vec2 {
         let (sin, cos) = self.yaw.sin_cos();
         Vec2::new(
@@ -214,6 +216,7 @@ pub fn resolve_body_overlaps(mut body: Body, obstacles: &[Body]) -> Body {
 }
 
 /// Separates every valid dynamic body from overlapping peers with equal positional correction.
+#[cfg(test)]
 pub fn resolve_body_pairs(bodies: &mut [Body]) {
     for _ in 0..SEPARATION_PASSES {
         let mut moved = false;
@@ -241,6 +244,7 @@ pub fn resolve_body_pairs(bodies: &mut [Body]) {
 }
 
 /// Pushes a point out of every overlapping body along the nearest face.
+#[cfg(test)]
 pub fn push_out_of_bodies(mut position: Vec2, clearance: f32, bodies: &[Body]) -> Vec2 {
     if !position.is_finite() || !clearance.is_finite() {
         return position;
@@ -271,6 +275,7 @@ pub fn push_out_of_bodies(mut position: Vec2, clearance: f32, bodies: &[Body]) -
 }
 
 /// Moves a lane offset toward its target at `rate` units per second.
+#[cfg(test)]
 pub fn approach_lane_offset(current: f32, target: f32, rate: f32, dt: f32) -> f32 {
     if !current.is_finite() || !target.is_finite() || !rate.is_finite() || !dt.is_finite() {
         return 0.0;

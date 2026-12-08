@@ -281,16 +281,6 @@ pub fn mission_timer(stage: usize) -> f32 {
     mission_def(stage_plan(stage).mission_index).time_limit
 }
 
-pub fn status_line(lang: crate::i18n::Language, stage: usize) -> String {
-    let plan = stage_plan(stage);
-    if plan.endless {
-        crate::i18n::t(lang, Message::MissionEndlessStatus).to_string()
-    } else {
-        crate::i18n::t(lang, Message::MissionChainStatus)
-            .replace("{}", &(plan.mission_index + 1).to_string())
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -381,7 +371,7 @@ mod tests {
         for lang in crate::i18n::Language::ALL {
             for index in 0..CHAIN_MISSIONS + 2 {
                 assert!(!mission_title(lang, stage_for(index, 0)).is_empty());
-                assert!(!status_line(lang, stage_for(index, 0)).is_empty());
+                assert!(!mission_title(lang, stage_for(index, 0)).is_empty());
             }
         }
     }

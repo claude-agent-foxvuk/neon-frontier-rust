@@ -1,6 +1,4 @@
-use bevy::prelude::*;
 
-use super::*;
 
 const INCIDENT_WITNESS_RADIUS: f32 = 32.0;
 const INCIDENT_VICTIM_EXCLUSION_RADIUS: f32 = 3.5;

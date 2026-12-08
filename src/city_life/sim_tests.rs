@@ -472,3 +472,32 @@ fn traffic_pair_separation_uses_the_free_side_when_building_blocks_a_split() {
         assert_eq!(bodies, settled);
     }
 }
+
+#[test]
+fn police_aim_delay_leaves_time_to_dodge() {
+    for level in 0..=6u8 {
+        let delay = police_aim_delay(level);
+        assert!((0.6..=1.1).contains(&delay), "задержка {delay} вне коридора");
+    }
+    assert!(police_aim_delay(0) > police_aim_delay(6));
+}
+
+#[test]
+fn officer_shots_respect_distance_and_speed_spread() {
+    let mut close_hits = 0;
+    let mut far_fast_hits = 0;
+    for tick in 0..400 {
+        let now = tick as f32 * 0.17;
+        if officer_shot_hits(6.0, 0.0, now, 0) {
+            close_hits += 1;
+        }
+        if officer_shot_hits(24.0, 16.0, now, 0) {
+            far_fast_hits += 1;
+        }
+    }
+    assert!(
+        close_hits > far_fast_hits * 2,
+        "разброс не работает: {close_hits} против {far_fast_hits}"
+    );
+    assert!(far_fast_hits < 80, "снайперский огонь: {far_fast_hits}");
+}
