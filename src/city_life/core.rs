@@ -857,6 +857,41 @@ fn spawn_city_life(
         }
     }
 
+    // Гуляющие в центральном парке.
+    for index in 0..3 {
+        let origin = Vec3::new(
+            16.0 + index as f32 * 7.0,
+            0.82,
+            16.0 + (index % 2) as f32 * 9.0,
+        );
+        let clothing = citizen_materials[index % citizen_materials.len()].clone();
+        commands
+            .spawn((
+                Mesh3d(human.torso.clone()),
+                MeshMaterial3d(clothing.clone()),
+                Transform::from_translation(origin),
+                Citizen {
+                    origin,
+                    phase: 2.4 + index as f32 * 0.53,
+                    speed: 0.28,
+                    range: 6.0,
+                    along_x: index % 2 == 0,
+                    displacement: Vec3::ZERO,
+                    knock_velocity: Vec3::ZERO,
+                    knocked: 0.0,
+                    health: CITIZEN_HEALTH,
+                    dead: false,
+                },
+            ))
+            .with_children(|person| {
+                person.spawn((
+                    Mesh3d(human.head.clone()),
+                    MeshMaterial3d(citizen_skin.clone()),
+                    Transform::from_xyz(0.0, 0.62, 0.0),
+                ));
+            });
+    }
+
     // Деревня / пригород: редкие жители вдоль просёлочной дороги.
     for index in 0..4 {
         let origin = Vec3::new(

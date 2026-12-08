@@ -29,7 +29,7 @@ fn officers_exit_by_gta_rules() {
     assert!(!officer_should_exit(1, 18.0, true, 10.0, 0.0));
     assert!(officer_should_exit(
         1,
-        18.0,
+        15.0,
         true,
         10.0,
         PATROL_STUCK_EXIT_SECONDS,
@@ -98,7 +98,7 @@ fn live_patrol_deploys_a_foot_officer_only_after_approaching_the_player() {
     assert!(!world.get::<FootOfficer>(officer).unwrap().active);
     assert_eq!(*world.get::<Visibility>(officer).unwrap(), Visibility::Hidden);
 
-    world.get_mut::<Transform>(patrol).unwrap().translation = Vec3::new(22.0, 0.48, 0.0);
+    world.get_mut::<Transform>(patrol).unwrap().translation = Vec3::new(15.0, 0.48, 0.0);
     world
         .resource_mut::<Time<()>>()
         .advance_by(Duration::from_millis(16));

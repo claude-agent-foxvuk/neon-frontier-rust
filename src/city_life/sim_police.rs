@@ -56,7 +56,7 @@ pub(super) fn police_search_target(
     }
 }
 
-pub(super) const POLICE_OFFICER_DISEMBARK_DISTANCE: f32 = 30.0;
+pub(super) const POLICE_OFFICER_DISEMBARK_DISTANCE: f32 = 18.0;
 /// Магазин и перезарядка табельного оружия офицеров.
 pub(super) const OFFICER_MAG_SIZE: u32 = 8;
 pub(super) const OFFICER_RELOAD_SECONDS: f32 = 2.2;
@@ -77,8 +77,8 @@ pub(super) fn officer_shot_hits(distance: f32, target_speed: f32, now: f32, inde
         * (1.0 - (target_speed / 18.0).clamp(0.0, 0.55));
     noise < accuracy
 }
-pub(super) const OFFICER_EXIT_STOPPED_DISTANCE: f32 = 22.0;
-pub(super) const OFFICER_EXIT_STUCK_DISTANCE: f32 = 24.0;
+pub(super) const OFFICER_EXIT_STOPPED_DISTANCE: f32 = 14.0;
+pub(super) const OFFICER_EXIT_STUCK_DISTANCE: f32 = 16.0;
 pub(super) const OFFICER_EXIT_SECONDS: f32 = 0.5;
 pub(super) const PATROL_STUCK_EXIT_SECONDS: f32 = 2.5;
 
@@ -394,6 +394,8 @@ pub(super) fn simulate_police(
             // Выход из машины: модель появляется в кузове и вышагивает к двери.
             officer.active = true;
             exit_timers[officer_index] = OFFICER_EXIT_SECONDS;
+            // Выход решительный: офицер сразу берёт игрока на прицел.
+            aim_timers[officer_index] = (police_aim_delay(wanted.level) - 0.5).max(0.0);
             transform.translation = Vec3::new(patrol_position.x, 0.82, patrol_position.y);
         }
         *visibility = Visibility::Visible;

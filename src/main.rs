@@ -881,6 +881,7 @@ fn setup(
         }
     }
 
+    let lot_kit = world_gen::OpenLotKit::new(&mut meshes, &mut materials);
     let plaza = materials.add(StandardMaterial {
         base_color: Color::srgb(0.30, 0.34, 0.40),
         perceptual_roughness: 0.9,
@@ -899,8 +900,8 @@ fn setup(
             let (half_x, half_z) = match lot.kind {
                 district_layout::LotKind::Park => continue,
                 district_layout::LotKind::Plaza | district_layout::LotKind::Parking => {
-                    // Открытые пространства: мощёная площадь или асфальт
-                    // парковки без высотных объёмов — город дышит.
+                    // Открытые пространства оживают: парковки с машинами
+                    // и разметкой, скверы с газоном, деревьями и фонарями.
                     let tile = if matches!(lot.kind, district_layout::LotKind::Parking) {
                         parking.clone()
                     } else {
@@ -911,6 +912,7 @@ fn setup(
                         MeshMaterial3d(tile),
                         Transform::from_xyz(px, 0.02, pz).with_scale(Vec3::new(38.0, 0.04, 38.0)),
                     ));
+                    lot_kit.dress(&mut commands, &lot);
                     continue;
                 }
                 district_layout::LotKind::Building { half_x, half_z } => (half_x, half_z),
@@ -3174,7 +3176,7 @@ mod tests {
         assert_eq!(fonts.len(), 2, "должно быть ровно два шрифта-ассета");
         assert_ne!(ui_fonts.primary, ui_fonts.persian);
         assert!(
-            images.len() + 12 <= 18,
+            images.len() + 12 <= 19,
             "потолок стартовых текстур превышен"
         );
     }

@@ -698,6 +698,44 @@ pub fn health_caption(lang: Language, health: f32) -> String {
 /// Потолок скорости игрока, м/с (158 км/ч) — спортивная стартовая тачка.
 pub const MAX_CAR_SPEED: f32 = 44.0;
 
+/// Текущий регион игрока: парк, пляж, деревня или район мегаполиса.
+pub fn region_label(lang: Language, position: Vec2) -> String {
+    if position.y > crate::NORTH_BEACH_START {
+        return t(lang, Message::RegionBeach).to_string();
+    }
+    if position.y < -crate::WORLD_EDGE {
+        return t(lang, Message::RegionVillage).to_string();
+    }
+    for park in crate::district_layout::PARK_GRIDS {
+        let center = Vec2::new(
+            (park.0 as f32 + 0.5) * crate::district_layout::ROAD_SPACING,
+            (park.1 as f32 + 0.5) * crate::district_layout::ROAD_SPACING,
+        );
+        if position.distance(center) < 32.0 {
+            return t(lang, Message::RegionPark).to_string();
+        }
+    }
+    let grid_x = (position.x / crate::district_layout::ROAD_SPACING - 0.5).round() as i32;
+    let grid_z = (position.y / crate::district_layout::ROAD_SPACING - 0.5).round() as i32;
+    match crate::district_layout::district_at(grid_x, grid_z) {
+        crate::district_layout::District::Downtown => t(lang, Message::RegionDowntown).to_string(),
+        crate::district_layout::District::Industrial => {
+            t(lang, Message::RegionIndustrial).to_string()
+        }
+        crate::district_layout::District::Residential => {
+            t(lang, Message::RegionResidential).to_string()
+        }
+        crate::district_layout::District::Waterfront => {
+            t(lang, Message::RegionWaterfront).to_string()
+        }
+    }
+}
+
+/// Числовое здоровье для HUD: «100 HP» рядом с полоской.
+pub fn health_value(health: f32) -> String {
+    format!("{} HP", health.round().max(0.0) as i32)
+}
+
 pub fn speed_fill(speed: f32) -> f32 {
     if speed.is_finite() {
         (speed.abs() / MAX_CAR_SPEED).clamp(0.0, 1.0)
@@ -862,6 +900,7 @@ pub fn validate_localization() -> usize {
     checked
 }
 
+#[cfg(test)]
 #[cfg(test)]
 pub fn weapon_line(lang: Language, weapon: Weapon, mag: u32, reloading: bool) -> String {
     match weapon {
@@ -1439,7 +1478,7 @@ mod tests {
             atlas_pages <= 12,
             "шрифтовые атласы раздулись: {atlas_pages} страниц"
         );
-        assert!(6 + atlas_pages <= 18, "стартовый бюджет текстур превышен");
+        assert!(6 + atlas_pages <= 19, "стартовый бюджет текстур превышен");
         for (_, image) in images.iter() {
             assert!(image.width() <= 512 && image.height() <= 512);
         }

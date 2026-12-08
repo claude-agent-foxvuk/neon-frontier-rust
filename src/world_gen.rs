@@ -135,11 +135,261 @@ pub fn spawn_village(
             Transform::from_xyz(x, 1.8, -(WORLD_EDGE + 185.0)),
         ));
     }
+    // Живая провинция: грядки, кусты, тропинка, колодец с дровяником,
+    // светящиеся окна и перила заборов.
+    let grass = materials.add(StandardMaterial {
+        base_color: Color::srgb(0.30, 0.42, 0.18),
+        perceptual_roughness: 1.0,
+        ..default()
+    });
+    let garden = materials.add(StandardMaterial {
+        base_color: Color::srgb(0.32, 0.22, 0.12),
+        perceptual_roughness: 1.0,
+        ..default()
+    });
+    let path_mat = materials.add(StandardMaterial {
+        base_color: Color::srgb(0.56, 0.45, 0.28),
+        perceptual_roughness: 1.0,
+        ..default()
+    });
+    let window_glow = materials.add(StandardMaterial {
+        base_color: Color::srgb(1.0, 0.85, 0.5),
+        emissive: LinearRgba::rgb(1.7, 1.35, 0.75),
+        ..default()
+    });
+    let plot_mesh = meshes.add(Cuboid::new(6.0, 0.05, 3.2));
+    let path_mesh = meshes.add(Cuboid::new(2.2, 0.05, 60.0));
+    let bush_mesh = meshes.add(Sphere::new(0.85));
+    let well_mesh = meshes.add(Cylinder::new(0.85, 0.9));
+    let well_roof = meshes.add(Cuboid::new(2.1, 0.14, 2.1));
+    let log_mesh = meshes.add(Cuboid::new(0.55, 0.22, 0.22));
+    let window_mesh = meshes.add(Cuboid::new(0.6, 0.5, 0.08));
+    let rail_mesh = meshes.add(Cuboid::new(420.0, 0.12, 0.12));
+    let village_road = -(WORLD_EDGE + 125.0);
+    for (index, x) in [-180.0_f32, -60.0, 60.0, 180.0].into_iter().enumerate() {
+        let side = if index % 2 == 0 { 1.0 } else { -1.0 };
+        commands.spawn((
+            Mesh3d(plot_mesh.clone()),
+            MeshMaterial3d(garden.clone()),
+            Transform::from_xyz(x, -0.02, village_road + side * 15.0),
+        ));
+        commands.spawn((
+            Mesh3d(bush_mesh.clone()),
+            MeshMaterial3d(grass.clone()),
+            Transform::from_xyz(x + 4.5, 0.55, village_road + side * 20.0),
+        ));
+    }
+    commands.spawn((
+        Mesh3d(path_mesh.clone()),
+        MeshMaterial3d(path_mat.clone()),
+        Transform::from_xyz(0.0, -0.05, village_road + 6.5),
+    ));
+    commands.spawn((
+        Mesh3d(well_mesh.clone()),
+        MeshMaterial3d(wood.clone()),
+        Transform::from_xyz(30.0, 0.45, village_road + 6.5),
+    ));
+    commands.spawn((
+        Mesh3d(well_roof.clone()),
+        MeshMaterial3d(roof.clone()),
+        Transform::from_xyz(30.0, 1.55, village_road + 6.5),
+    ));
+    for i in 0..5 {
+        commands.spawn((
+            Mesh3d(log_mesh.clone()),
+            MeshMaterial3d(wood.clone()),
+            Transform::from_xyz(
+                -40.0 + i as f32 * 0.58,
+                0.12 + (i % 2) as f32 * 0.24,
+                village_road - 6.5,
+            ),
+        ));
+    }
+    for index in 0..5 {
+        let x = -140.0 + index as f32 * 70.0;
+        let z = -(WORLD_EDGE + 92.0) - (index % 2) as f32 * 30.0;
+        commands.spawn((
+            Mesh3d(window_mesh.clone()),
+            MeshMaterial3d(window_glow.clone()),
+            Transform::from_xyz(x, 1.5, z + 3.06),
+        ));
+    }
+    for y in [0.5, 0.78] {
+        commands.spawn((
+            Mesh3d(rail_mesh.clone()),
+            MeshMaterial3d(wood.clone()),
+            Transform::from_xyz(0.0, y, -(WORLD_EDGE + 108.0)),
+        ));
+    }
     for post in -21..=21 {
         commands.spawn((
             Mesh3d(fence_post.clone()),
             MeshMaterial3d(wood.clone()),
             Transform::from_xyz(post as f32 * 10.0, 0.25, -(WORLD_EDGE + 108.0)),
+        ));
+    }
+}
+
+/// Оформление открытых кварталов: настоящие парковки с разметкой и
+/// машинами либо уютные скверы с газоном, деревьями, скамейками и фонарями.
+pub struct OpenLotKit {
+    stripe: Handle<StandardMaterial>,
+    lawn: Handle<StandardMaterial>,
+    path: Handle<StandardMaterial>,
+    bark: Handle<StandardMaterial>,
+    leaves: Handle<StandardMaterial>,
+    bench: Handle<StandardMaterial>,
+    lamp_metal: Handle<StandardMaterial>,
+    lamp_glow: Handle<StandardMaterial>,
+    car_paint: Vec<Handle<StandardMaterial>>,
+    car_glass: Handle<StandardMaterial>,
+    stripe_mesh: Handle<Mesh>,
+    lawn_mesh: Handle<Mesh>,
+    path_mesh: Handle<Mesh>,
+    trunk_mesh: Handle<Mesh>,
+    canopy_mesh: Handle<Mesh>,
+    bench_mesh: Handle<Mesh>,
+    pole_mesh: Handle<Mesh>,
+    lamp_mesh: Handle<Mesh>,
+    car_body_mesh: Handle<Mesh>,
+    car_cabin_mesh: Handle<Mesh>,
+}
+
+impl OpenLotKit {
+    pub fn new(meshes: &mut Assets<Mesh>, materials: &mut Assets<StandardMaterial>) -> Self {
+        let simple = |materials: &mut Assets<StandardMaterial>, r: f32, g: f32, b: f32| {
+            materials.add(StandardMaterial {
+                base_color: Color::srgb(r, g, b),
+                perceptual_roughness: 0.9,
+                ..default()
+            })
+        };
+        Self {
+            stripe: simple(materials, 0.86, 0.86, 0.82),
+            lawn: simple(materials, 0.16, 0.42, 0.18),
+            path: simple(materials, 0.55, 0.52, 0.46),
+            bark: simple(materials, 0.36, 0.24, 0.13),
+            leaves: simple(materials, 0.12, 0.38, 0.21),
+            bench: simple(materials, 0.48, 0.27, 0.12),
+            lamp_metal: simple(materials, 0.18, 0.2, 0.22),
+            lamp_glow: materials.add(StandardMaterial {
+                base_color: Color::srgb(1.0, 0.92, 0.62),
+                emissive: LinearRgba::rgb(3.6, 3.1, 1.7),
+                ..default()
+            }),
+            car_paint: vec![
+                simple(materials, 0.82, 0.2, 0.22),
+                simple(materials, 0.2, 0.42, 0.8),
+                simple(materials, 0.92, 0.72, 0.18),
+            ],
+            car_glass: simple(materials, 0.1, 0.14, 0.2),
+            stripe_mesh: meshes.add(Cuboid::new(0.12, 0.02, 3.4)),
+            lawn_mesh: meshes.add(Cuboid::new(36.0, 0.06, 36.0)),
+            path_mesh: meshes.add(Cuboid::new(30.0, 0.05, 1.6)),
+            trunk_mesh: meshes.add(Cylinder::new(0.16, 1.7)),
+            canopy_mesh: meshes.add(Sphere::new(1.25)),
+            bench_mesh: meshes.add(Cuboid::new(1.7, 0.32, 0.52)),
+            pole_mesh: meshes.add(Cylinder::new(0.07, 2.6)),
+            lamp_mesh: meshes.add(Cuboid::new(0.34, 0.18, 0.34)),
+            car_body_mesh: meshes.add(Cuboid::new(1.9, 0.62, 4.1)),
+            car_cabin_mesh: meshes.add(Cuboid::new(1.6, 0.52, 2.0)),
+        }
+    }
+
+    /// Оформляет один открытый квартал по его типу.
+    pub fn dress(&self, commands: &mut Commands, lot: &district_layout::Lot) {
+        let center = Vec2::new(lot.center_x, lot.center_z);
+        match lot.kind {
+            district_layout::LotKind::Parking => self.park_cars(commands, center),
+            _ => self.green_square(commands, center),
+        }
+    }
+
+    /// Парковка: разметка мест, бордюрная кромка и припаркованные машины.
+    fn park_cars(&self, commands: &mut Commands, center: Vec2) {
+        for row in [-8.0_f32, 8.0] {
+            for stall in -2..=2 {
+                commands.spawn((
+                    Mesh3d(self.stripe_mesh.clone()),
+                    MeshMaterial3d(self.stripe.clone()),
+                    Transform::from_xyz(center.x + stall as f32 * 3.4, 0.06, center.y + row),
+                ));
+            }
+            for (index, stall) in [-1, 1].into_iter().enumerate() {
+                let paint =
+                    self.car_paint[(index + row.abs() as usize) % self.car_paint.len()].clone();
+                let x = center.x + stall as f32 * 5.1;
+                let z = center.y + row;
+                commands
+                    .spawn((
+                        Mesh3d(self.car_body_mesh.clone()),
+                        MeshMaterial3d(paint.clone()),
+                        Transform::from_xyz(x, 0.42, z),
+                    ))
+                    .with_children(|car| {
+                        car.spawn((
+                            Mesh3d(self.car_cabin_mesh.clone()),
+                            MeshMaterial3d(self.car_glass.clone()),
+                            Transform::from_xyz(0.0, 0.5, -0.15),
+                        ));
+                    });
+            }
+        }
+    }
+
+    /// Сквер: газон, аллеи, деревья, скамейки и фонари.
+    fn green_square(&self, commands: &mut Commands, center: Vec2) {
+        commands.spawn((
+            Mesh3d(self.lawn_mesh.clone()),
+            MeshMaterial3d(self.lawn.clone()),
+            Transform::from_xyz(center.x, 0.05, center.y),
+        ));
+        for (mesh, transform) in [
+            (
+                self.path_mesh.clone(),
+                Transform::from_xyz(center.x, 0.09, center.y),
+            ),
+            (
+                self.path_mesh.clone(),
+                Transform::from_xyz(center.x, 0.09, center.y)
+                    .with_rotation(Quat::from_rotation_y(std::f32::consts::FRAC_PI_2)),
+            ),
+        ] {
+            commands.spawn((Mesh3d(mesh), MeshMaterial3d(self.path.clone()), transform));
+        }
+        for (index, offset) in [(0.0_f32, -11.0), (11.0, 0.0), (0.0, 11.0), (-11.0, 0.0)]
+            .into_iter()
+            .enumerate()
+        {
+            let x = center.x + offset.0;
+            let z = center.y + offset.1;
+            commands.spawn((
+                Mesh3d(self.trunk_mesh.clone()),
+                MeshMaterial3d(self.bark.clone()),
+                Transform::from_xyz(x, 0.85, z),
+            ));
+            commands.spawn((
+                Mesh3d(self.canopy_mesh.clone()),
+                MeshMaterial3d(self.leaves.clone()),
+                Transform::from_xyz(x, 2.3, z),
+            ));
+            if index % 2 == 0 {
+                commands.spawn((
+                    Mesh3d(self.bench_mesh.clone()),
+                    MeshMaterial3d(self.bench.clone()),
+                    Transform::from_xyz(x + 2.2, 0.28, z + 2.2),
+                ));
+            }
+        }
+        commands.spawn((
+            Mesh3d(self.pole_mesh.clone()),
+            MeshMaterial3d(self.lamp_metal.clone()),
+            Transform::from_xyz(center.x + 2.6, 1.3, center.y - 2.6),
+        ));
+        commands.spawn((
+            Mesh3d(self.lamp_mesh.clone()),
+            MeshMaterial3d(self.lamp_glow.clone()),
+            Transform::from_xyz(center.x + 2.6, 2.7, center.y - 2.6),
         ));
     }
 }

@@ -71,6 +71,8 @@ pub(crate) enum HudSlot {
     Help,
     ShiftLock,
     Weapon,
+    Region,
+    Health,
 }
 
 #[derive(Component, Clone, Copy)]
@@ -459,7 +461,10 @@ fn build_hud_tree(commands: &mut Commands, root: Entity, _lang: Language) {
                 ..default()
             })
             .with_children(|bottom| {
-                // Левый низ: тонкая полоска здоровья — чисто, без подписей.
+                // Левый низ: числовое здоровье и тонкая полоска.
+                bottom
+                    .spawn(text_row("", 13.0, TEXT_PRIMARY))
+                    .insert(HudSlot::Health);
                 bottom
                     .spawn((
                         Node {
@@ -518,9 +523,12 @@ fn build_hud_tree(commands: &mut Commands, root: Entity, _lang: Language) {
                                             .insert(HudFill::Speed);
                                     });
                             });
-                        // Оружие, режим и Shift Lock — компактно у миникарты.
+                        // Регион, оружие и режим — компактно у миникарты.
                         center
                             .spawn(text_row("", 13.0, ACCENT_CYAN))
+                            .insert(HudSlot::Region);
+                        center
+                            .spawn(text_row("", 13.0, ACCENT_MAGENTA))
                             .insert(HudSlot::Weapon);
                         center
                             .spawn(text_row("", 12.0, TEXT_SECONDARY))
@@ -1285,10 +1293,34 @@ pub(crate) fn update_hud_panels(
             HudSlot::Mode => ui::driver_mode_label(lang, game.driving).to_string(),
             HudSlot::Speed => ui::speed_text(lang, game.speed),
             HudSlot::Prompt => {
+                // Живая контекстная подсказка: только то, что доступно прямо сейчас.
+                let car_distance = game.player.distance(game.car);
                 if game.paused {
                     ui::prompt_paused(lang).to_string()
-                } else if !game.driving && game.player.distance(game.car) >= 4.5 {
-                    ui::prompt_walk_to_car(lang).to_string()
+                } else if !game.driving && car_distance < 4.5 {
+                    format!("[E] {}", t(lang, Message::PromptEnterCar))
+                } else if game.driving && game.speed.abs() < 2.0 {
+                    format!("[E] {}", t(lang, Message::PromptExitCar))
+                } else if game.driving
+                    && Vec2::new(game.car.x, game.car.z).distance(crate::SERVICE_SPRAY) < 6.5
+                {
+                    format!(
+                        "[E] {} — ${}",
+                        t(lang, Message::PromptRepair),
+                        crate::SPRAY_PRICE
+                    )
+                } else if game.driving
+                    && Vec2::new(game.car.x, game.car.z).distance(crate::SERVICE_STASH) < 6.5
+                {
+                    format!(
+                        "[E] {} — ${}",
+                        t(lang, Message::PromptAmmo),
+                        crate::STASH_PRICE
+                    )
+                } else if !game.driving && car_distance < 12.0 {
+                    format!("[E] {}", ui::prompt_walk_to_car(lang))
+                } else if !game.driving {
+                    format!("[Q] {}", t(lang, Message::PromptWheel))
                 } else {
                     ui::speed_hint(lang, game.driving, game.speed).to_string()
                 }
@@ -1313,6 +1345,8 @@ pub(crate) fn update_hud_panels(
                 }
             }
             HudSlot::Weapon => ui::weapon_tag(lang, game.weapon, game.mag),
+            HudSlot::Region => ui::region_label(lang, Vec2::new(position.x, position.z)),
+            HudSlot::Health => ui::health_value(probe.health),
         };
         write_text(&mut text, value);
     }

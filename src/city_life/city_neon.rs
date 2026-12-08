@@ -179,6 +179,80 @@ fn spawn_central_park(
             Transform::from_xyz(24.0, 0.12, 24.0),
         ));
     }
+    // Пруд с фонтаном, густые деревья и фонари — парк читается издалека.
+    let pond_mesh = meshes.add(Cuboid::new(7.5, 0.05, 7.5));
+    let pond_material = materials.add(StandardMaterial {
+        base_color: Color::srgb(0.18, 0.42, 0.62),
+        metallic: 0.35,
+        perceptual_roughness: 0.12,
+        ..default()
+    });
+    let fountain_base = meshes.add(Cylinder::new(1.5, 0.32));
+    let fountain_pillar = meshes.add(Cylinder::new(0.22, 1.4));
+    let park_bark = materials.add(StandardMaterial {
+        base_color: Color::srgb(0.32, 0.21, 0.11),
+        perceptual_roughness: 0.95,
+        ..default()
+    });
+    let dense_trunk = meshes.add(Cylinder::new(0.18, 2.2));
+    let dense_canopy = meshes.add(Sphere::new(1.7));
+    let lamp_pole = meshes.add(Cylinder::new(0.08, 2.8));
+    let lamp_head = meshes.add(Cuboid::new(0.36, 0.2, 0.36));
+    let lamp_glow = materials.add(StandardMaterial {
+        base_color: Color::srgb(1.0, 0.9, 0.6),
+        emissive: LinearRgba::rgb(3.4, 2.9, 1.6),
+        ..default()
+    });
+    for center in central_park_centers() {
+        commands.spawn((
+            Mesh3d(pond_mesh.clone()),
+            MeshMaterial3d(pond_material.clone()),
+            Transform::from_xyz(center.x + 7.5, 0.16, center.y + 7.5),
+        ));
+        commands.spawn((
+            Mesh3d(fountain_base.clone()),
+            MeshMaterial3d(bench_material.clone()),
+            Transform::from_xyz(center.x + 7.5, 0.34, center.y + 7.5),
+        ));
+        commands.spawn((
+            Mesh3d(fountain_pillar.clone()),
+            MeshMaterial3d(bench_material.clone()),
+            Transform::from_xyz(center.x + 7.5, 1.05, center.y + 7.5),
+        ));
+        for (dx, dz) in [
+            (-9.5_f32, -9.5),
+            (9.5, -9.5),
+            (-9.5, 9.5),
+            (9.5, 9.5),
+            (0.0, -11.5),
+            (0.0, 11.5),
+            (-11.5, 0.0),
+            (11.5, 0.0),
+        ] {
+            commands.spawn((
+                Mesh3d(dense_trunk.clone()),
+                MeshMaterial3d(park_bark.clone()),
+                Transform::from_xyz(center.x + dx, 1.1, center.y + dz),
+            ));
+            commands.spawn((
+                Mesh3d(dense_canopy.clone()),
+                MeshMaterial3d(canopy_material.clone()),
+                Transform::from_xyz(center.x + dx, 3.0, center.y + dz),
+            ));
+        }
+        for (dx, dz) in [(-3.2_f32, -3.2), (3.2, -3.2), (-3.2, 3.2), (3.2, 3.2)] {
+            commands.spawn((
+                Mesh3d(lamp_pole.clone()),
+                MeshMaterial3d(park_bark.clone()),
+                Transform::from_xyz(center.x + dx, 1.4, center.y + dz),
+            ));
+            commands.spawn((
+                Mesh3d(lamp_head.clone()),
+                MeshMaterial3d(lamp_glow.clone()),
+                Transform::from_xyz(center.x + dx, 2.9, center.y + dz),
+            ));
+        }
+    }
     for (park_index, center) in central_park_centers().into_iter().enumerate() {
         commands.spawn((
             Mesh3d(lawn_mesh.clone()),

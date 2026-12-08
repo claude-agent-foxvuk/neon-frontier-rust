@@ -35,8 +35,8 @@ mod base {
     const OFFICER_RETURN_DISTANCE: f32 = 42.0;
     const OFFICER_BOARD_DISTANCE: f32 = 3.0;
     const OFFICER_RETURN_SPEED: f32 = 8.0;
-    const OFFICER_FLEE_SPEED: f32 = 8.0;
-    const OFFICER_FLEE_DISTANCE: f32 = 28.0;
+    const OFFICER_FLEE_SPEED: f32 = 6.0;
+    const OFFICER_FLEE_DISTANCE: f32 = 24.0;
 
     pub(super) fn publish_park_collision_bodies(
         game: Option<Res<crate::Game>>,
