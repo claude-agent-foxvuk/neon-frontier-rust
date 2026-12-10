@@ -289,6 +289,21 @@ impl Language {
             (Language::Russian, Message::PromptWheel) => "Колесо оружия",
             (Language::English, Message::PromptWheel) => "Weapon wheel",
             (Language::Persian, Message::PromptWheel) => "چرخ سلاح",
+            (Language::Russian, Message::RowInvertMouseY) => "Инверсия мыши (Y)",
+            (Language::English, Message::RowInvertMouseY) => "Invert Mouse (Y)",
+            (Language::Persian, Message::RowInvertMouseY) => "وارونگی ماوس (Y)",
+            (Language::Russian, Message::HintRowInvertMouseY) => {
+                "Вкл — привычный вид, Выкл — мышь вверх поднимает камеру"
+            }
+            (Language::English, Message::HintRowInvertMouseY) => {
+                "On — classic feel, Off — mouse up lifts the camera"
+            }
+            (Language::Persian, Message::HintRowInvertMouseY) => {
+                "روشن — حالت قبلی، خاموش — ماوس بالا دوربین را بالا می‌برد"
+            }
+            (Language::Russian, Message::CreditsThanks) => "Особые благодарности",
+            (Language::English, Message::CreditsThanks) => "Special Thanks",
+            (Language::Persian, Message::CreditsThanks) => "با تشکر ویژه از",
             (Language::Russian, Message::MissionDeliveryName) => "Доставка груза",
             (Language::English, Message::MissionDeliveryName) => "Cargo Delivery",
             (Language::Persian, Message::MissionDeliveryName) => "تحمیل بار",
@@ -773,6 +788,9 @@ pub enum Message {
     PromptRepair,
     PromptAmmo,
     PromptWheel,
+    RowInvertMouseY,
+    HintRowInvertMouseY,
+    CreditsThanks,
     ControlsBody,
     CreditsBody,
     NoticeSaved,
@@ -803,7 +821,7 @@ pub enum Message {
 
 impl Message {
     /// Полный список ключей — для тестов покрытия перевода.
-    pub const ALL: [Message; 141] = [
+    pub const ALL: [Message; 144] = [
         Message::MenuNewGame,
         Message::MenuLoadGame,
         Message::MenuSettings,
@@ -919,6 +937,9 @@ impl Message {
         Message::PromptRepair,
         Message::PromptAmmo,
         Message::PromptWheel,
+        Message::RowInvertMouseY,
+        Message::HintRowInvertMouseY,
+        Message::CreditsThanks,
         Message::ControlsBody,
         Message::CreditsBody,
         Message::NoticeSaved,

@@ -251,6 +251,7 @@ pub fn entry_value(entry: &ScreenEntry, settings: &GameSettings, lang: Language)
             SettingsRow::Sensitivity => format!("{:.2}", settings.sensitivity),
             SettingsRow::TimeOfDay => format!("{:?}", settings.time_of_day),
             SettingsRow::Language => settings.language.native_name().to_string(),
+            SettingsRow::InvertMouseY => on_off(settings.invert_mouse_y, lang).to_string(),
         },
     }
 }
@@ -431,6 +432,8 @@ pub struct GameSettings {
     pub time_of_day: TimeOfDay,
     pub shift_lock: bool,
     pub sound: bool,
+    /// Инверсия вертикали мыши: Вкл — привычное поведение камеры.
+    pub invert_mouse_y: bool,
     pub language: Language,
 }
 
@@ -443,6 +446,7 @@ impl Default for GameSettings {
             time_of_day: TimeOfDay::Day,
             shift_lock: false,
             sound: true,
+            invert_mouse_y: true,
             language: Language::default(),
         }
     }
@@ -480,9 +484,10 @@ pub enum SettingsRow {
     ShiftLock,
     Sound,
     Language,
+    InvertMouseY,
 }
 
-pub fn settings_rows() -> [SettingsRow; 7] {
+pub fn settings_rows() -> [SettingsRow; 8] {
     [
         SettingsRow::Quality,
         SettingsRow::Bloom,
@@ -491,6 +496,7 @@ pub fn settings_rows() -> [SettingsRow; 7] {
         SettingsRow::ShiftLock,
         SettingsRow::Sound,
         SettingsRow::Language,
+        SettingsRow::InvertMouseY,
     ]
 }
 
@@ -503,6 +509,7 @@ pub fn settings_row_label(row: SettingsRow, lang: Language) -> &'static str {
         SettingsRow::ShiftLock => t(lang, Message::RowShiftLock),
         SettingsRow::Sound => t(lang, Message::RowSound),
         SettingsRow::Language => t(lang, Message::RowLanguage),
+        SettingsRow::InvertMouseY => t(lang, Message::RowInvertMouseY),
     }
 }
 
@@ -523,6 +530,7 @@ pub fn settings_row_value(row: SettingsRow, settings: &GameSettings, lang: Langu
         SettingsRow::ShiftLock => on_off(settings.shift_lock, lang).to_string(),
         SettingsRow::Sound => on_off(settings.sound, lang).to_string(),
         SettingsRow::Language => settings.language.native_name().to_string(),
+        SettingsRow::InvertMouseY => on_off(settings.invert_mouse_y, lang).to_string(),
     }
 }
 
@@ -535,6 +543,7 @@ pub fn settings_row_hint(row: SettingsRow, settings: &GameSettings, lang: Langua
         SettingsRow::ShiftLock => t(lang, Message::HintRowShiftLock).to_string(),
         SettingsRow::Sound => t(lang, Message::HintRowSound).to_string(),
         SettingsRow::Language => t(lang, Message::HintRowLanguage).to_string(),
+        SettingsRow::InvertMouseY => t(lang, Message::HintRowInvertMouseY).to_string(),
     }
 }
 
@@ -549,6 +558,7 @@ pub fn adjust_settings(settings: &mut GameSettings, row: SettingsRow, direction:
         SettingsRow::ShiftLock => settings.shift_lock = !settings.shift_lock,
         SettingsRow::Sound => settings.sound = !settings.sound,
         SettingsRow::Language => settings.language = settings.language.toggled(),
+        SettingsRow::InvertMouseY => settings.invert_mouse_y = !settings.invert_mouse_y,
     }
 }
 

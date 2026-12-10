@@ -13,7 +13,7 @@ use crate::ui::{
 use crate::{Game, load_game, reset_run, save_game};
 
 const MENU_PANEL_WIDTH: f32 = 440.0;
-const MENU_BUTTON_HEIGHT: f32 = 46.0;
+const MENU_BUTTON_HEIGHT: f32 = 42.0;
 const MENU_BUTTON_GAP: f32 = 8.0;
 
 #[derive(Component)]
@@ -161,9 +161,9 @@ fn card_node(width: f32) -> Node {
     Node {
         border_radius: BorderRadius::all(px(14.0)),
         width: px(width),
-        padding: UiRect::all(px(24.0)),
+        padding: UiRect::all(px(14.0)),
         border: UiRect::all(px(1.0)),
-        row_gap: px(10.0),
+        row_gap: px(6.0),
         flex_direction: FlexDirection::Column,
         align_items: AlignItems::Stretch,
         ..default()
@@ -679,6 +679,16 @@ fn build_menu_tree(commands: &mut Commands, root: Entity, game: &Game) {
             ))
             .with_children(|body| {
                 body.spawn(text_row(menu_subtitle(screen, lang), 14.0, TEXT_PRIMARY));
+                if matches!(screen, MenuScreen::Credits) {
+                    body.spawn(text_row(
+                        t(lang, Message::CreditsThanks),
+                        16.0,
+                        ACCENT_AMBER,
+                    ));
+                    for nick in ["INVIZ", "_ysardm", "darksaide"] {
+                        body.spawn(text_row(nick, 15.0, TEXT_PRIMARY));
+                    }
+                }
             });
         }
     });
@@ -781,10 +791,16 @@ fn spawn_value_arrow(
         },
     ))
     .with_children(|arrow| {
-        arrow.spawn(text_row(
-            if direction < 0 { "<" } else { ">" },
-            16.0,
-            TEXT_PRIMARY,
+        // Символ строго по центру квадратной кнопки: без растянутого
+        // текстового узла на всю ширину, который прижимал глиф к краю.
+        arrow.spawn((
+            Text::new(if direction < 0 { "<" } else { ">" }),
+            ui::font(16.0),
+            TextColor(TEXT_PRIMARY),
+            Node {
+                width: Val::Auto,
+                ..default()
+            },
         ));
     });
 }

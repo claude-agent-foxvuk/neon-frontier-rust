@@ -1840,6 +1840,7 @@ fn snapshot_from_game(game: &Game) -> save::Snapshot {
         credits: game.credits,
         driving: game.driving,
         bloom: game.bloom,
+        invert_mouse_y: game.settings.invert_mouse_y,
         car_health: game.car_health,
         mag: game.mag,
         world_time: game.world_time,
@@ -1896,6 +1897,7 @@ fn load_game(
     game.paused = false;
     game.bloom = snapshot.bloom;
     game.settings.bloom = snapshot.bloom;
+    game.settings.invert_mouse_y = snapshot.invert_mouse_y;
     game.world_time = snapshot.world_time;
     game.camera_yaw = snapshot.camera_yaw;
     game.camera_orbit = snapshot.camera_orbit;
@@ -1990,7 +1992,14 @@ fn controls(
         } else {
             game.camera_yaw -= mouse_delta.x * sensitivity;
         }
-        game.camera_pitch = (game.camera_pitch - mouse_delta.y * sensitivity).clamp(0.22, 0.92);
+        // Инверсия Y: Вкл — привычное поведение, Выкл — мышь вверх
+        // поднимает камеру вверх.
+        let pitch_mouse = if game.settings.invert_mouse_y {
+            mouse_delta.y
+        } else {
+            -mouse_delta.y
+        };
+        game.camera_pitch = (game.camera_pitch - pitch_mouse * sensitivity).clamp(0.22, 0.92);
     }
 
     if keys.just_pressed(KeyCode::KeyB) {

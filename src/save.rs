@@ -56,6 +56,7 @@ pub struct Snapshot {
     pub credits: u32,
     pub driving: bool,
     pub bloom: bool,
+    pub invert_mouse_y: bool,
     pub car_health: f32,
     pub mag: u32,
     pub world_time: f32,
@@ -108,11 +109,12 @@ pub fn encode_snapshot(snapshot: &Snapshot) -> String {
         snapshot.player_facing_yaw, snapshot.player_vertical_speed, snapshot.punch_cooldown
     ));
     text.push_str(&format!(
-        "flags = {} {} {} {}\n",
+        "flags = {} {} {} {} {}\n",
         snapshot.player_moving as u8,
         snapshot.player_running as u8,
         snapshot.driving as u8,
-        snapshot.bloom as u8
+        snapshot.bloom as u8,
+        snapshot.invert_mouse_y as u8
     ));
     text.push_str(&format!("grounded = {}\n", snapshot.player_grounded as u8));
     text.push_str(&format!(
@@ -408,6 +410,7 @@ fn decode_world(lines: &mut std::str::Lines<'_>) -> Option<WorldSnapshot> {
         officers,
     };
     let sample = Snapshot {
+        invert_mouse_y: true,
         player: Vec3::new(0.0, PLAYER_GROUND_Y, 0.0),
         car: Vec3::new(0.0, 0.65, 0.0),
         yaw: 0.0,
@@ -474,7 +477,7 @@ pub fn decode_snapshot(text: &str) -> Option<Snapshot> {
         || car.len() != 3
         || motion.len() != 4
         || pose.len() != 3
-        || flags.len() != 4
+        || (flags.len() != 4 && flags.len() != 5)
         || grounded.len() != 1
         || camera.len() != 3
         || progress.len() != 3
@@ -491,7 +494,7 @@ pub fn decode_snapshot(text: &str) -> Option<Snapshot> {
         return None;
     }
     let mag = vehicle[1];
-    if mag < 0.0 || mag > 12.0 {
+    if mag < 0.0 || mag > 30.0 {
         return None;
     }
     let world = decode_world(&mut lines)?;
@@ -512,6 +515,7 @@ pub fn decode_snapshot(text: &str) -> Option<Snapshot> {
         player_running: flags[1] > 0.5,
         driving: flags[2] > 0.5,
         bloom: flags[3] > 0.5,
+        invert_mouse_y: flags.get(4).map_or(1.0, |value| *value) > 0.5,
         player_grounded: grounded[0] > 0.5,
         camera_yaw: camera[0],
         camera_orbit: camera[1],
@@ -576,6 +580,7 @@ mod tests {
             credits: 200,
             driving: true,
             bloom: false,
+            invert_mouse_y: false,
             car_health: 100.0,
             mag: 12,
             world_time: 0.73,
