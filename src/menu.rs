@@ -1350,7 +1350,8 @@ pub(crate) fn update_hud_panels(
                 let def = crate::missions::mission_def(plan.mission_index);
                 // Компактная цель миссии с таймером — без простыни статусов.
                 format!(
-                    "{} · {}",
+                    "{} · {} · {}",
+                    crate::missions::mission_badge(lang, game.stage),
                     t(lang, def.brief),
                     t(lang, Message::EventTimeLeft)
                         .replace("{}", &format!("{:.0}", game.mission_timer.max(0.0)))

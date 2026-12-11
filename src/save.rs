@@ -91,7 +91,7 @@ fn record_with_two_flags(values: &[f32], first: bool, second: bool) -> String {
 pub fn encode_snapshot(snapshot: &Snapshot) -> String {
     // Схема 2: именованные строки состояния. Старые файлы без метки схемы
     // намеренно отвергаются — их прогресс несовместим с новой структурой.
-    let mut text = String::from("NEON_FRONTIER_SAVE_V1\nschema = 2\n");
+    let mut text = String::from("NEON_FRONTIER_SAVE_V1\nschema = 3\n");
     text.push_str(&format!(
         "player = {} {} {}\n",
         snapshot.player.x, snapshot.player.y, snapshot.player.z
@@ -449,7 +449,7 @@ pub fn decode_snapshot(text: &str) -> Option<Snapshot> {
     }
     // Схема данных 2: файлы старых версий без метки отвергаются намертво,
     // чтобы чужой прогресс не ломал новую игру.
-    if lines.next()? != "schema = 2" {
+    if lines.next()? != "schema = 3" {
         return None;
     }
     let mut fields: Vec<(&str, Vec<f32>)> = Vec::with_capacity(9);
@@ -625,7 +625,7 @@ mod tests {
     /// Заголовок схемы 2: метка формата, версия и девять именованных строк.
     const SCHEMA_HEADER: &str = concat!(
         "NEON_FRONTIER_SAVE_V1\n",
-        "schema = 2\n",
+        "schema = 3\n",
         "player = 0 0.9 0\n",
         "car = 0 0.65 6\n",
         "motion = 0 0 0 0\n",
@@ -809,7 +809,7 @@ mod tests {
         );
         assert_eq!(decode_snapshot(old_file), None);
         assert_eq!(decode_snapshot(""), None);
-        assert_eq!(decode_snapshot("NEON_FRONTIER_SAVE_V1\nschema = 3\n"), None);
+        assert_eq!(decode_snapshot("NEON_FRONTIER_SAVE_V1\nschema = 2\n"), None);
     }
 
     #[test]

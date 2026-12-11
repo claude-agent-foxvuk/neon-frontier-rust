@@ -212,6 +212,8 @@ struct Game {
     buildings: Vec<Vec2>,
     notice: String,
     notice_timer: f32,
+    /// Последняя миссия, брифинг которой показан игроку.
+    briefed_mission: i32,
     camera_yaw: f32,
     camera_orbit: f32,
     camera_pitch: f32,
@@ -263,6 +265,7 @@ impl Default for Game {
             buildings: Vec::new(),
             notice: String::new(),
             notice_timer: 0.0,
+            briefed_mission: -1,
             camera_yaw: 0.0,
             camera_orbit: 0.0,
             camera_pitch: 0.38,
@@ -2334,6 +2337,18 @@ fn controls(
         let reached = Vec2::new(position.x - target.x, position.z - target.z).length() < 4.0;
         let plan = missions::stage_plan(game.stage);
         let def = missions::mission_def(plan.mission_index);
+        // Сюжетная подача: краткий брифинг новой миссии в плашке HUD —
+        // после того, как уляжется реплика завершения предыдущей.
+        if game.briefed_mission != plan.mission_index as i32 && game.notice_timer <= 0.0 {
+            game.briefed_mission = plan.mission_index as i32;
+            let lang = game.settings.language;
+            game.notice = format!(
+                "{} — {}",
+                missions::mission_badge(lang, game.stage),
+                i18n::t(lang, def.brief)
+            );
+            game.notice_timer = 7.0;
+        }
         let finale_blocked =
             plan.waypoint + 1 >= def.waypoints.len() && def.bandits > 0 && bandit_status.alive > 0;
         if reached && !finale_blocked {
@@ -2350,8 +2365,10 @@ fn controls(
                         .replace("{}", &reward.to_string())
                 }
                 missions::StageEvent::MissionComplete => {
-                    i18n::t(lang, i18n::Message::MissionCompleteNotice)
-                        .replace("{}", &reward.to_string())
+                    // Реплика по завершении миссии; следом покажется
+                    // брифинг следующей.
+                    let outro = i18n::t(lang, def.outro).to_string();
+                    format!("{outro} (+{reward})")
                 }
                 missions::StageEvent::EndlessStarted => {
                     i18n::t(lang, i18n::Message::EndlessStartedNotice).to_string()

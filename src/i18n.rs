@@ -304,6 +304,204 @@ impl Language {
             (Language::Russian, Message::CreditsThanks) => "Особые благодарности",
             (Language::English, Message::CreditsThanks) => "Special Thanks",
             (Language::Persian, Message::CreditsThanks) => "با تشکر ویژه از",
+            (Language::Russian, Message::ActLabel) => "Акт",
+            (Language::English, Message::ActLabel) => "Act",
+            (Language::Persian, Message::ActLabel) => "بخش",
+            (Language::Russian, Message::MissionLabel) => "Миссия",
+            (Language::English, Message::MissionLabel) => "Mission",
+            (Language::Persian, Message::MissionLabel) => "مأموریت",
+            (Language::Russian, Message::ContractShort) => "Контракт",
+            (Language::English, Message::ContractShort) => "Contract",
+            (Language::Persian, Message::ContractShort) => "قرارداد",
+            (Language::Russian, Message::Campaign1Name) => "Первое поручение",
+            (Language::English, Message::Campaign1Name) => "First Errand",
+            (Language::Persian, Message::Campaign1Name) => "اولین مأموریت",
+            (Language::Russian, Message::Campaign1Brief) => {
+                "Связной ждёт: отвези посылку через центральные улицы."
+            }
+            (Language::English, Message::Campaign1Brief) => {
+                "Your fixer is waiting: run a package through the downtown streets."
+            }
+            (Language::Persian, Message::Campaign1Brief) => {
+                "رابط تو منتظر است: بسته‌ای را از خیابان‌های مرکز شهر ببر."
+            }
+            (Language::Russian, Message::Campaign1Outro) => {
+                "Хорошо. Ты держишь слово — а это уже кое-что."
+            }
+            (Language::English, Message::Campaign1Outro) => {
+                "Good. You keep your word — that already counts."
+            }
+            (Language::Persian, Message::Campaign1Outro) => {
+                "خوب. تو به حرفت عمل می‌کنی — همین مهم است."
+            }
+            (Language::Russian, Message::Campaign2Name) => "Долговая тачка",
+            (Language::English, Message::Campaign2Name) => "The Debtor's Car",
+            (Language::Persian, Message::Campaign2Name) => "ماشین بدهکار",
+            (Language::Russian, Message::Campaign2Brief) => {
+                "Должник прячет тачку в промзоне. Угони её и пригони в городской гараж."
+            }
+            (Language::English, Message::Campaign2Brief) => {
+                "The debtor hid his car in the industrial zone. Steal it and deliver it to the city garage."
+            }
+            (Language::Persian, Message::Campaign2Brief) => {
+                "بدهکار ماشینش را در منطقه صنعتی پنهان کرده. آن را بدزد و به گاراژ شهر بیاور."
+            }
+            (Language::Russian, Message::Campaign2Outro) => {
+                "Долг закрыт. Клиент доволен — будут и другие дела."
+            }
+            (Language::English, Message::Campaign2Outro) => {
+                "Debt cleared. The client is happy — more jobs will follow."
+            }
+            (Language::Persian, Message::Campaign2Outro) => {
+                "بدهی تمام شد. مشتری راضی است — کارهای بیشتری در راه است."
+            }
+            (Language::Russian, Message::Campaign3Name) => "Горячий след",
+            (Language::English, Message::Campaign3Name) => "Hot Trail",
+            (Language::Persian, Message::Campaign3Name) => "رد داغ",
+            (Language::Russian, Message::Campaign3Brief) => {
+                "Точка бандитов в городе. Зачисти её и уходи от копов к морю."
+            }
+            (Language::English, Message::Campaign3Brief) => {
+                "A gang hideout in the city. Clear it and shake the cops toward the sea."
+            }
+            (Language::Persian, Message::Campaign3Brief) => {
+                "پناهگاه گنگسترها در شهر. آن را پاک‌سازی کن و به سمت دریا فرار کن."
+            }
+            (Language::Russian, Message::Campaign3Outro) => {
+                "Город стал тесным. На побережье свои правила и свои деньги."
+            }
+            (Language::English, Message::Campaign3Outro) => {
+                "The city got too tight. The coast has its own rules — and its own money."
+            }
+            (Language::Persian, Message::Campaign3Outro) => {
+                "شهر تنگ شده. ساحل قوانین و پول خودش را دارد."
+            }
+            (Language::Russian, Message::Campaign4Name) => "Береговой заезд",
+            (Language::English, Message::Campaign4Name) => "Coastline Run",
+            (Language::Persian, Message::Campaign4Name) => "مسابقه ساحلی",
+            (Language::Russian, Message::Campaign4Brief) => {
+                "Скоростной заезд вдоль набережной и дюн. Держи темп."
+            }
+            (Language::English, Message::Campaign4Brief) => {
+                "A speed run along the waterfront and dunes. Keep the pace."
+            }
+            (Language::Persian, Message::Campaign4Brief) => {
+                "مسابقه سرعت در امتداد ساحل و تپه‌ها. سرعتت را حفظ کن."
+            }
+            (Language::Russian, Message::Campaign4Outro) => {
+                "Ты прошёл трассу как профессионал. Теперь тебя здесь знают."
+            }
+            (Language::English, Message::Campaign4Outro) => {
+                "You ran the track like a pro. Now they know you here."
+            }
+            (Language::Persian, Message::Campaign4Outro) => {
+                "مثل یک حرفه‌ای مسیر را رفتی. حالا اینجا می‌شناسنتت."
+            }
+            (Language::Russian, Message::Campaign5Name) => "Кейсы у пирса",
+            (Language::English, Message::Campaign5Name) => "Pier Cases",
+            (Language::Persian, Message::Campaign5Name) => "جعبه‌های اسکله",
+            (Language::Russian, Message::Campaign5Brief) => {
+                "У пирса разборка. Забери контрабандные кейсы под огнём."
+            }
+            (Language::English, Message::Campaign5Brief) => {
+                "A firefight at the pier. Grab the smuggled cases under fire."
+            }
+            (Language::Persian, Message::Campaign5Brief) => {
+                "در اسکله درگیری است. جعبه‌های قاچاق را زیر آتش بردار."
+            }
+            (Language::Russian, Message::Campaign5Outro) => {
+                "Кейсы у тебя. Контрабандисты запомнят, кто их выручил."
+            }
+            (Language::English, Message::Campaign5Outro) => {
+                "The cases are yours. The smugglers will remember who came through."
+            }
+            (Language::Persian, Message::Campaign5Outro) => {
+                "جعبه‌ها مال تو. قاچاقچی‌ها یادشان می‌ماند چه کسی کمک کرد."
+            }
+            (Language::Russian, Message::Campaign6Name) => "Побег на юг",
+            (Language::English, Message::Campaign6Name) => "Escape South",
+            (Language::Persian, Message::Campaign6Name) => "فرار به جنوب",
+            (Language::Russian, Message::Campaign6Brief) => {
+                "Спорткар на набережной ждёт. Угоняй и рви в Деревню — копы уже разогнались."
+            }
+            (Language::English, Message::Campaign6Brief) => {
+                "A sports car waits on the waterfront. Take it and race to the Village — the police are revving."
+            }
+            (Language::Persian, Message::Campaign6Brief) => {
+                "یک ماشین اسپرت در ساحل منتظر است. بدزدش و به روستا برو — پلیس در حرکت است."
+            }
+            (Language::Russian, Message::Campaign6Outro) => {
+                "Ты ушёл от погони в глушь. Там начинается след босса."
+            }
+            (Language::English, Message::Campaign6Outro) => {
+                "You escaped into the backcountry. The boss's trail starts there."
+            }
+            (Language::Persian, Message::Campaign6Outro) => {
+                "از تعقیب به حومه گریختی. رد رئیس اینجا شروع می‌شود."
+            }
+            (Language::Russian, Message::Campaign7Name) => "Башня и площадь",
+            (Language::English, Message::Campaign7Name) => "Tower and Square",
+            (Language::Persian, Message::Campaign7Name) => "برج و میدان",
+            (Language::Russian, Message::Campaign7Brief) => {
+                "Деревенская банда обосновалась у водонапорной башни и площади. Разберись."
+            }
+            (Language::English, Message::Campaign7Brief) => {
+                "The village gang settled by the water tower and the square. Deal with them."
+            }
+            (Language::Persian, Message::Campaign7Brief) => {
+                "باند روستا کنار برج آب و میدان سنگر گرفته. با آن‌ها کنار بیا."
+            }
+            (Language::Russian, Message::Campaign7Outro) => {
+                "Банда разбита. Местные шепчутся: за ними кто-то стоит."
+            }
+            (Language::English, Message::Campaign7Outro) => {
+                "The gang is broken. Locals whisper: someone stands behind them."
+            }
+            (Language::Persian, Message::Campaign7Outro) => {
+                "باند از بین رفت. اهالی زمزمه می‌کنند: کسی پشت آن‌هاست."
+            }
+            (Language::Russian, Message::Campaign8Name) => "Ночной груз",
+            (Language::English, Message::Campaign8Name) => "Night Cargo",
+            (Language::Persian, Message::Campaign8Name) => "بار شبانه",
+            (Language::Russian, Message::Campaign8Brief) => {
+                "Ночной рейс с грузом по грунтовкам. На перекрёстке может ждать засада."
+            }
+            (Language::English, Message::Campaign8Brief) => {
+                "A night cargo run on the dirt roads. An ambush may wait at the crossroads."
+            }
+            (Language::Persian, Message::Campaign8Brief) => {
+                "بار شبانه در جاده‌های خاکی. کمین در تقاطع منتظر است."
+            }
+            (Language::Russian, Message::Campaign8Outro) => {
+                "Груз доставлен. Предатель в деревне — осталось найти босса."
+            }
+            (Language::English, Message::Campaign8Outro) => {
+                "Cargo delivered. The traitor is in the village — now to find the boss."
+            }
+            (Language::Persian, Message::Campaign8Outro) => {
+                "بار تحویل شد. خائن در روستاست — حالا نوبت رئیس است."
+            }
+            (Language::Russian, Message::Campaign9Name) => "Развязка",
+            (Language::English, Message::Campaign9Name) => "The Reckoning",
+            (Language::Persian, Message::Campaign9Name) => "سرنوشت",
+            (Language::Russian, Message::Campaign9Brief) => {
+                "Финал: прорывайся из Деревни через Пляж к базе босса в Даунтауне."
+            }
+            (Language::English, Message::Campaign9Brief) => {
+                "The finale: break out of the Village through the Beach to the boss's base downtown."
+            }
+            (Language::Persian, Message::Campaign9Brief) => {
+                "پایان: از روستا از طریق ساحل به پایگاه رئیس در مرکز شهر برس."
+            }
+            (Language::Russian, Message::Campaign9Outro) => {
+                "Neon Frontier принадлежит тебе: город, побережье и деревня."
+            }
+            (Language::English, Message::Campaign9Outro) => {
+                "Neon Frontier is yours: the city, the coast and the village."
+            }
+            (Language::Persian, Message::Campaign9Outro) => {
+                "نئون فرانتیر مال توست: شهر، ساحل و روستا."
+            }
             (Language::Russian, Message::MissionDeliveryName) => "Доставка груза",
             (Language::English, Message::MissionDeliveryName) => "Cargo Delivery",
             (Language::Persian, Message::MissionDeliveryName) => "تحمیل بار",
@@ -791,6 +989,36 @@ pub enum Message {
     RowInvertMouseY,
     HintRowInvertMouseY,
     CreditsThanks,
+    ActLabel,
+    MissionLabel,
+    ContractShort,
+    Campaign1Name,
+    Campaign1Brief,
+    Campaign1Outro,
+    Campaign2Name,
+    Campaign2Brief,
+    Campaign2Outro,
+    Campaign3Name,
+    Campaign3Brief,
+    Campaign3Outro,
+    Campaign4Name,
+    Campaign4Brief,
+    Campaign4Outro,
+    Campaign5Name,
+    Campaign5Brief,
+    Campaign5Outro,
+    Campaign6Name,
+    Campaign6Brief,
+    Campaign6Outro,
+    Campaign7Name,
+    Campaign7Brief,
+    Campaign7Outro,
+    Campaign8Name,
+    Campaign8Brief,
+    Campaign8Outro,
+    Campaign9Name,
+    Campaign9Brief,
+    Campaign9Outro,
     ControlsBody,
     CreditsBody,
     NoticeSaved,
@@ -821,7 +1049,7 @@ pub enum Message {
 
 impl Message {
     /// Полный список ключей — для тестов покрытия перевода.
-    pub const ALL: [Message; 144] = [
+    pub const ALL: [Message; 174] = [
         Message::MenuNewGame,
         Message::MenuLoadGame,
         Message::MenuSettings,
@@ -940,6 +1168,36 @@ impl Message {
         Message::RowInvertMouseY,
         Message::HintRowInvertMouseY,
         Message::CreditsThanks,
+        Message::ActLabel,
+        Message::MissionLabel,
+        Message::ContractShort,
+        Message::Campaign1Name,
+        Message::Campaign1Brief,
+        Message::Campaign1Outro,
+        Message::Campaign2Name,
+        Message::Campaign2Brief,
+        Message::Campaign2Outro,
+        Message::Campaign3Name,
+        Message::Campaign3Brief,
+        Message::Campaign3Outro,
+        Message::Campaign4Name,
+        Message::Campaign4Brief,
+        Message::Campaign4Outro,
+        Message::Campaign5Name,
+        Message::Campaign5Brief,
+        Message::Campaign5Outro,
+        Message::Campaign6Name,
+        Message::Campaign6Brief,
+        Message::Campaign6Outro,
+        Message::Campaign7Name,
+        Message::Campaign7Brief,
+        Message::Campaign7Outro,
+        Message::Campaign8Name,
+        Message::Campaign8Brief,
+        Message::Campaign8Outro,
+        Message::Campaign9Name,
+        Message::Campaign9Brief,
+        Message::Campaign9Outro,
         Message::ControlsBody,
         Message::CreditsBody,
         Message::NoticeSaved,
