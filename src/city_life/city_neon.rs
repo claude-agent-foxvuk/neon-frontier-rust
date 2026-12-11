@@ -204,6 +204,9 @@ fn spawn_central_park(
         ..default()
     });
     for center in central_park_centers() {
+        if !crate::world_gen::prop_is_clear(center, Vec2::splat(12.0)) {
+            continue;
+        }
         commands.spawn((
             Mesh3d(pond_mesh.clone()),
             MeshMaterial3d(pond_material.clone()),
@@ -229,6 +232,12 @@ fn spawn_central_park(
             (-11.5, 0.0),
             (11.5, 0.0),
         ] {
+            if !crate::world_gen::prop_is_clear(
+                Vec2::new(center.x + dx, center.y + dz),
+                Vec2::splat(1.8),
+            ) {
+                continue;
+            }
             commands.spawn((
                 Mesh3d(dense_trunk.clone()),
                 MeshMaterial3d(park_bark.clone()),
@@ -241,6 +250,12 @@ fn spawn_central_park(
             ));
         }
         for (dx, dz) in [(-3.2_f32, -3.2), (3.2, -3.2), (-3.2, 3.2), (3.2, 3.2)] {
+            if !crate::world_gen::prop_is_clear(
+                Vec2::new(center.x + dx, center.y + dz),
+                Vec2::splat(0.25),
+            ) {
+                continue;
+            }
             commands.spawn((
                 Mesh3d(lamp_pole.clone()),
                 MeshMaterial3d(park_bark.clone()),
@@ -254,6 +269,9 @@ fn spawn_central_park(
         }
     }
     for (park_index, center) in central_park_centers().into_iter().enumerate() {
+        if !crate::world_gen::prop_is_clear(center, Vec2::splat(14.0)) {
+            continue;
+        }
         commands.spawn((
             Mesh3d(lawn_mesh.clone()),
             MeshMaterial3d(lawn_material.clone()),
@@ -507,6 +525,9 @@ fn spawn_north_coast(
     .into_iter()
     .enumerate()
     {
+        if !crate::world_gen::prop_is_clear(Vec2::new(x, z), Vec2::splat(1.2)) {
+            continue;
+        }
         let lean = (index as f32 * 1.7).sin() * 0.12;
         commands.spawn((
             Mesh3d(trunk_mesh.clone()),
@@ -556,6 +577,9 @@ fn spawn_north_coast(
     .into_iter()
     .enumerate()
     {
+        if !crate::world_gen::prop_is_clear(Vec2::new(x, z), Vec2::splat(scale)) {
+            continue;
+        }
         commands.spawn((
             Mesh3d(rock_mesh.clone()),
             MeshMaterial3d(rock_materials[index % 2].clone()),

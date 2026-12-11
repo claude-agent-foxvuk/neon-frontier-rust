@@ -67,6 +67,66 @@ pub fn spawn_world_boundaries(
     }
 }
 
+/// Дорожная геометрия мира: единая проверка «объект не попадает в проезжую
+/// часть, перекрёсток или обочину». Отступ-буфер 1.5 м от края полотна.
+const ROAD_ASPHALT_HALF: f32 = 5.5;
+const ROAD_BUFFER: f32 = 1.5;
+const VILLAGE_ROAD_HALF: f32 = 3.5;
+const VILLAGE_CROSS_HALF: f32 = 3.0;
+pub const VILLAGE_ROAD_Z: f32 = -(crate::WORLD_EDGE + 125.0);
+const VILLAGE_CROSS_X: f32 = -60.0;
+const VILLAGE_CROSS_Z: f32 = VILLAGE_ROAD_Z - 30.0;
+
+/// Расстояние от точки до ближайшей параллельной линии сетки шага `spacing`.
+fn grid_distance(value: f32, spacing: f32) -> f32 {
+    let phase = (value / spacing).fract().abs() * spacing;
+    phase.min(spacing - phase)
+}
+
+/// Точная проверка дорожного коридора: городская сетка (дороги, магистрали,
+/// перекрёстки), сельские грунтовки деревни и подъезд к гаражу — всё с
+/// безопасным отступом обочины. `half` — полуразмеры объекта по X/Z.
+pub fn is_on_road_or_intersection(center: Vec2, half: Vec2) -> bool {
+    // Городская сетка дорог: линии каждые ROAD_SPACING вдоль обеих осей.
+    if center.x.abs() <= crate::WORLD_EDGE
+        && center.y > -crate::WORLD_EDGE
+        && center.y < crate::NORTH_BEACH_START
+    {
+        let corridor_x = ROAD_ASPHALT_HALF + ROAD_BUFFER + half.x;
+        let corridor_z = ROAD_ASPHALT_HALF + ROAD_BUFFER + half.y;
+        if grid_distance(center.x, district_layout::ROAD_SPACING) < corridor_x
+            || grid_distance(center.y, district_layout::ROAD_SPACING) < corridor_z
+        {
+            return true;
+        }
+    }
+    // Просёлок деревни вдоль X.
+    if center.x.abs() <= 215.0
+        && (center.y - VILLAGE_ROAD_Z).abs() < VILLAGE_ROAD_HALF + ROAD_BUFFER + half.y
+    {
+        return true;
+    }
+    // Грунтовый перекрёсток деревни вдоль Z.
+    if (center.x - VILLAGE_CROSS_X).abs() < VILLAGE_CROSS_HALF + ROAD_BUFFER + half.x
+        && (center.y - VILLAGE_CROSS_Z).abs() < 65.0 + half.y
+    {
+        return true;
+    }
+    // Карман-подъезд к сельскому гаражу: по ближайшей точке объекта.
+    let garage = crate::SERVICE_VILLAGE_GARAGE;
+    let dx = (center.x - garage.x).abs() - half.x;
+    let dz = (center.y - garage.y).abs() - half.y;
+    if Vec2::new(dx.max(0.0), dz.max(0.0)).length() < 8.0 {
+        return true;
+    }
+    false
+}
+
+/// Проверка для генераторов пропсов: объект не спавнится на дороге.
+pub fn prop_is_clear(center: Vec2, half: Vec2) -> bool {
+    !is_on_road_or_intersection(center, half)
+}
+
 /// Южная граница мира расширена деревней: игрок уходит в пригород за
 /// прежнюю кромку города.
 pub const VILLAGE_SOUTH_EDGE: f32 = WORLD_EDGE + 250.0;
@@ -116,7 +176,7 @@ pub fn spawn_village(
     let fence_post = meshes.add(Cuboid::new(0.16, 1.1, 0.16));
     for index in 0..5_i32 {
         let x = -140.0 + index as f32 * 70.0;
-        let z = -(WORLD_EDGE + 92.0) - (index % 2) as f32 * 30.0;
+        let z = -(WORLD_EDGE + 92.0) + (index % 2) as f32 * 40.0;
         commands.spawn((
             Mesh3d(hut.clone()),
             MeshMaterial3d(wall.clone()),
@@ -176,7 +236,7 @@ pub fn spawn_village(
         commands.spawn((
             Mesh3d(bush_mesh.clone()),
             MeshMaterial3d(grass.clone()),
-            Transform::from_xyz(x + 4.5, 0.55, village_road + side * 20.0),
+            Transform::from_xyz(x + 6.5, 0.55, village_road + side * 20.0),
         ));
     }
     commands.spawn((
@@ -207,19 +267,23 @@ pub fn spawn_village(
     }
     for index in 0..5 {
         let x = -140.0 + index as f32 * 70.0;
-        let z = -(WORLD_EDGE + 92.0) - (index % 2) as f32 * 30.0;
+        let z = -(WORLD_EDGE + 92.0) + (index % 2) as f32 * 40.0;
         commands.spawn((
             Mesh3d(window_mesh.clone()),
             MeshMaterial3d(window_glow.clone()),
             Transform::from_xyz(x, 1.5, z + 3.06),
         ));
     }
+    // Перила рвутся у грунтового перекрёстка — дорога должна быть проезжей.
     for y in [0.5, 0.78] {
-        commands.spawn((
-            Mesh3d(rail_mesh.clone()),
-            MeshMaterial3d(wood.clone()),
-            Transform::from_xyz(0.0, y, -(WORLD_EDGE + 108.0)),
-        ));
+        for (x0, x1) in [(-210.0_f32, -67.0), (-53.0, 68.0), (102.0, 210.0)] {
+            commands.spawn((
+                Mesh3d(rail_mesh.clone()),
+                MeshMaterial3d(wood.clone()),
+                Transform::from_xyz((x0 + x1) * 0.5, y, -(WORLD_EDGE + 108.0))
+                    .with_scale(Vec3::new((x1 - x0) / 420.0, 1.0, 1.0)),
+            ));
+        }
     }
     // Расширенная деревня: второй просёлок, дома с верандами, стога,
     // придорожные фонари, деревья, водонапорная башня с лавками и
@@ -245,6 +309,9 @@ pub fn spawn_village(
     {
         let side = if index % 2 == 0 { 1.0 } else { -1.0 };
         let z = village_road + side * 22.0;
+        if !prop_is_clear(Vec2::new(x, z), Vec2::new(3.5, 3.0)) {
+            continue;
+        }
         commands.spawn((
             Mesh3d(hut.clone()),
             MeshMaterial3d(wall.clone()),
@@ -284,15 +351,18 @@ pub fn spawn_village(
         ));
     }
     for x in [-160.0_f32, -80.0, 0.0, 80.0, 160.0] {
+        if !prop_is_clear(Vec2::new(x, village_road + 6.5), Vec2::splat(0.2)) {
+            continue;
+        }
         commands.spawn((
             Mesh3d(lamp_pole.clone()),
             MeshMaterial3d(wood.clone()),
-            Transform::from_xyz(x, 1.3, village_road + 5.0),
+            Transform::from_xyz(x, 1.3, village_road + 6.5),
         ));
         commands.spawn((
             Mesh3d(lamp_head.clone()),
             MeshMaterial3d(window_glow.clone()),
-            Transform::from_xyz(x, 2.7, village_road + 5.0),
+            Transform::from_xyz(x, 2.7, village_road + 6.5),
         ));
     }
     // Центральная площадь: водонапорная башня и рыночные лавки.
@@ -322,6 +392,14 @@ pub fn spawn_village(
         Transform::from_xyz(85.0, 2.1, -(WORLD_EDGE + 112.0)),
     ));
     for post in -21..=21 {
+        if ((post * 10) as f32 + 60.0).abs() < 7.0
+            || (Vec2::new((post * 10) as f32, -(WORLD_EDGE + 108.0))
+                - crate::SERVICE_VILLAGE_GARAGE)
+                .length()
+                < 9.0
+        {
+            continue;
+        }
         commands.spawn((
             Mesh3d(fence_post.clone()),
             MeshMaterial3d(wood.clone()),
@@ -463,6 +541,9 @@ impl OpenLotKit {
         {
             let x = center.x + offset.0;
             let z = center.y + offset.1;
+            if !prop_is_clear(Vec2::new(x, z), Vec2::splat(1.3)) {
+                continue;
+            }
             commands.spawn((
                 Mesh3d(self.trunk_mesh.clone()),
                 MeshMaterial3d(self.bark.clone()),
@@ -480,6 +561,9 @@ impl OpenLotKit {
                     Transform::from_xyz(x + 2.2, 0.28, z + 2.2),
                 ));
             }
+        }
+        if !prop_is_clear(Vec2::new(center.x + 2.6, center.y - 2.6), Vec2::splat(0.25)) {
+            return;
         }
         commands.spawn((
             Mesh3d(self.pole_mesh.clone()),

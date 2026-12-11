@@ -218,3 +218,106 @@ fn wanted_caps_at_six_and_decays_in_stages() {
     }
     assert_eq!(wanted.level, 0);
 }
+
+#[test]
+fn no_world_props_or_buildings_overlap_roads() {
+    use bevy::ecs::system::RunSystemOnce;
+    // Полная генерация мира: город 16×16, пляж, парки и деревня.
+    let mut world = World::new();
+    world.init_resource::<Assets<Mesh>>();
+    world.init_resource::<Assets<StandardMaterial>>();
+    world.init_resource::<Assets<Image>>();
+    world.init_resource::<Assets<Font>>();
+    world.init_resource::<Assets<bevy::light::atmosphere::ScatteringMedium>>();
+    world.insert_resource(crate::Game::default());
+    world
+        .run_system_once(crate::setup)
+        .expect("генерация города, пляжа и деревни");
+    world
+        .run_system_once(super::super::city_neon::spawn_city_neon)
+        .expect("генерация неона, парков и побережья");
+
+    // Каждый заспавненный объём выше покрытия — здание, дерево, фонарь,
+    // скамейка, проп — проверяется на пересечение с дорожным коридором.
+    // Полуразмеры меша в мировых осях — из вершинных позиций.
+    fn mesh_half(mesh: &Mesh, scale: Vec3) -> Option<Vec3> {
+        let values = mesh.attribute(Mesh::ATTRIBUTE_POSITION)?;
+        let bevy::mesh::VertexAttributeValues::Float32x3(points) = values else {
+            return None;
+        };
+        let mut min = Vec3::splat(f32::INFINITY);
+        let mut max = Vec3::splat(f32::NEG_INFINITY);
+        for point in points {
+            let value = Vec3::new(point[0], point[1], point[2]);
+            min = min.min(value);
+            max = max.max(value);
+        }
+        let half = (max - min) * 0.5;
+        Some(half * scale.abs())
+    }
+
+    let mut query =
+        world.query_filtered::<(&Transform, &Mesh3d), Without<bevy::ecs::hierarchy::ChildOf>>();
+    let meshes = world.resource::<Assets<Mesh>>();
+    let mut offenders = Vec::new();
+    for (transform, mesh3d) in query.iter(&world) {
+        let Some(mesh) = meshes.get(&mesh3d.0) else {
+            continue;
+        };
+        let Some(extents) = mesh_half(mesh, transform.scale) else {
+            continue;
+        };
+        // Поворот на 90° меняет местами полуразмеры по осям.
+        let axis = transform.rotation * Vec3::X;
+        let (half_x, half_z) = if axis.z.abs() > axis.x.abs() {
+            (extents.z, extents.x)
+        } else {
+            (extents.x, extents.z)
+        };
+        let half = Vec2::new(half_x, half_z);
+        let top = transform.translation.y + extents.y;
+        // Плоские покрытия (дороги, разметка, тротуары, газоны, вода) —
+        // это сама топография, а не пропсы; всё выше фонарных голов —
+        // небо, луна, звёзды, вывески и окна над зданиями.
+        if top < 0.35 || transform.translation.y > 3.6 {
+            continue;
+        }
+        let center = Vec2::new(transform.translation.x, transform.translation.z);
+        // Стартовая машина игрока — транспорт, а не препятствие.
+        if center.distance(Vec2::new(crate::SPAWN_CAR.x, crate::SPAWN_CAR.z)) < 4.5 {
+            continue;
+        }
+        // Трамплины, отбойники мира и карман гаража — дорожная обстановка.
+        if crate::RAMP_SPOTS
+            .iter()
+            .any(|spot| center.distance(*spot) < 5.0)
+        {
+            continue;
+        }
+        if center.x.abs() >= crate::WORLD_EDGE - 1.0
+            || center.y <= -crate::world_gen::VILLAGE_SOUTH_EDGE + 1.0
+        {
+            continue;
+        }
+        if center.distance(crate::SERVICE_VILLAGE_GARAGE) < 2.5 {
+            continue;
+        }
+        // Маяки заданий — игровые ориентиры над точками миссий на дорогах.
+        if (0..24).any(|stage| {
+            let target = crate::missions::current_target(stage);
+            center.distance(Vec2::new(target.x, target.z)) < 2.5
+        }) {
+            continue;
+        }
+        if crate::world_gen::is_on_road_or_intersection(center, half) {
+            offenders.push(format!(
+                "{center:?} half={half:?} top={top:.2} y={:.2}",
+                transform.translation.y
+            ));
+        }
+    }
+    assert!(
+        offenders.is_empty(),
+        "объекты на дорогах или обочинах: {offenders:?}"
+    );
+}
