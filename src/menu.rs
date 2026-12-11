@@ -685,8 +685,19 @@ fn build_menu_tree(commands: &mut Commands, root: Entity, game: &Game) {
                         16.0,
                         ACCENT_AMBER,
                     ));
-                    for nick in ["INVIZ", "_ysardm", "darksaide", "noisynekitos"] {
-                        body.spawn(text_row(nick, 15.0, TEXT_PRIMARY));
+                    // Ник и страна текстом (без emoji-флагов): строки
+                    // проходят регрессию глифов UiFonts без квадратиков.
+                    for (nick, country) in [
+                        ("INVIZ", Message::CountryUae),
+                        ("_ysardm", Message::CountryRussia),
+                        ("darksaide", Message::CountryRussia),
+                        ("noisynekitos", Message::CountryRussia),
+                    ] {
+                        body.spawn(text_row(
+                            &format!("{nick} ({})", t(lang, country)),
+                            15.0,
+                            TEXT_PRIMARY,
+                        ));
                     }
                 }
             });

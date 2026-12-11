@@ -313,6 +313,12 @@ impl Language {
             (Language::Russian, Message::ContractShort) => "Контракт",
             (Language::English, Message::ContractShort) => "Contract",
             (Language::Persian, Message::ContractShort) => "قرارداد",
+            (Language::Russian, Message::CountryUae) => "ОАЭ",
+            (Language::English, Message::CountryUae) => "UAE",
+            (Language::Persian, Message::CountryUae) => "امارات",
+            (Language::Russian, Message::CountryRussia) => "Россия",
+            (Language::English, Message::CountryRussia) => "Russia",
+            (Language::Persian, Message::CountryRussia) => "روسیه",
             (Language::Russian, Message::Campaign1Name) => "Первое поручение",
             (Language::English, Message::Campaign1Name) => "First Errand",
             (Language::Persian, Message::Campaign1Name) => "اولین مأموریت",
@@ -992,6 +998,8 @@ pub enum Message {
     ActLabel,
     MissionLabel,
     ContractShort,
+    CountryUae,
+    CountryRussia,
     Campaign1Name,
     Campaign1Brief,
     Campaign1Outro,
@@ -1049,7 +1057,7 @@ pub enum Message {
 
 impl Message {
     /// Полный список ключей — для тестов покрытия перевода.
-    pub const ALL: [Message; 174] = [
+    pub const ALL: [Message; 176] = [
         Message::MenuNewGame,
         Message::MenuLoadGame,
         Message::MenuSettings,
@@ -1171,6 +1179,8 @@ impl Message {
         Message::ActLabel,
         Message::MissionLabel,
         Message::ContractShort,
+        Message::CountryUae,
+        Message::CountryRussia,
         Message::Campaign1Name,
         Message::Campaign1Brief,
         Message::Campaign1Outro,
