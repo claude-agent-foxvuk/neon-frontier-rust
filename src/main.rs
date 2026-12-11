@@ -134,6 +134,8 @@ struct EffectsAssets {
 /// Точки сервиса: (автосервис, оружейный тайник).
 const SERVICE_SPRAY: Vec2 = Vec2::new(120.0, -72.0);
 const SERVICE_STASH: Vec2 = Vec2::new(-72.0, 120.0);
+/// Сельский гараж: починка и сброс розыска прямо в деревне.
+const SERVICE_VILLAGE_GARAGE: Vec2 = Vec2::new(85.0, -(WORLD_EDGE + 112.0));
 const SPRAY_PRICE: u32 = 250;
 const STASH_PRICE: u32 = 200;
 
@@ -1073,10 +1075,13 @@ fn setup(
             ..default()
         }),
     ];
-    for (index, spot) in [SERVICE_SPRAY, SERVICE_STASH].into_iter().enumerate() {
+    for (index, spot) in [SERVICE_SPRAY, SERVICE_STASH, SERVICE_VILLAGE_GARAGE]
+        .into_iter()
+        .enumerate()
+    {
         commands.spawn((
             Mesh3d(service_mesh.clone()),
-            MeshMaterial3d(service_glow[index].clone()),
+            MeshMaterial3d(service_glow[index % service_glow.len()].clone()),
             Transform::from_xyz(spot.x, 2.6, spot.y),
             ServiceMarker,
         ));
@@ -1365,10 +1370,13 @@ fn setup(
             ..default()
         }),
     ];
-    for (index, spot) in [SERVICE_SPRAY, SERVICE_STASH].into_iter().enumerate() {
+    for (index, spot) in [SERVICE_SPRAY, SERVICE_STASH, SERVICE_VILLAGE_GARAGE]
+        .into_iter()
+        .enumerate()
+    {
         commands.spawn((
             Mesh3d(service_mesh.clone()),
-            MeshMaterial3d(service_glow[index].clone()),
+            MeshMaterial3d(service_glow[index % service_glow.len()].clone()),
             Transform::from_xyz(spot.x, 2.6, spot.y),
             ServiceMarker,
         ));
@@ -2709,7 +2717,8 @@ fn service_points(
     let lang = game.settings.language;
     let position = Vec2::new(game.car.x, game.car.z);
     if game.driving
-        && position.distance(SERVICE_SPRAY) < 6.5
+        && (position.distance(SERVICE_SPRAY) < 6.5
+            || position.distance(SERVICE_VILLAGE_GARAGE) < 6.5)
         && game.credits >= SPRAY_PRICE
         && (game.car_health < 99.5 || wanted.level > 0)
     {

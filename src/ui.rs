@@ -1040,6 +1040,7 @@ pub fn minimap_rects() -> Vec<MiniRect> {
     rects.push(mini_rect(-80.0, 112.0, -64.0, 128.0, MiniKind::Service));
     // Деревня / пригород южнее города.
     rects.push(mini_rect(-220.0, -640.0, 220.0, -460.0, MiniKind::Village));
+    rects.push(mini_rect(78.0, -524.0, 92.0, -510.0, MiniKind::Service));
     rects.push(mini_rect(
         MINIMAP_X_MIN,
         crate::NORTH_BEACH_START,
@@ -1339,7 +1340,7 @@ mod tests {
                 .iter()
                 .filter(|rect| rect.kind == MiniKind::Service)
                 .count(),
-            2
+            3
         );
         assert!(rects.iter().any(|rect| rect.kind == MiniKind::Water));
         assert_eq!(rects[0].kind, MiniKind::Ground);

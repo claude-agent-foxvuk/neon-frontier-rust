@@ -221,6 +221,106 @@ pub fn spawn_village(
             Transform::from_xyz(0.0, y, -(WORLD_EDGE + 108.0)),
         ));
     }
+    // Расширенная деревня: второй просёлок, дома с верандами, стога,
+    // придорожные фонари, деревья, водонапорная башня с лавками и
+    // сельский гараж-мастерская.
+    let cross_mesh = meshes.add(Cuboid::new(6.0, 0.05, 130.0));
+    commands.spawn((
+        Mesh3d(cross_mesh),
+        MeshMaterial3d(path_mat.clone()),
+        Transform::from_xyz(-60.0, -0.05, village_road - 30.0),
+    ));
+    let veranda = meshes.add(Cuboid::new(3.4, 0.12, 1.6));
+    let haystack = meshes.add(Cylinder::new(1.15, 1.5));
+    let lamp_pole = meshes.add(Cylinder::new(0.07, 2.6));
+    let lamp_head = meshes.add(Cuboid::new(0.32, 0.16, 0.32));
+    let tree_trunk = meshes.add(Cylinder::new(0.16, 1.9));
+    let tree_canopy = meshes.add(Sphere::new(1.45));
+    let tower_leg = meshes.add(Cylinder::new(0.12, 5.0));
+    let tower_tank = meshes.add(Cylinder::new(1.8, 2.2));
+    let stall = meshes.add(Cuboid::new(2.4, 1.0, 1.2));
+    for (index, x) in [-195.0_f32, -105.0, -15.0, 75.0, 165.0]
+        .into_iter()
+        .enumerate()
+    {
+        let side = if index % 2 == 0 { 1.0 } else { -1.0 };
+        let z = village_road + side * 22.0;
+        commands.spawn((
+            Mesh3d(hut.clone()),
+            MeshMaterial3d(wall.clone()),
+            Transform::from_xyz(x, 1.2, z),
+        ));
+        commands.spawn((
+            Mesh3d(roof_mesh.clone()),
+            MeshMaterial3d(roof.clone()),
+            Transform::from_xyz(x, 2.95, z),
+        ));
+        commands.spawn((
+            Mesh3d(veranda.clone()),
+            MeshMaterial3d(wood.clone()),
+            Transform::from_xyz(x, 1.0, z - side * 3.9),
+        ));
+        commands.spawn((
+            Mesh3d(haystack.clone()),
+            MeshMaterial3d(garden.clone()),
+            Transform::from_xyz(x + 5.0, 0.75, z - side * 5.5),
+        ));
+    }
+    for (x, z) in [
+        (-25.0_f32, -560.0),
+        (40.0, -560.0),
+        (-150.0, -560.0),
+        (120.0, -560.0),
+    ] {
+        commands.spawn((
+            Mesh3d(tree_trunk.clone()),
+            MeshMaterial3d(wood.clone()),
+            Transform::from_xyz(x, 0.95, z),
+        ));
+        commands.spawn((
+            Mesh3d(tree_canopy.clone()),
+            MeshMaterial3d(grass.clone()),
+            Transform::from_xyz(x, 2.6, z),
+        ));
+    }
+    for x in [-160.0_f32, -80.0, 0.0, 80.0, 160.0] {
+        commands.spawn((
+            Mesh3d(lamp_pole.clone()),
+            MeshMaterial3d(wood.clone()),
+            Transform::from_xyz(x, 1.3, village_road + 5.0),
+        ));
+        commands.spawn((
+            Mesh3d(lamp_head.clone()),
+            MeshMaterial3d(window_glow.clone()),
+            Transform::from_xyz(x, 2.7, village_road + 5.0),
+        ));
+    }
+    // Центральная площадь: водонапорная башня и рыночные лавки.
+    for (dx, dz) in [(-1.6_f32, -1.6), (1.6, -1.6), (-1.6, 1.6), (1.6, 1.6)] {
+        commands.spawn((
+            Mesh3d(tower_leg.clone()),
+            MeshMaterial3d(wood.clone()),
+            Transform::from_xyz(55.0 + dx, 2.5, village_road - 18.0 + dz),
+        ));
+    }
+    commands.spawn((
+        Mesh3d(tower_tank.clone()),
+        MeshMaterial3d(wood.clone()),
+        Transform::from_xyz(55.0, 5.6, village_road - 18.0),
+    ));
+    for index in 0..3 {
+        commands.spawn((
+            Mesh3d(stall.clone()),
+            MeshMaterial3d(wall.clone()),
+            Transform::from_xyz(42.0 + index as f32 * 3.4, 0.5, village_road - 9.0),
+        ));
+    }
+    // Сельский гараж / автомастерская — точка починки и сброса розыска.
+    commands.spawn((
+        Mesh3d(barn.clone()),
+        MeshMaterial3d(roof.clone()),
+        Transform::from_xyz(85.0, 2.1, -(WORLD_EDGE + 112.0)),
+    ));
     for post in -21..=21 {
         commands.spawn((
             Mesh3d(fence_post.clone()),

@@ -93,6 +93,8 @@ pub(super) fn simulate_traffic(
     player_forward: Vec3,
     parked_vehicle: Option<Body>,
     player_in_vehicle: bool,
+    player_shooting: bool,
+    wanted_level: u8,
     player_contact_body: Body,
     traffic_vehicle_bodies: &mut Vec<Body>,
     patrol_vehicle_bodies: &[Body],
@@ -234,6 +236,26 @@ pub(super) fn simulate_traffic(
             car.avoid_offset = 0.0;
         }
 
+        // Живые водители: пропускают погоню с сиреной (прижимаются вправо
+        // и притормаживают), ускоряются от выстрелов, осторожно объезжают
+        // заторы.
+        let to_here = here - player_flat;
+        let siren_near = wanted_level > 0
+            && patrol_vehicle_bodies
+                .iter()
+                .any(|body| (Vec2::new(body.center.x, body.center.y) - here).length() < 45.0);
+        let panic_near = player_shooting && to_here.length() < 28.0;
+        let mut cruise = car.speed;
+        if siren_near {
+            cruise *= 0.55;
+            car.lane_offset = (car.lane_offset + CAR_LANE_OFFSET * dt * 0.8).min(CAR_LANE_OFFSET);
+        }
+        if panic_near {
+            cruise *= 1.4;
+        }
+        if car.avoid_offset.abs() > 0.05 {
+            cruise *= 0.75;
+        }
         let mut moved_distance = 0.0_f32;
         if car.stop_timer <= 0.0 {
             let lateral_step = (car.avoid_offset - car.lane_offset)
@@ -250,7 +272,7 @@ pub(super) fn simulate_traffic(
             // Do not move forward into the obstacle while still crossing lanes.
             let has_passing_clearance = car.lane_offset.abs() >= CAR_PASSING_OFFSET - 0.1;
             if lateral_clear && (!blocked_ahead || has_passing_clearance) {
-                let delta = forward * car.speed * dt;
+                let delta = forward * cruise * dt;
                 candidate = crate::physics::move_with_slide(candidate, delta, |point| {
                     vehicle_city_collision(point, vehicle_yaw) || blocks_movement(point)
                 });

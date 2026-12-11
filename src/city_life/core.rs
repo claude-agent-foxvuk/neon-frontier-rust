@@ -12,8 +12,8 @@ const CAR_PASSING_OFFSET: f32 = CAR_BODY_RADIUS * 2.0 + 0.2;
 const CAR_STOP_SECONDS: f32 = 1.1;
 const OFFICER_BODY_RADIUS: f32 = 0.34;
 const OFFICER_SPEED: f32 = 5.2;
-const OFFICER_STOP_DISTANCE: f32 = 8.5;
-const OFFICER_RETREAT_DISTANCE: f32 = 9.0;
+const OFFICER_STOP_DISTANCE: f32 = 14.0;
+const OFFICER_RETREAT_DISTANCE: f32 = 10.0;
 const POLICE_SHOT_MIN_DISTANCE: f32 = 8.0;
 const POLICE_SHOT_MAX_DISTANCE: f32 = 18.0;
 const POLICE_SHOT_COOLDOWN: f32 = 1.25;
@@ -892,10 +892,10 @@ fn spawn_city_life(
             });
     }
 
-    // Деревня / пригород: редкие жители вдоль просёлочной дороги.
-    for index in 0..4 {
+    // Деревня / пригород: сельчане вдоль просёлочной дороги и дворов.
+    for index in 0..8 {
         let origin = Vec3::new(
-            -120.0 + index as f32 * 80.0,
+            -120.0 + index as f32 * 45.0,
             0.82,
             -(crate::world_gen::VILLAGE_SOUTH_EDGE - 128.0) + (index % 2) as f32 * 18.0,
         );
@@ -926,8 +926,8 @@ fn spawn_city_life(
                 ));
             });
     }
-    // Деревня: редкий трафик по грунтовой дороге.
-    for slot in 0..2 {
+    // Деревня: редкий трафик — пикапы, внедорожники и седаны.
+    for slot in 0..4 {
         let direction = if slot % 2 == 0 { 1.0 } else { -1.0 };
         commands
             .spawn((

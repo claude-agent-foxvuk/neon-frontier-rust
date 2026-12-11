@@ -252,6 +252,22 @@ pub(super) fn simulate_police(
                     (now * 0.28 + patrol.phase).cos() * 5.0,
                 )
         };
+        // Тактика перехвата: экипажи упреждают траекторию игрока и на 2+
+        // звёздах заходят с разных сторон, а не топчутся в хвосте.
+        let target = if police_has_sight {
+            let lead = Vec2::new(probe.forward.x, probe.forward.z)
+                * player_speed
+                * if wanted.level >= 2 { 0.6 } else { 0.35 };
+            let flank = if wanted.level >= 2 && index % 2 == 1 {
+                let to_player = (player_flat - position).normalize_or_zero();
+                Vec2::new(-to_player.y, to_player.x) * 10.0
+            } else {
+                Vec2::ZERO
+            };
+            player_flat + lead + flank
+        } else {
+            target
+        };
         let delta = target - position;
         let distance = delta.length();
         let stop_distance = if wanted.level >= 2 {
@@ -261,7 +277,16 @@ pub(super) fn simulate_police(
         };
         if distance > stop_distance {
             let speed = tactics.map_or(2.4, |tactics| tactics.speed);
-            let movement = delta.normalize() * (speed * dt).min(distance - stop_distance);
+            let mut movement = delta.normalize() * (speed * dt).min(distance - stop_distance);
+            // Застряли в углу или на бордюре — мгновенно сдаём назад
+            // с выворотом руля и возвращаемся в погоню.
+            let stuck = patrol_history.get(index).map_or(0.0, |entry| entry.1);
+            if stuck > 1.2 {
+                let sideways = Vec2::new(-movement.y, movement.x)
+                    * 0.45
+                    * if index % 2 == 0 { 1.0 } else { -1.0 };
+                movement = -movement * 0.6 + sideways;
+            }
             let vehicle_yaw = movement.y.atan2(movement.x);
             let mut blockers = traffic_vehicle_bodies.to_vec();
             blockers.extend(
@@ -411,16 +436,27 @@ pub(super) fn simulate_police(
             patrol_position,
             police_has_sight,
         );
-        let to_target = officer_target - position;
+        // Тактика пеших: держат огневую дистанцию, заходят с флангов
+        // и на перезарядке уходят в сторону, не сбиваясь в кучу.
+        let to_officer_line = (position - player_flat).normalize_or_zero();
+        let flank = Vec2::new(-to_officer_line.y, to_officer_line.x)
+            * if officer.patrol_index % 2 == 0 { 5.0 } else { -5.0 };
+        let to_target = officer_target + flank - position;
         let distance = to_target.length();
         let speed = foot_officer_speed(wanted.level);
-        let movement = if distance > OFFICER_STOP_DISTANCE {
+        let mut movement = if distance > OFFICER_STOP_DISTANCE {
             to_target.normalize() * (speed * dt).min(distance - OFFICER_STOP_DISTANCE)
         } else if distance < OFFICER_RETREAT_DISTANCE {
             -to_target.normalize() * (speed * dt).min(OFFICER_RETREAT_DISTANCE - distance)
         } else {
             Vec2::ZERO
         };
+        if officer.shot_timer > 1.2 {
+            let strafe = Vec2::new(-to_target.y, to_target.x).normalize_or_zero()
+                * (speed * dt * 0.6)
+                * if officer_index % 2 == 0 { 1.0 } else { -1.0 };
+            movement += strafe;
+        }
         let mut next = position;
         if movement.length_squared() > 0.0 {
             let mut blockers = traffic_vehicle_bodies.to_vec();

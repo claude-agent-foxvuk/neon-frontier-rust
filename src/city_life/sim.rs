@@ -128,6 +128,8 @@ pub(super) fn simulate_city_life(
         player_forward,
         parked_vehicle,
         probe.in_vehicle,
+        shooting,
+        wanted.level,
         player_contact_body,
         &mut traffic_vehicle_bodies,
         &patrol_vehicle_bodies,

@@ -685,7 +685,7 @@ fn build_menu_tree(commands: &mut Commands, root: Entity, game: &Game) {
                         16.0,
                         ACCENT_AMBER,
                     ));
-                    for nick in ["INVIZ", "_ysardm", "darksaide"] {
+                    for nick in ["INVIZ", "_ysardm", "darksaide", "noisynekitos"] {
                         body.spawn(text_row(nick, 15.0, TEXT_PRIMARY));
                     }
                 }
@@ -1318,7 +1318,10 @@ pub(crate) fn update_hud_panels(
                 } else if game.driving && game.speed.abs() < 2.0 {
                     format!("[E] {}", t(lang, Message::PromptExitCar))
                 } else if game.driving
-                    && Vec2::new(game.car.x, game.car.z).distance(crate::SERVICE_SPRAY) < 6.5
+                    && (Vec2::new(game.car.x, game.car.z).distance(crate::SERVICE_SPRAY) < 6.5
+                        || Vec2::new(game.car.x, game.car.z)
+                            .distance(crate::SERVICE_VILLAGE_GARAGE)
+                            < 6.5)
                 {
                     format!(
                         "[E] {} — ${}",
