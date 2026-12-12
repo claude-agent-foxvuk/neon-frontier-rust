@@ -131,6 +131,16 @@ pub fn prop_is_clear(center: Vec2, half: Vec2) -> bool {
 /// прежнюю кромку города.
 pub const VILLAGE_SOUTH_EDGE: f32 = WORLD_EDGE + 250.0;
 
+/// Визуальная ширина поверхностей по X: с большим запасом за физические
+/// границы мира (±WORLD_EDGE), чтобы у песка, океана и земли деревни не
+/// было обрезанных боков и пустоты по краям.
+pub const SURFACE_SPAN_X: f32 = 1200.0;
+/// Океан визуально уходит к горизонту за пределы физической глубины.
+pub const OCEAN_VISUAL_DEPTH: f32 = 420.0;
+/// Земля деревни накрывает всю ширину карты и южную границу с запасом.
+pub const VILLAGE_GROUND_CENTER_Z: f32 = -(crate::WORLD_EDGE + 128.0);
+pub const VILLAGE_GROUND_DEPTH: f32 = 260.0;
+
 /// Деревня / пригород: грунтовая дорога, дома с крышами, сараи и заборы
 /// вдоль просёлка — светлый контраст неоновому центру.
 pub fn spawn_village(
@@ -158,11 +168,11 @@ pub fn spawn_village(
         perceptual_roughness: 0.95,
         ..default()
     });
-    let ground = meshes.add(Cuboid::new(430.0, 0.08, 240.0));
+    let ground = meshes.add(Cuboid::new(SURFACE_SPAN_X, 0.08, VILLAGE_GROUND_DEPTH));
     commands.spawn((
         Mesh3d(ground),
         MeshMaterial3d(dirt.clone()),
-        Transform::from_xyz(0.0, -0.32, -(WORLD_EDGE + 125.0)),
+        Transform::from_xyz(0.0, -0.32, VILLAGE_GROUND_CENTER_Z),
     ));
     let road = meshes.add(Cuboid::new(430.0, 0.06, 7.0));
     commands.spawn((
@@ -181,6 +191,10 @@ pub fn spawn_village(
             Mesh3d(hut.clone()),
             MeshMaterial3d(wall.clone()),
             Transform::from_xyz(x, 1.2, z),
+            StaticProp {
+                body: physics::Body::new(Vec2::new(x, z), 3.5, 3.0, 0.0),
+                kind: PropKind::Hut,
+            },
         ));
         commands.spawn((
             Mesh3d(roof_mesh.clone()),
@@ -193,6 +207,10 @@ pub fn spawn_village(
             Mesh3d(barn.clone()),
             MeshMaterial3d(wood.clone()),
             Transform::from_xyz(x, 1.8, -(WORLD_EDGE + 185.0)),
+            StaticProp {
+                body: physics::Body::new(Vec2::new(x, -(WORLD_EDGE + 185.0)), 5.5, 4.0, 0.0),
+                kind: PropKind::Barn,
+            },
         ));
     }
     // Живая провинция: грядки, кусты, тропинка, колодец с дровяником,
@@ -248,6 +266,10 @@ pub fn spawn_village(
         Mesh3d(well_mesh.clone()),
         MeshMaterial3d(wood.clone()),
         Transform::from_xyz(30.0, 0.45, village_road + 6.5),
+        StaticProp {
+            body: physics::Body::new(Vec2::new(30.0, village_road + 6.5), 1.0, 1.0, 0.0),
+            kind: PropKind::Well,
+        },
     ));
     commands.spawn((
         Mesh3d(well_roof.clone()),
@@ -265,6 +287,16 @@ pub fn spawn_village(
             ),
         ));
     }
+    // Дровяник — твёрдая куча поленьев у дома.
+    commands.spawn((
+        Mesh3d(log_mesh.clone()),
+        MeshMaterial3d(wood.clone()),
+        Transform::from_xyz(-38.85, 0.36, village_road - 6.5),
+        StaticProp {
+            body: physics::Body::new(Vec2::new(-38.85, village_road - 6.5), 1.7, 0.8, 0.0),
+            kind: PropKind::Woodpile,
+        },
+    ));
     for index in 0..5 {
         let x = -140.0 + index as f32 * 70.0;
         let z = -(WORLD_EDGE + 92.0) + (index % 2) as f32 * 40.0;
@@ -316,6 +348,10 @@ pub fn spawn_village(
             Mesh3d(hut.clone()),
             MeshMaterial3d(wall.clone()),
             Transform::from_xyz(x, 1.2, z),
+            StaticProp {
+                body: physics::Body::new(Vec2::new(x, z), 3.5, 3.0, 0.0),
+                kind: PropKind::Hut,
+            },
         ));
         commands.spawn((
             Mesh3d(roof_mesh.clone()),
@@ -331,6 +367,10 @@ pub fn spawn_village(
             Mesh3d(haystack.clone()),
             MeshMaterial3d(garden.clone()),
             Transform::from_xyz(x + 5.0, 0.75, z - side * 5.5),
+            StaticProp {
+                body: physics::Body::new(Vec2::new(x + 5.0, z - side * 5.5), 1.15, 1.15, 0.0),
+                kind: PropKind::Haystack,
+            },
         ));
     }
     for (x, z) in [
@@ -343,6 +383,10 @@ pub fn spawn_village(
             Mesh3d(tree_trunk.clone()),
             MeshMaterial3d(wood.clone()),
             Transform::from_xyz(x, 0.95, z),
+            StaticProp {
+                body: physics::Body::new(Vec2::new(x, z), 0.45, 0.45, 0.0),
+                kind: PropKind::Tree,
+            },
         ));
         commands.spawn((
             Mesh3d(tree_canopy.clone()),
@@ -358,6 +402,10 @@ pub fn spawn_village(
             Mesh3d(lamp_pole.clone()),
             MeshMaterial3d(wood.clone()),
             Transform::from_xyz(x, 1.3, village_road + 6.5),
+            StaticProp {
+                body: physics::Body::new(Vec2::new(x, village_road + 6.5), 0.45, 0.45, 0.0),
+                kind: PropKind::Lamp,
+            },
         ));
         commands.spawn((
             Mesh3d(lamp_head.clone()),
@@ -377,12 +425,25 @@ pub fn spawn_village(
         Mesh3d(tower_tank.clone()),
         MeshMaterial3d(wood.clone()),
         Transform::from_xyz(55.0, 5.6, village_road - 18.0),
+        StaticProp {
+            body: physics::Body::new(Vec2::new(55.0, village_road - 18.0), 2.0, 2.0, 0.0),
+            kind: PropKind::WaterTower,
+        },
     ));
     for index in 0..3 {
         commands.spawn((
             Mesh3d(stall.clone()),
             MeshMaterial3d(wall.clone()),
             Transform::from_xyz(42.0 + index as f32 * 3.4, 0.5, village_road - 9.0),
+            StaticProp {
+                body: physics::Body::new(
+                    Vec2::new(42.0 + index as f32 * 3.4, village_road - 9.0),
+                    1.2,
+                    0.6,
+                    0.0,
+                ),
+                kind: PropKind::Stall,
+            },
         ));
     }
     // Сельский гараж / автомастерская — точка починки и сброса розыска.
@@ -390,6 +451,10 @@ pub fn spawn_village(
         Mesh3d(barn.clone()),
         MeshMaterial3d(roof.clone()),
         Transform::from_xyz(85.0, 2.1, -(WORLD_EDGE + 112.0)),
+        StaticProp {
+            body: physics::Body::new(crate::SERVICE_VILLAGE_GARAGE, 4.5, 3.2, 0.0),
+            kind: PropKind::Barn,
+        },
     ));
     for post in -21..=21 {
         if ((post * 10) as f32 + 60.0).abs() < 7.0
@@ -503,6 +568,10 @@ impl OpenLotKit {
                         Mesh3d(self.car_body_mesh.clone()),
                         MeshMaterial3d(paint.clone()),
                         Transform::from_xyz(x, 0.42, z),
+                        StaticProp {
+                            body: physics::Body::new(Vec2::new(x, z), 0.95, 2.05, 0.0),
+                            kind: PropKind::ParkedCar,
+                        },
                     ))
                     .with_children(|car| {
                         car.spawn((
@@ -548,6 +617,10 @@ impl OpenLotKit {
                 Mesh3d(self.trunk_mesh.clone()),
                 MeshMaterial3d(self.bark.clone()),
                 Transform::from_xyz(x, 0.85, z),
+                StaticProp {
+                    body: physics::Body::new(Vec2::new(x, z), 0.45, 0.45, 0.0),
+                    kind: PropKind::Tree,
+                },
             ));
             commands.spawn((
                 Mesh3d(self.canopy_mesh.clone()),
@@ -559,6 +632,10 @@ impl OpenLotKit {
                     Mesh3d(self.bench_mesh.clone()),
                     MeshMaterial3d(self.bench.clone()),
                     Transform::from_xyz(x + 2.2, 0.28, z + 2.2),
+                    StaticProp {
+                        body: physics::Body::new(Vec2::new(x + 2.2, z + 2.2), 0.85, 0.26, 0.0),
+                        kind: PropKind::Bench,
+                    },
                 ));
             }
         }
@@ -569,6 +646,15 @@ impl OpenLotKit {
             Mesh3d(self.pole_mesh.clone()),
             MeshMaterial3d(self.lamp_metal.clone()),
             Transform::from_xyz(center.x + 2.6, 1.3, center.y - 2.6),
+            StaticProp {
+                body: physics::Body::new(
+                    Vec2::new(center.x + 2.6, center.y - 2.6),
+                    0.45,
+                    0.45,
+                    0.0,
+                ),
+                kind: PropKind::Lamp,
+            },
         ));
         commands.spawn((
             Mesh3d(self.lamp_mesh.clone()),

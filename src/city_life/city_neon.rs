@@ -9,7 +9,6 @@ const PARK_BENCH_HALF_LENGTH: f32 = 0.72;
 const PARK_BENCH_HALF_WIDTH: f32 = 0.23;
 const NORTH_BEACH_START: f32 = crate::NORTH_BEACH_START;
 const NORTH_WATER_START: f32 = crate::NORTH_WATER_START;
-const NORTH_WATER_DEPTH: f32 = crate::NORTH_WATER_DEPTH;
 
 #[derive(Clone, Copy)]
 struct NeonDetail {
@@ -367,10 +366,17 @@ fn spawn_north_coast(
 ) {
     let (sand_texture, water_texture) = crate::procedural::add_coast_textures(images);
     let beach_width = NORTH_WATER_START - NORTH_BEACH_START;
-    let beach_mesh = meshes.add(Cuboid::new(340.0, 0.08, beach_width));
-    let wet_sand_mesh = meshes.add(Cuboid::new(340.0, 0.035, 2.4));
-    let foam_mesh = meshes.add(Cuboid::new(340.0, 0.05, 1.2));
-    let water_mesh = meshes.add(Cuboid::new(340.0, 0.08, NORTH_WATER_DEPTH));
+    // Песок, прибой и океан — на всю ширину карты с запасом до горизонта,
+    // чтобы слева и справа не было обрезанных краёв и пустоты.
+    let surface_span = crate::world_gen::SURFACE_SPAN_X;
+    let beach_mesh = meshes.add(Cuboid::new(surface_span, 0.08, beach_width));
+    let wet_sand_mesh = meshes.add(Cuboid::new(surface_span, 0.035, 2.4));
+    let foam_mesh = meshes.add(Cuboid::new(surface_span, 0.05, 1.2));
+    let water_mesh = meshes.add(Cuboid::new(
+        surface_span,
+        0.08,
+        crate::world_gen::OCEAN_VISUAL_DEPTH,
+    ));
     let beach_material = materials.add(StandardMaterial {
         base_color: Color::srgb(0.98, 0.92, 0.82),
         base_color_texture: Some(sand_texture),
@@ -417,7 +423,11 @@ fn spawn_north_coast(
     commands.spawn((
         Mesh3d(water_mesh),
         MeshMaterial3d(water_material),
-        Transform::from_xyz(0.0, 0.04, NORTH_WATER_START + NORTH_WATER_DEPTH * 0.5),
+        Transform::from_xyz(
+            0.0,
+            0.04,
+            NORTH_WATER_START + crate::world_gen::OCEAN_VISUAL_DEPTH * 0.5,
+        ),
     ));
 
     // Удвоенный пляж наполнен жизнью: шезлонги с зонтами, вышки
@@ -454,6 +464,10 @@ fn spawn_north_coast(
             Mesh3d(umbrella_pole.clone()),
             MeshMaterial3d(wood.clone()),
             Transform::from_xyz(x + 2.6, 1.15, z),
+            crate::StaticProp {
+                body: crate::physics::Body::new(Vec2::new(x + 2.6, z), 0.55, 0.55, 0.0),
+                kind: crate::PropKind::Umbrella,
+            },
         ));
         commands.spawn((
             Mesh3d(umbrella_top.clone()),
@@ -473,6 +487,10 @@ fn spawn_north_coast(
             Mesh3d(cabin.clone()),
             MeshMaterial3d(hot.clone()),
             Transform::from_xyz(x, 3.7, 470.0),
+            crate::StaticProp {
+                body: crate::physics::Body::new(Vec2::new(x, 470.0), 1.3, 1.1, 0.0),
+                kind: crate::PropKind::LifeguardTower,
+            },
         ));
     }
     for step in 0..9 {
@@ -514,14 +532,14 @@ fn spawn_north_coast(
         ..default()
     });
     for (index, (x, z)) in [
-        (-128.0, 196.0),
-        (-84.0, 232.0),
-        (-38.0, 188.0),
-        (12.0, 226.0),
-        (58.0, 192.0),
-        (104.0, 238.0),
-        (142.0, 200.0),
-        (-150.0, 244.0),
+        (-134.0, 202.0),
+        (-86.0, 230.0),
+        (-38.0, 202.0),
+        (10.0, 230.0),
+        (58.0, 182.0),
+        (106.0, 250.0),
+        (154.0, 202.0),
+        (-154.0, 250.0),
     ]
     .into_iter()
     .enumerate()
@@ -534,6 +552,10 @@ fn spawn_north_coast(
             Mesh3d(trunk_mesh.clone()),
             MeshMaterial3d(trunk_material.clone()),
             Transform::from_xyz(x, 1.78, z).with_rotation(Quat::from_rotation_z(lean)),
+            crate::StaticProp {
+                body: crate::physics::Body::new(Vec2::new(x, z), 0.45, 0.45, 0.0),
+                kind: crate::PropKind::Palm,
+            },
         ));
         for frond in 0..6 {
             let angle = frond as f32 * std::f32::consts::TAU / 6.0 + index as f32 * 0.35;
@@ -589,6 +611,10 @@ fn spawn_north_coast(
                 scale * 0.62,
                 scale,
             )),
+            crate::StaticProp {
+                body: crate::physics::Body::new(Vec2::new(x, z), scale * 1.15, scale * 0.95, 0.0),
+                kind: crate::PropKind::Rock,
+            },
         ));
     }
 }
@@ -753,7 +779,7 @@ mod tests {
         assert!((NORTH_WATER_START - NORTH_BEACH_START - 680.0 / 3.0).abs() < 1.0e-3);
         assert_eq!(crate::NORTH_WATER_DEPTH, 120.0);
         assert!(NORTH_WATER_START < crate::NORTH_WATER_FAR_EDGE);
-        assert!(NORTH_WATER_START + NORTH_WATER_DEPTH >= crate::NORTH_WATER_FAR_EDGE);
+        assert!(NORTH_WATER_START + crate::NORTH_WATER_DEPTH >= crate::NORTH_WATER_FAR_EDGE);
 
         let beach_step = (NORTH_BEACH_START + NORTH_WATER_START) * 0.5;
         let water_step = (NORTH_WATER_START + crate::NORTH_WATER_FAR_EDGE) * 0.5;

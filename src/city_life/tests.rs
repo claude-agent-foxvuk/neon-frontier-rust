@@ -219,10 +219,9 @@ fn wanted_caps_at_six_and_decays_in_stages() {
     assert_eq!(wanted.level, 0);
 }
 
-#[test]
-fn no_world_props_or_buildings_overlap_roads() {
+/// Полная генерация мира одним вызовом: город 16×16, пляж, парки, деревня.
+fn generated_world() -> World {
     use bevy::ecs::system::RunSystemOnce;
-    // Полная генерация мира: город 16×16, пляж, парки и деревня.
     let mut world = World::new();
     world.init_resource::<Assets<Mesh>>();
     world.init_resource::<Assets<StandardMaterial>>();
@@ -236,6 +235,187 @@ fn no_world_props_or_buildings_overlap_roads() {
     world
         .run_system_once(super::super::city_neon::spawn_city_neon)
         .expect("генерация неона, парков и побережья");
+    world
+}
+
+/// Мировые прямоугольники плоских поверхностей (земля, песок, вода):
+/// точные AABB по вершинам мешей с учётом поворотов.
+fn surface_rects(world: &mut World) -> Vec<(Vec2, Vec2, f32)> {
+    let mut query =
+        world.query_filtered::<(&Transform, &Mesh3d), Without<bevy::ecs::hierarchy::ChildOf>>();
+    let meshes = world.resource::<Assets<Mesh>>();
+    let mut rects = Vec::new();
+    for (transform, mesh3d) in query.iter(world) {
+        let Some(mesh) = meshes.get(&mesh3d.0) else {
+            continue;
+        };
+        let Some(values) = mesh.attribute(Mesh::ATTRIBUTE_POSITION) else {
+            continue;
+        };
+        let bevy::mesh::VertexAttributeValues::Float32x3(points) = values else {
+            continue;
+        };
+        let mut min = Vec3::splat(f32::INFINITY);
+        let mut max = Vec3::splat(f32::NEG_INFINITY);
+        for point in points {
+            let world_point =
+                transform.transform_point(Vec3::new(point[0], point[1], point[2]));
+            min = min.min(world_point);
+            max = max.max(world_point);
+        }
+        // Плоские покрытия — сама топография; всё выше — стволы,
+        // навесы, вывески и небо, а не земля под колёсами.
+        if max.y > 0.35 {
+            continue;
+        }
+        rects.push((Vec2::new(min.x, min.z), Vec2::new(max.x, max.z), max.y));
+    }
+    rects
+}
+
+#[test]
+fn static_prop_colliders_cover_trees_parked_cars_and_landmarks() {
+    use bevy::ecs::system::RunSystemOnce;
+    let mut world = generated_world();
+    let mut query = world.query::<&crate::StaticProp>();
+    let props: Vec<crate::StaticProp> = query.iter(&world).copied().collect();
+    let count = |kind: crate::PropKind| props.iter().filter(|prop| prop.kind == kind).count();
+    for (kind, at_least) in [
+        (crate::PropKind::Tree, 4),
+        (crate::PropKind::Palm, 6),
+        (crate::PropKind::ParkedCar, 4),
+        (crate::PropKind::Bench, 2),
+        (crate::PropKind::Lamp, 5),
+        (crate::PropKind::Hut, 5),
+        (crate::PropKind::Barn, 3),
+        (crate::PropKind::Well, 1),
+        (crate::PropKind::Woodpile, 1),
+        (crate::PropKind::Haystack, 3),
+        (crate::PropKind::WaterTower, 1),
+        (crate::PropKind::Stall, 3),
+        (crate::PropKind::LifeguardTower, 2),
+        (crate::PropKind::Umbrella, 4),
+        (crate::PropKind::Rock, 3),
+    ] {
+        assert!(
+            count(kind) >= at_least,
+            "мало коллайдеров {kind:?}: {} < {at_least}",
+            count(kind)
+        );
+    }
+    // Каждый проп блокирует пешехода и проходит в фильтр машин,
+    // поэтому остановит и машину игрока, и её выталкивание.
+    for prop in &props {
+        let one = [prop.body];
+        assert!(
+            crate::world_gen::collides_walking_with_bodies(
+                prop.body.center,
+                &[],
+                &one,
+                crate::PLAYER_BODY_RADIUS,
+            ),
+            "пешеход проходит сквозь {:?} {:?}",
+            prop.kind,
+            prop.body.center,
+        );
+        assert!(
+            !crate::world_gen::vehicle_movement_obstacles(&one).is_empty(),
+            "машина проезжает сквозь {:?} {:?}",
+            prop.kind,
+            prop.body.center,
+        );
+        assert!(
+            crate::world_gen::collides_vehicle_with_bodies(prop.body.center, 0.0, &[], &one),
+            "машина не останавливается у {:?} {:?}",
+            prop.kind,
+            prop.body.center,
+        );
+    }
+    // Публикация в TrafficBodies: путь коллизий игрока видит все пропы.
+    world.init_resource::<TrafficBodies>();
+    world.resource_mut::<crate::Game>().started = true;
+    world
+        .run_system_once(super::publish_static_collision_bodies)
+        .expect("статичные коллайдеры публикуются для движения игрока");
+    let published = &world.resource::<TrafficBodies>().oriented;
+    for prop in &props {
+        assert!(
+            published.contains(&prop.body),
+            "{:?} {:?} не опубликован в TrafficBodies",
+            prop.kind,
+            prop.body.center,
+        );
+    }
+    // Сервис сельского гаража доступен несмотря на коллайдер сарая.
+    let garage = crate::SERVICE_VILLAGE_GARAGE;
+    let approach = Vec2::new(garage.x, garage.y - 6.0);
+    assert!(approach.distance(garage) < 6.5);
+    assert!(!crate::world_gen::collides_walking_with_bodies(
+        approach,
+        &[],
+        published,
+        crate::PLAYER_BODY_RADIUS,
+    ));
+}
+
+#[test]
+fn world_surfaces_cover_every_reachable_point_and_the_open_sides() {
+    let mut world = generated_world();
+    let rects = surface_rects(&mut world);
+    let covered = |point: Vec2| {
+        rects
+            .iter()
+            .any(|(min, max, _)| point.x >= min.x && point.x <= max.x && point.y >= min.y && point.y <= max.y)
+    };
+    // Каждая доступная игроку точка стоит на отрисованной поверхности:
+    // земля города, песок пляжа или земля деревни — пустоты нет.
+    let mut x = -404.0;
+    while x <= 404.0 {
+        let mut z = -654.0;
+        while z <= crate::NORTH_WATER_START - 1.0 {
+            let point = Vec2::new(x, z);
+            assert!(covered(point), "пустота под доступной точкой {point:?}");
+            z += 20.0;
+        }
+        x += 20.0;
+    }
+    // Бока пляжа и деревни уходят за физическую границу без обрезанных
+    // краёв: видимая поверхность есть и за пределами ±WORLD_EDGE.
+    for side in [-1.0_f32, 1.0] {
+        let mut x = 406.0;
+        while x <= 500.0 {
+            let mut z = 417.0;
+            while z <= crate::NORTH_WATER_START - 1.0 {
+                let point = Vec2::new(side * x, z);
+                assert!(covered(point), "обрезанный край пляжа {point:?}");
+                z += 20.0;
+            }
+            let mut z = -654.0;
+            while z <= -417.0 {
+                let point = Vec2::new(side * x, z);
+                assert!(covered(point), "обрезанный край деревни {point:?}");
+                z += 20.0;
+            }
+            x += 18.0;
+        }
+    }
+    // Океан тянется к горизонту по всей ширине карты.
+    let horizon = crate::NORTH_WATER_START + crate::world_gen::OCEAN_VISUAL_DEPTH - 15.0;
+    let mut x = -500.0;
+    while x <= 500.0 {
+        let mut z = crate::NORTH_WATER_START + 4.0;
+        while z <= horizon {
+            let point = Vec2::new(x, z);
+            assert!(covered(point), "обрезанный край океана {point:?}");
+            z += 24.0;
+        }
+        x += 25.0;
+    }
+}
+
+#[test]
+fn no_world_props_or_buildings_overlap_roads() {
+    let mut world = generated_world();
 
     // Каждый заспавненный объём выше покрытия — здание, дерево, фонарь,
     // скамейка, проп — проверяется на пересечение с дорожным коридором.

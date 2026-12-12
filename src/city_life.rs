@@ -38,8 +38,12 @@ mod base {
     const OFFICER_FLEE_SPEED: f32 = 6.0;
     const OFFICER_FLEE_DISTANCE: f32 = 24.0;
 
-    pub(super) fn publish_park_collision_bodies(
+    /// Публикует коллайдеры статичных пропов (деревья, пальмы,
+    /// припаркованные машины, сараи, вышки, валуны) в `TrafficBodies`,
+    /// чтобы игрок не проезжал сквозь них ни пешком, ни за рулём.
+    pub(super) fn publish_static_collision_bodies(
         game: Option<Res<crate::Game>>,
+        props: Query<&crate::StaticProp>,
         mut bodies: ResMut<TrafficBodies>,
     ) {
         if game.as_ref().is_some_and(|game| !game.started) {
@@ -48,6 +52,7 @@ mod base {
         bodies
             .oriented
             .extend(super::city_neon::central_park_collision_bodies());
+        bodies.oriented.extend(props.iter().map(|prop| prop.body));
     }
 
     pub(super) fn constrain_citizens_to_land(
@@ -185,7 +190,7 @@ mod base {
             .init_resource::<WantedWitnessSnapshot>()
             .add_systems(
                 Update,
-                publish_park_collision_bodies.after(simulate_city_life),
+                publish_static_collision_bodies.after(simulate_city_life),
             )
             .add_systems(Update, constrain_citizens_to_land.after(simulate_city_life))
             .add_systems(
@@ -270,7 +275,7 @@ mod base {
                 turn_traffic_at_world_edge,
                 constrain_citizens_to_land,
                 align_vehicle_visual_heading,
-                publish_park_collision_bodies,
+                publish_static_collision_bodies,
                 super::police_reserve::update_reserve_cruiser_visibility,
                 super::city_events::city_event_system,
             );
@@ -547,7 +552,7 @@ mod park_collision_publication_tests {
         world.init_resource::<TrafficBodies>();
 
         world
-            .run_system_once(base::publish_park_collision_bodies)
+            .run_system_once(base::publish_static_collision_bodies)
             .expect("park collision bodies publish for player movement");
 
         let published = &world.resource::<TrafficBodies>().oriented;
@@ -556,14 +561,44 @@ mod park_collision_publication_tests {
     }
 
     #[test]
+    fn static_prop_bodies_publish_into_the_player_collision_resource() {
+        let mut world = World::new();
+        world.init_resource::<TrafficBodies>();
+        world.insert_resource(crate::Game::default());
+        world.resource_mut::<crate::Game>().started = true;
+        let tree = crate::physics::Body::new(Vec2::new(4.0, 8.0), 0.45, 0.45, 0.0);
+        let car = crate::physics::Body::new(Vec2::new(-6.0, 2.0), 0.95, 2.05, 0.0);
+        world.spawn(crate::StaticProp {
+            body: tree,
+            kind: crate::PropKind::Tree,
+        });
+        world.spawn(crate::StaticProp {
+            body: car,
+            kind: crate::PropKind::ParkedCar,
+        });
+
+        world
+            .run_system_once(base::publish_static_collision_bodies)
+            .expect("prop collision bodies publish for player movement");
+
+        let published = &world.resource::<TrafficBodies>().oriented;
+        assert!(published.contains(&tree));
+        assert!(published.contains(&car));
+    }
+
+    #[test]
     fn park_collision_publisher_does_not_accumulate_bodies_in_the_main_menu() {
         let mut world = World::new();
         world.init_resource::<TrafficBodies>();
         world.insert_resource(crate::Game::default());
+        world.spawn(crate::StaticProp {
+            body: crate::physics::Body::new(Vec2::new(0.0, 0.0), 0.45, 0.45, 0.0),
+            kind: crate::PropKind::Tree,
+        });
 
         for _ in 0..3 {
             world
-                .run_system_once(base::publish_park_collision_bodies)
+                .run_system_once(base::publish_static_collision_bodies)
                 .expect("menu leaves the park collision list untouched");
             assert!(world.resource::<TrafficBodies>().oriented.is_empty());
         }

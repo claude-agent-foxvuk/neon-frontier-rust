@@ -114,6 +114,35 @@ struct PlayerMuzzle;
 #[derive(Component)]
 struct ServiceMarker;
 
+/// Твёрдый статичный проп мира: ствол дерева или пальмы, припаркованная
+/// машина, сарай, колодец, вышка, валун. Публикуется в `TrafficBodies`,
+/// поэтому блокирует и пешехода, и машину игрока наравне со зданиями.
+#[derive(Component, Clone, Copy)]
+pub(crate) struct StaticProp {
+    pub body: physics::Body,
+    pub kind: PropKind,
+}
+
+/// Виды твёрдых пропов — для аудита коллизий и регрессионных тестов.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum PropKind {
+    Tree,
+    Palm,
+    ParkedCar,
+    Bench,
+    Lamp,
+    Hut,
+    Barn,
+    Well,
+    Woodpile,
+    Haystack,
+    WaterTower,
+    Stall,
+    LifeguardTower,
+    Umbrella,
+    Rock,
+}
+
 #[derive(Component)]
 struct CarSmoke;
 
@@ -536,6 +565,7 @@ fn log_render_stats(
     materials: Res<Assets<StandardMaterial>>,
     meshes: Res<Assets<Mesh>>,
     entities: Query<Entity>,
+    props: Query<&StaticProp>,
     mut accumulator: Local<f32>,
     mut image_events: MessageReader<AssetEvent<Image>>,
     mut counters: Local<(u32, u32)>,
@@ -556,12 +586,27 @@ fn log_render_stats(
     *accumulator = 0.0;
     // Стабильные счётчики ассетов и нулевой поток событий текстур —
     // признак отсутствия утечки. Рост любого числа называет виновника.
+    // Аудит коллайдеров окружения: деревья/пальмы и припаркованные
+    // машины — твёрдые пропы, защищённые от проезда насквозь.
+    let (prop_count, prop_wood, prop_cars) =
+        props
+            .iter()
+            .fold((0_usize, 0_usize, 0_usize), |(all, wood, cars), prop| {
+                (
+                    all + 1,
+                    wood + usize::from(matches!(prop.kind, PropKind::Tree | PropKind::Palm)),
+                    cars + usize::from(prop.kind == PropKind::ParkedCar),
+                )
+            });
     info!(
-        "mem-diag: images={} materials={} meshes={} entities={} image_events=+{added}/~{modified}",
+        "mem-diag: images={} materials={} meshes={} entities={} props={} (wood={} cars={}) image_events=+{added}/~{modified}",
         images.len(),
         materials.len(),
         meshes.len(),
-        entities.iter().count()
+        entities.iter().count(),
+        prop_count,
+        prop_wood,
+        prop_cars,
     );
 }
 
