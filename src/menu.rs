@@ -85,9 +85,15 @@ pub(crate) enum HudFill {
 #[derive(Component)]
 pub(crate) struct HudSpeedPanel;
 
-/// Бейдж звезды розыска — рисуется плашкой вместо глифа ★/☆.
+/// Бейдж звезды розыска — настоящая пятиконечная звезда-картинка.
 #[derive(Component, Clone, Copy)]
 pub(crate) struct HudWantedBadge(usize);
+
+/// Общие UI-иконки: одна процедурная текстура звезды на все слоты HUD.
+#[derive(Resource, Clone)]
+pub(crate) struct UiIcons {
+    pub star: Handle<Image>,
+}
 
 #[derive(Component)]
 pub(crate) struct HudNoticePanel;
@@ -239,6 +245,7 @@ pub(crate) fn setup_interface(
     mut commands: Commands,
     mut state: ResMut<InterfaceState>,
     game: Res<Game>,
+    icons: Res<UiIcons>,
 ) {
     let menu_root = commands
         .spawn((full_screen_node(), Visibility::Hidden, MenuRoot))
@@ -321,10 +328,10 @@ pub(crate) fn setup_interface(
     state.fade_root = Some(fade_root);
     state.hurt_root = Some(hurt_root);
     state.update_root = Some(update_banner_root);
-    build_hud_tree(&mut commands, hud_root, game.settings.language);
+    build_hud_tree(&mut commands, hud_root, game.settings.language, &icons);
 }
 
-fn build_hud_tree(commands: &mut Commands, root: Entity, _lang: Language) {
+fn build_hud_tree(commands: &mut Commands, root: Entity, _lang: Language, icons: &UiIcons) {
     commands.entity(root).with_children(|screen| {
         screen
             .spawn(Node {
@@ -429,16 +436,18 @@ fn build_hud_tree(commands: &mut Commands, root: Entity, _lang: Language) {
                         })
                         .with_children(|stars| {
                             for index in 0..ui::WANTED_LEVELS {
+                                // Настоящие пятиконечные звёзды: золото
+                                // с пульсом на погоне, тёмный силуэт в покое.
                                 stars.spawn((
                                     Node {
                                         width: px(15.0),
                                         height: px(15.0),
-                                        border_radius: BorderRadius::all(px(4.0)),
-                                        border: UiRect::all(px(2.0)),
                                         ..default()
                                     },
-                                    BorderColor::all(ACCENT_AMBER),
-                                    BackgroundColor(Color::NONE),
+                                    ImageNode {
+                                        image: icons.star.clone(),
+                                        ..default()
+                                    },
                                     HudWantedBadge(index),
                                 ));
                             }
@@ -1270,7 +1279,7 @@ pub(crate) fn update_hud_panels(
             Without<HudNoticePanel>,
         ),
     >,
-    mut badges: Query<(&HudWantedBadge, &mut BackgroundColor)>,
+    mut badges: Query<(&HudWantedBadge, &mut ImageNode)>,
     mut dynamic_tick: Local<f32>,
     mut panel_tick: Local<f32>,
     real: Res<Time<Real>>,
@@ -1389,16 +1398,18 @@ pub(crate) fn update_hud_panels(
         };
         write_width(&mut node, Val::Percent(percent));
     }
-    // Звёзды розыска — UI-бейджи (встроенные шрифты не рисуют ★/☆).
+    // Настоящие звёзды розыска: активные сияют золотом и пульсируют
+    // на погоне, неактивные — тёмные силуэты.
     let star_flags = ui::wanted_star_flags(wanted.level);
-    for (badge, mut background) in &mut badges {
+    let pulse = 0.86 + 0.14 * (real.elapsed_secs() * 3.2).sin();
+    for (badge, mut image) in &mut badges {
         let target = if star_flags[badge.0] {
-            BackgroundColor(ACCENT_AMBER)
+            Color::srgb(1.0, 0.84 * pulse, 0.30 * pulse)
         } else {
-            BackgroundColor(Color::NONE)
+            Color::srgba(0.24, 0.26, 0.32, 0.65)
         };
-        if *background != target {
-            *background = target;
+        if image.color != target {
+            image.color = target;
         }
     }
     for (mut visibility, _) in &mut speed_panel {

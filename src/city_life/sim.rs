@@ -95,6 +95,11 @@ pub(super) fn simulate_city_life(
     };
     let punching = probe.punch;
     let shooting = probe.shoot;
+    // Ударная волна взрыва машины — для пешеходов и трафика.
+    let shock = game.as_ref().and_then(|game| {
+        (game.explosion_wave > 0.0)
+            .then_some((Vec2::new(game.explosion_at.x, game.explosion_at.z), game.explosion_wave))
+    });
     let player_forward = if probe.forward.length_squared() > 1.0e-6 {
         probe.forward.normalize()
     } else {
@@ -135,6 +140,7 @@ pub(super) fn simulate_city_life(
         &patrol_vehicle_bodies,
         &traffic_citizen_positions,
         &mut knock_events,
+        shock,
         &mut car_bodies,
         &mut police_foot_state.2,
         &mut traffic,
@@ -152,6 +158,7 @@ pub(super) fn simulate_city_life(
         shooting,
         in_vehicle,
         &knock_events,
+        shock,
         &mut probe,
         &mut citizens,
     );

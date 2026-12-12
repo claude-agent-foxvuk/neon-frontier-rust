@@ -1,7 +1,24 @@
 use super::*;
 
-use super::sim_traffic::{resolve_traffic_body_pairs, traffic_car_overlaps_body};
+use super::sim_traffic::{
+    resolve_traffic_body_pairs, stuck_action, traffic_car_overlaps_body, StuckAction,
+};
 use crate::physics::bodies_overlap;
+
+#[test]
+fn traffic_jam_fallback_reverses_then_goes_ghost_then_despawns() {
+    // Лестница фоллбека: без вмешательства игрока затор рассасывается
+    // сдачей назад, «призрачным» проездом и тихим деспавном.
+    assert_eq!(stuck_action(0.0), StuckAction::Drive);
+    assert_eq!(stuck_action(1.9), StuckAction::Drive);
+    assert_eq!(stuck_action(2.0), StuckAction::Reverse);
+    assert_eq!(stuck_action(3.9), StuckAction::Reverse);
+    assert_eq!(stuck_action(4.0), StuckAction::Ghost);
+    assert_eq!(stuck_action(6.9), StuckAction::Ghost);
+    assert_eq!(stuck_action(7.0), StuckAction::Despawn);
+    assert_eq!(stuck_action(30.0), StuckAction::Despawn);
+    assert_eq!(stuck_action(f32::NAN), StuckAction::Drive);
+}
 
 #[test]
 fn officers_exit_by_gta_rules() {

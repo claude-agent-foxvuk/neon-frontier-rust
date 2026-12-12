@@ -394,8 +394,9 @@ fn spawn_north_coast(
         base_color: Color::srgb(0.72, 0.9, 1.0),
         base_color_texture: Some(water_texture),
         uv_transform: bevy::math::Affine2::from_scale(Vec2::new(48.0, 14.0)),
-        metallic: 0.35,
-        perceptual_roughness: 0.14,
+        metallic: 0.45,
+        perceptual_roughness: 0.10,
+        emissive: LinearRgba::rgb(0.05, 0.12, 0.18),
         ..default()
     });
     commands.spawn((

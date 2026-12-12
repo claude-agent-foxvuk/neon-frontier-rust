@@ -27,6 +27,7 @@ pub(super) fn simulate_pedestrians(
     shooting: bool,
     in_vehicle: bool,
     knock_events: &[(usize, Vec3)],
+    shock: Option<(Vec2, f32)>,
     player_probe: &mut PlayerProbe,
     citizens: &mut Query<
         (&mut Transform, &mut Citizen),
@@ -129,6 +130,27 @@ pub(super) fn simulate_pedestrians(
                 impact_velocity = to_citizen.normalize() * SHOT_KNOCK + Vec3::Y * KNOCK_LIFT;
                 impact_damage = CITIZEN_HEALTH;
                 player_incident = true;
+            }
+        }
+        // Ударная волна взрыва: сбивает с ног и убивает у эпицентра.
+        if let Some((center, force)) = shock {
+            let away = Vec2::new(current.x - center.x, current.z - center.y);
+            let distance = away.length();
+            if distance < 16.0 * force.max(0.15) && distance > 1.0e-4 {
+                let blast = (1.0 - distance / (16.0 * force.max(0.15))).clamp(0.0, 1.0);
+                let blast_velocity = Vec3::new(away.x, 0.0, away.y).normalize()
+                    * KNOCK_SPEED
+                    * (0.8 + blast)
+                    + Vec3::Y * KNOCK_LIFT * (1.0 + blast);
+                let blast_damage = if distance < 8.0 {
+                    CITIZEN_HEALTH
+                } else {
+                    1.0
+                };
+                if blast_velocity.length_squared() > impact_velocity.length_squared() {
+                    impact_velocity = blast_velocity;
+                    impact_damage = blast_damage.max(impact_damage);
+                }
             }
         }
         if impact_damage > 0.0 {

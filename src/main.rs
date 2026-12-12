@@ -117,6 +117,17 @@ struct ServiceMarker;
 #[derive(Component)]
 struct CarSmoke;
 
+/// Дым из-под колёс при заносе.
+#[derive(Component)]
+struct DriftSmoke;
+
+/// Осколок взрыва: баллистическая полёта с авто-деспавном.
+#[derive(Component)]
+struct Debris {
+    velocity: Vec3,
+    ttl: f32,
+}
+
 #[derive(Component)]
 struct ExplosionFlash {
     timer: f32,
@@ -129,6 +140,8 @@ struct PaintPalette(Vec<Handle<StandardMaterial>>);
 struct EffectsAssets {
     flash: Handle<Mesh>,
     flash_mat: Handle<StandardMaterial>,
+    debris_mesh: Handle<Mesh>,
+    debris_mat: Handle<StandardMaterial>,
 }
 
 /// Точки сервиса: (автосервис, оружейный тайник).
@@ -202,6 +215,9 @@ struct Game {
     jump_speed: f32,
     service_cooldown: f32,
     explosion_t: f32,
+    /// Точка последнего взрыва и остаток ударной волны (сек).
+    explosion_at: Vec3,
+    explosion_wave: f32,
     weapon: ui::Weapon,
     mag: u32,
     reload: f32,
@@ -255,6 +271,8 @@ impl Default for Game {
             jump_speed: 0.0,
             service_cooldown: 0.0,
             explosion_t: 0.0,
+            explosion_at: Vec3::ZERO,
+            explosion_wave: 0.0,
             weapon: ui::Weapon::Fists,
             mag: ui::WEAPON_MAG_SIZE,
             reload: 0.0,
@@ -601,6 +619,9 @@ fn setup(
 ) {
     // Единый набор шрифтов на всю игру — единственный источник текста.
     commands.insert_resource(ui::UiFonts::install(&mut fonts));
+    // Иконка звезды розыска — одна процедурная текстура на весь HUD.
+    let wanted_star = images.add(procedural::wanted_star_icon());
+    commands.insert_resource(menu::UiIcons { star: wanted_star });
     info!(
         "mem-diag: локализация проверена: {} строк",
         ui::validate_localization()
@@ -619,7 +640,10 @@ fn setup(
         base_color: Color::srgb(0.82, 0.88, 0.96),
         base_color_texture: Some(surfaces.asphalt.clone()),
         uv_transform: bevy::math::Affine2::from_scale(Vec2::new(15.0, 300.0)),
-        perceptual_roughness: 0.96,
+        // Мокрый неоновый асфальт: тёмное полотно ловит отблески витрин
+        // и вывесок (однократная настройка материала, без циклов).
+        metallic: 0.22,
+        perceptual_roughness: 0.42,
         ..default()
     });
     let stripe = materials.add(StandardMaterial {
@@ -1053,16 +1077,32 @@ fn setup(
         ..default()
     });
     commands.spawn((
-        Mesh3d(smoke_mesh),
-        MeshMaterial3d(smoke_material),
+        Mesh3d(smoke_mesh.clone()),
+        MeshMaterial3d(smoke_material.clone()),
         Transform::from_translation(game.car + Vec3::new(0.0, 1.35, -1.2)),
         Visibility::Hidden,
         CarSmoke,
     ));
+    let debris_mesh = meshes.add(Cuboid::new(0.28, 0.18, 0.24));
+    let debris_mat = materials.add(StandardMaterial {
+        base_color: Color::srgb(0.16, 0.14, 0.13),
+        perceptual_roughness: 0.85,
+        ..default()
+    });
     commands.insert_resource(EffectsAssets {
         flash: flash_mesh,
         flash_mat: flash_material,
+        debris_mesh,
+        debris_mat,
     });
+    // Дым заноса следует за машиной и включается на сносе.
+    commands.spawn((
+        Mesh3d(smoke_mesh.clone()),
+        MeshMaterial3d(smoke_material.clone()),
+        Transform::from_translation(game.car + Vec3::new(0.0, 0.55, 1.9)),
+        Visibility::Hidden,
+        DriftSmoke,
+    ));
 
     // Точки сервиса: светящиеся маркеры над автосервисом и тайником.
     let service_mesh = meshes.add(Cylinder::new(1.6, 5.2));
@@ -1311,98 +1351,6 @@ fn setup(
                 ));
             }
         });
-
-    // Палитра красок для автосервиса.
-    let palette: Vec<_> = [
-        Color::srgb(0.80, 0.16, 0.14),
-        Color::srgb(0.12, 0.42, 0.78),
-        Color::srgb(0.92, 0.72, 0.16),
-        Color::srgb(0.20, 0.62, 0.36),
-        Color::srgb(0.58, 0.24, 0.72),
-        Color::srgb(0.90, 0.90, 0.92),
-    ]
-    .into_iter()
-    .map(|color| {
-        materials.add(StandardMaterial {
-            base_color: color,
-            metallic: 0.62,
-            perceptual_roughness: 0.30,
-            ..default()
-        })
-    })
-    .collect();
-    commands.insert_resource(PaintPalette(palette));
-
-    // Дым из капота и материал вспышки взрыва.
-    let smoke_mesh = meshes.add(Sphere::new(1.0));
-    let smoke_material = materials.add(StandardMaterial {
-        base_color: Color::srgba(0.35, 0.35, 0.36, 0.55),
-        alpha_mode: bevy::prelude::AlphaMode::Blend,
-        perceptual_roughness: 1.0,
-        ..default()
-    });
-    let flash_mesh = meshes.add(Sphere::new(1.0));
-    let flash_material = materials.add(StandardMaterial {
-        base_color: Color::srgb(1.0, 0.62, 0.18),
-        emissive: LinearRgba::rgb(9.0, 4.0, 0.8),
-        ..default()
-    });
-    commands.spawn((
-        Mesh3d(smoke_mesh),
-        MeshMaterial3d(smoke_material),
-        Transform::from_translation(game.car + Vec3::new(0.0, 1.35, -1.2)),
-        Visibility::Hidden,
-        CarSmoke,
-    ));
-    commands.insert_resource(EffectsAssets {
-        flash: flash_mesh,
-        flash_mat: flash_material,
-    });
-
-    // Точки сервиса: светящиеся маркеры над автосервисом и тайником.
-    let service_mesh = meshes.add(Cylinder::new(1.6, 5.2));
-    let service_glow = [
-        materials.add(StandardMaterial {
-            base_color: Color::srgb(0.16, 0.86, 0.52),
-            emissive: LinearRgba::rgb(0.2, 3.0, 1.2),
-            ..default()
-        }),
-        materials.add(StandardMaterial {
-            base_color: Color::srgb(0.92, 0.62, 0.16),
-            emissive: LinearRgba::rgb(3.2, 1.8, 0.2),
-            ..default()
-        }),
-    ];
-    for (index, spot) in [SERVICE_SPRAY, SERVICE_STASH, SERVICE_VILLAGE_GARAGE]
-        .into_iter()
-        .enumerate()
-    {
-        commands.spawn((
-            Mesh3d(service_mesh.clone()),
-            MeshMaterial3d(service_glow[index % service_glow.len()].clone()),
-            Transform::from_xyz(spot.x, 2.6, spot.y),
-            ServiceMarker,
-        ));
-    }
-
-    // Трамплины на магистралях.
-    let ramp_mesh = meshes.add(Cuboid::new(5.2, 0.35, 7.0));
-    let ramp_material = materials.add(StandardMaterial {
-        base_color: Color::srgb(0.72, 0.42, 0.16),
-        metallic: 0.35,
-        perceptual_roughness: 0.55,
-        ..default()
-    });
-    for spot in RAMP_SPOTS {
-        commands.spawn((
-            Mesh3d(ramp_mesh.clone()),
-            MeshMaterial3d(ramp_material.clone()),
-            Transform::from_xyz(spot.x, 0.18, spot.y).with_rotation(Quat::from_rotation_x(-0.18)),
-        ));
-    }
-
-    spawn_world_boundaries(&mut commands, &mut meshes, &mut materials);
-    spawn_village(&mut commands, &mut meshes, &mut materials);
 
     commands
         .spawn((
@@ -2228,13 +2176,29 @@ fn controls(
             game.car_health -= (game.speed.abs() - speed.abs()) * 1.1;
             game.shake = (game.shake + 0.35).min(1.3);
             if game.car_health <= 0.0 {
-                // Машину разнесло: вспышка, ремонт на спавне.
+                // Полноценный взрыв: вспышка и дым, звук, ударная волна,
+                // гибель игрока внутри и новая машина в городе.
+                let wreck = game.car;
+                game.explosion_t += 1.0;
+                game.explosion_at = wreck;
+                game.explosion_wave = 1.0;
+                game.shake = 1.3;
+                audio_cues.impact = true;
+                audio_cues.explosion = true;
+                let distance =
+                    Vec2::new(probe.position.x - wreck.x, probe.position.z - wreck.z).length();
+                if game.driving {
+                    // Взрыв внутри машины — мгновенная гибель и респавн.
+                    probe.health = 0.0;
+                } else {
+                    probe.health = (probe.health - explosion_damage(distance)).max(0.0);
+                }
+                // Уничтоженная машина исчезает; цикл респавна вернёт
+                // в город целую новую.
                 game.car_health = 100.0;
                 game.car = SPAWN_CAR;
                 game.speed = 0.0;
                 game.lateral_speed = 0.0;
-                game.explosion_t = 0.9;
-                game.shake = 1.3;
                 game.notice =
                     i18n::t(game.settings.language, i18n::Message::ExplosionNotice).to_string();
                 game.notice_timer = 3.5;
@@ -2400,30 +2364,45 @@ fn controls(
     probe.vehicle_position = game.car;
 
     if probe.health <= 0.0 {
-        probe.health = 100.0;
-        game.driving = false;
-        game.speed = 0.0;
-        game.steering = 0.0;
-        game.lateral_speed = 0.0;
-        game.player = SPAWN_PLAYER;
-        game.car = SPAWN_CAR;
-        game.player_vertical_speed = 0.0;
-        game.player_grounded = true;
-        game.player_moving = false;
-        game.camera_yaw = 0.0;
-        game.camera_orbit = 0.0;
-        game.mouse_captured = false;
-        game.notice = i18n::t(game.settings.language, i18n::Message::NoticeRespawn).to_string();
-        game.notice_timer = 3.0;
-        probe.position = game.player;
-        probe.forward = walk_direction(0.0, 1.0, game.camera_yaw);
-        probe.in_vehicle = false;
-        probe.vehicle_position = game.car;
+        respawn_after_death(&mut game, &mut probe);
     }
+}
+
+/// Урон от взрывной волны: максимум у эпицентра, затухает к 14 метрам.
+fn explosion_damage(distance: f32) -> f32 {
+    if !distance.is_finite() {
+        return 0.0;
+    }
+    (60.0 * (1.0 - distance / 14.0).clamp(0.0, 1.0)).max(0.0)
+}
+
+/// Стандартный цикл смерти: полное восстановление героя и новой машины.
+fn respawn_after_death(game: &mut Game, probe: &mut city_life::PlayerProbe) {
+    probe.health = 100.0;
+    game.driving = false;
+    game.speed = 0.0;
+    game.steering = 0.0;
+    game.lateral_speed = 0.0;
+    game.player = SPAWN_PLAYER;
+    game.car = SPAWN_CAR;
+    game.car_health = 100.0;
+    game.player_vertical_speed = 0.0;
+    game.player_grounded = true;
+    game.player_moving = false;
+    game.camera_yaw = 0.0;
+    game.camera_orbit = 0.0;
+    game.mouse_captured = false;
+    game.notice = i18n::t(game.settings.language, i18n::Message::NoticeRespawn).to_string();
+    game.notice_timer = 3.0;
+    probe.position = game.player;
+    probe.forward = walk_direction(0.0, 1.0, game.camera_yaw);
+    probe.in_vehicle = false;
+    probe.vehicle_position = game.car;
 }
 
 fn update_sky(
     game: Res<Game>,
+    mut ambient: ResMut<GlobalAmbientLight>,
     mut sun: Single<(&mut DirectionalLight, &mut Transform), (With<SunLight>, Without<Moon>)>,
     mut fog: Single<&mut DistanceFog, With<FollowCamera>>,
     mut stars: Query<&mut Visibility, (With<Star>, Without<Moon>)>,
@@ -2433,6 +2412,13 @@ fn update_sky(
     >,
 ) {
     let daylight = daylight_factor(game.world_time);
+    // Мягкий контраст теней: амбиент глубже ночью, теплее на закате.
+    ambient.brightness = 0.18 + daylight * 0.55;
+    ambient.color = Color::srgb(
+        0.45 + daylight * 0.35,
+        0.50 + daylight * 0.32,
+        0.62 + daylight * 0.25,
+    );
     let dusk = (1.0 - (2.0 * daylight - 1.0).abs()).clamp(0.0, 1.0);
     let direction = sun_direction(game.world_time);
     let (light, sun_transform) = &mut *sun;
@@ -2444,9 +2430,10 @@ fn update_sky(
     );
     **sun_transform =
         Transform::from_translation(direction * 120.0).looking_at(Vec3::ZERO, Vec3::Y);
+    // Выразительная дымка: холодная и плотная ночью, тёплая на закате.
     fog.color = Color::srgb(
-        0.018 + daylight * 0.022,
-        0.030 + daylight * 0.036,
+        0.018 + daylight * 0.022 + dusk * 0.06,
+        0.030 + daylight * 0.036 + dusk * 0.03,
         0.060 + daylight * 0.048,
     );
     fog.directional_light_color = Color::srgba(
@@ -2455,7 +2442,7 @@ fn update_sky(
         0.72 + daylight * 0.10,
         0.18,
     );
-    let visibility_range = 190.0 + (1.0 - daylight) * 620.0;
+    let visibility_range = 165.0 + (1.0 - daylight) * 560.0;
     fog.falloff = FogFalloff::from_visibility_colors(
         visibility_range,
         Color::srgb(0.04, 0.06, 0.10),
@@ -2538,6 +2525,7 @@ fn update_world(
     let dt = time.delta_secs().min(0.05);
     game.world_time = advance_clock(game.world_time, dt);
     game.shake = (game.shake - dt * 2.4).max(0.0);
+    game.explosion_wave = (game.explosion_wave - dt * 0.75).max(0.0);
     let walking = game.player_moving && !game.driving;
     let step_rate = if game.player_running { 12.0 } else { 7.0 };
     let step_phase = elapsed_secs * step_rate;
@@ -2787,11 +2775,46 @@ fn vehicle_effects(
     time: Res<Time>,
     game: ResMut<Game>,
     effects: Option<Res<EffectsAssets>>,
-    mut smoke: Query<(&mut Transform, &mut Visibility), (With<CarSmoke>, Without<ExplosionFlash>)>,
-    mut flashes: Query<(&mut Transform, &mut ExplosionFlash, &mut Visibility), Without<CarSmoke>>,
+    mut smoke: Query<
+        (&mut Transform, &mut Visibility),
+        (
+            With<CarSmoke>,
+            Without<ExplosionFlash>,
+            Without<DriftSmoke>,
+            Without<Debris>,
+        ),
+    >,
+    mut drift_smoke: Query<
+        (&mut Transform, &mut Visibility),
+        (
+            With<DriftSmoke>,
+            Without<ExplosionFlash>,
+            Without<CarSmoke>,
+            Without<Debris>,
+        ),
+    >,
+    mut flashes: Query<
+        (&mut Transform, &mut ExplosionFlash, &mut Visibility),
+        (Without<CarSmoke>, Without<DriftSmoke>, Without<Debris>),
+    >,
     mut last_explosion: Local<f32>,
+    mut last_shake: Local<f32>,
+    mut debris: Query<
+        (Entity, &mut Transform, &mut Debris),
+        (
+            Without<CarSmoke>,
+            Without<DriftSmoke>,
+            Without<ExplosionFlash>,
+        ),
+    >,
 ) {
     let dt = time.delta_secs().min(0.05);
+    // Дым заноса: включается на сносе и гаснет в спокойной езде.
+    for (mut transform, mut visibility) in &mut drift_smoke {
+        let drifting = game.started && game.driving && game.lateral_speed.abs() > 3.0;
+        write_visibility_local(&mut visibility, drifting);
+        transform.translation = game.car + Vec3::new(0.0, 0.55, 1.9);
+    }
     for (mut transform, mut visibility) in &mut smoke {
         let damaged = game.car_health < 45.0 && game.started && game.car_health > 0.0;
         write_visibility_local(&mut visibility, damaged);
@@ -2801,23 +2824,65 @@ fn vehicle_effects(
             transform.scale = Vec3::splat(pulse);
         }
     }
-    if game.explosion_t > *last_explosion && effects.is_some() {
-        let effects = effects.unwrap();
-        commands.spawn((
-            Mesh3d(effects.flash.clone()),
-            MeshMaterial3d(effects.flash_mat.clone()),
-            Transform::from_translation(game.car + Vec3::new(0.0, 1.0, 0.0)),
-            Visibility::default(),
-            ExplosionFlash { timer: 0.9 },
-        ));
+    if game.explosion_t > *last_explosion {
+        if let Some(effects) = effects.as_ref() {
+            let wreck = game.explosion_at;
+            commands.spawn((
+                Mesh3d(effects.flash.clone()),
+                MeshMaterial3d(effects.flash_mat.clone()),
+                Transform::from_translation(wreck + Vec3::new(0.0, 1.0, 0.0)),
+                Visibility::default(),
+                ExplosionFlash { timer: 0.9 },
+            ));
+            // Разлетающиеся обломки взорванной машины.
+            let mut seed = 0x1234_5678_u32;
+            for _ in 0..8 {
+                seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+                let angle = (seed >> 8) as f32 / (1u32 << 24) as f32 * std::f32::consts::TAU;
+                let speed = 3.0 + ((seed >> 3) % 100) as f32 * 0.06;
+                commands.spawn((
+                    Mesh3d(effects.debris_mesh.clone()),
+                    MeshMaterial3d(effects.debris_mat.clone()),
+                    Transform::from_translation(wreck + Vec3::new(0.0, 0.8, 0.0)),
+                    Visibility::default(),
+                    Debris {
+                        velocity: Vec3::new(angle.cos() * speed, speed * 0.9, angle.sin() * speed),
+                        ttl: 1.6,
+                    },
+                ));
+            }
+        }
     }
     *last_explosion = game.explosion_t;
+    // Искры удара: короткая вспышка при резком столкновении.
+    if game.shake > *last_shake + 0.25 {
+        if let Some(effects) = effects.as_ref() {
+            commands.spawn((
+                Mesh3d(effects.flash.clone()),
+                MeshMaterial3d(effects.flash_mat.clone()),
+                Transform::from_translation(game.car + Vec3::new(0.0, 0.6, 0.0)),
+                Visibility::default(),
+                ExplosionFlash { timer: 0.22 },
+            ));
+        }
+    }
+    *last_shake = game.shake;
     for (mut transform, mut flash, mut visibility) in &mut flashes {
         flash.timer = (flash.timer - dt).max(0.0);
         let t = 1.0 - flash.timer / 0.9;
-        transform.translation = game.car + Vec3::new(0.0, 1.0, 0.0);
         transform.scale = Vec3::splat(1.0 + t * 7.0);
         write_visibility_local(&mut visibility, flash.timer > 0.0);
+    }
+    // Полёт обломков с гравитацией и авто-деспавном.
+    for (entity, mut transform, mut piece) in &mut debris {
+        piece.ttl -= dt;
+        if piece.ttl <= 0.0 {
+            commands.entity(entity).despawn();
+            continue;
+        }
+        piece.velocity.y -= 9.8 * dt;
+        transform.translation += piece.velocity * dt;
+        transform.rotate_x(dt * 3.0);
     }
 }
 
@@ -2902,6 +2967,39 @@ fn update_vehicle_fx(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn explosion_damage_peaks_at_the_center_and_fades_by_fourteen_meters() {
+        assert!((explosion_damage(0.0) - 60.0).abs() < 1.0e-4);
+        assert!((explosion_damage(7.0) - 30.0).abs() < 1.0e-4);
+        assert_eq!(explosion_damage(14.0), 0.0);
+        assert_eq!(explosion_damage(25.0), 0.0);
+        assert_eq!(explosion_damage(f32::NAN), 0.0);
+        assert!(explosion_damage(1.0) > explosion_damage(5.0));
+    }
+
+    #[test]
+    fn respawn_after_death_restores_the_hero_and_the_car() {
+        let mut game = Game::default();
+        let mut probe = city_life::PlayerProbe::default();
+        game.driving = true;
+        game.speed = 30.0;
+        game.car = Vec3::new(12.0, 0.0, -40.0);
+        game.car_health = 5.0;
+        game.player = Vec3::new(4.0, 0.0, 4.0);
+        probe.health = 0.0;
+        probe.in_vehicle = true;
+        respawn_after_death(&mut game, &mut probe);
+        assert_eq!(probe.health, 100.0);
+        assert_eq!(game.car_health, 100.0);
+        assert!(!game.driving && !probe.in_vehicle);
+        assert_eq!(game.car, SPAWN_CAR);
+        assert_eq!(game.player, SPAWN_PLAYER);
+        assert_eq!(probe.position, SPAWN_PLAYER);
+        assert_eq!(probe.vehicle_position, SPAWN_CAR);
+        assert_eq!(game.speed, 0.0);
+        assert_eq!(game.lateral_speed, 0.0);
+    }
 
     #[test]
     fn sun_arcs_from_horizon_to_horizon_over_the_day_cycle() {
@@ -3181,6 +3279,7 @@ mod tests {
             surfaces.ground.clone(),
             sand,
             water,
+            images.add(procedural::wanted_star_icon()),
         ];
         let mut total = 0_u64;
         for handle in &handles {
@@ -3195,12 +3294,12 @@ mod tests {
         }
         assert_eq!(
             images.len(),
-            6,
-            "старт создаёт ровно шесть процедурных текстур"
+            7,
+            "старт создаёт ровно семь процедурных текстур"
         );
         assert!(
-            total <= 6 * 512 * 512 * 4,
-            "стартовые текстуры весят больше 6 МБ"
+            total <= 6 * 512 * 512 * 4 + 64 * 64 * 4,
+            "стартовые текстуры весят больше 6 МБ вместе с иконкой звезды"
         );
         // Шрифты — строго два общих Handle<Font> на всю игру, а не по одному
         // на текстовый узел. Безымянные страницы атласов считает отдельный

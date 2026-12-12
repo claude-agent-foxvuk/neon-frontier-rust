@@ -30,6 +30,60 @@ pub fn add_coast_textures(images: &mut Assets<Image>) -> (Handle<Image>, Handle<
     )
 }
 
+/// Пятиконечная звезда розыска: одна процедурная текстура на все слоты
+/// HUD (золотая заливка, вертикально-ориентированная, с запасом по краям).
+pub fn wanted_star_icon() -> Image {
+    const SIZE: u32 = 64;
+    let mut data = vec![0_u8; (SIZE * SIZE * 4) as usize];
+    let center = (SIZE as f32 - 1.0) * 0.5;
+    for y in 0..SIZE {
+        for x in 0..SIZE {
+            let sx = (x as f32 - center) / (SIZE as f32 * 0.42);
+            let sy = (y as f32 - center) / (SIZE as f32 * 0.42);
+            if star_contains(sx, sy) {
+                let index = ((y * SIZE + x) * 4) as usize;
+                data[index] = 255;
+                data[index + 1] = 214;
+                data[index + 2] = 92;
+                data[index + 3] = 255;
+            }
+        }
+    }
+    let mut image = Image::new(
+        Extent3d {
+            width: SIZE,
+            height: SIZE,
+            depth_or_array_layers: 1,
+        },
+        TextureDimension::D2,
+        data,
+        TextureFormat::Rgba8UnormSrgb,
+        RenderAssetUsages::RENDER_WORLD,
+    );
+    image.texture_descriptor.label = Some("neon-wanted-star");
+    image
+}
+
+/// Точка внутри пятиконечной звезды (10 вершин, лучевой тест).
+fn star_contains(x: f32, y: f32) -> bool {
+    let mut points = [(0.0_f32, 0.0_f32); 10];
+    for (index, point) in points.iter_mut().enumerate() {
+        let radius = if index % 2 == 0 { 1.0 } else { 0.42 };
+        let angle = -std::f32::consts::FRAC_PI_2 + index as f32 * std::f32::consts::TAU / 10.0;
+        *point = (radius * angle.cos(), radius * angle.sin());
+    }
+    let mut inside = false;
+    let mut previous = points.len() - 1;
+    for (current, (xi, yi)) in points.iter().enumerate() {
+        let (xj, yj) = points[previous];
+        if ((*yi > y) != (yj > y)) && (x < (xj - *xi) * (y - *yi) / (yj - *yi) + *xi) {
+            inside = !inside;
+        }
+        previous = current;
+    }
+    inside
+}
+
 fn make_texture(data: Vec<u8>, label: &'static str) -> Image {
     let mut image = Image::new(
         Extent3d {
@@ -340,6 +394,36 @@ fn pixels(mut color_at: impl FnMut(u32, u32) -> [u8; 4]) -> Vec<u8> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn wanted_star_shape_contains_its_core_and_spikes_but_not_the_notches() {
+        // Лучи звезды смотрят вниз (0,-1), вбок и вверх-в стороны (±0.588, 0.809).
+        assert!(star_contains(0.0, 0.0));
+        assert!(star_contains(0.0, -0.95));
+        assert!(star_contains(0.45, 0.62));
+        assert!(star_contains(-0.45, 0.62));
+        assert!(!star_contains(0.0, -1.2));
+        // Выемки между лучами: направление 90° (между верхними лучами)
+        // и -72° (между нижним и правым) — снаружи.
+        assert!(!star_contains(0.0, 0.9));
+        assert!(!star_contains(0.263, -0.808));
+        assert!(!star_contains(-0.263, -0.808));
+        assert_eq!(star_contains(0.3, 0.3), star_contains(-0.3, 0.3));
+    }
+
+    #[test]
+    fn wanted_star_icon_is_transparent_background_with_an_opaque_star() {
+        let image = wanted_star_icon();
+        assert_eq!(image.texture_descriptor.label, Some("neon-wanted-star"));
+        let size = image.width() as usize;
+        let data = image.data.as_deref().expect("star icon has pixels");
+        assert_eq!(image.width(), 64);
+        assert_eq!(image.height(), 64);
+        let alpha = |x: usize, y: usize| data[(y * size + x) * 4 + 3];
+        assert_eq!(alpha(1, 1), 0);
+        assert_eq!(alpha(size - 2, size - 2), 0);
+        assert!(alpha(size / 2, size / 2) > 200);
+    }
 
     fn assert_tile_edges_match(texture: &[u8]) {
         let row_bytes = (TILE_SIZE * 4) as usize;

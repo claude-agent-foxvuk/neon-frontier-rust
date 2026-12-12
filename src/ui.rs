@@ -1489,7 +1489,7 @@ mod tests {
             atlas_pages <= 12,
             "шрифтовые атласы раздулись: {atlas_pages} страниц"
         );
-        assert!(6 + atlas_pages <= 19, "стартовый бюджет текстур превышен");
+        assert!(7 + atlas_pages <= 19, "стартовый бюджет текстур превышен");
         for (_, image) in images.iter() {
             assert!(image.width() <= 512 && image.height() <= 512);
         }
@@ -1660,6 +1660,9 @@ mod tests {
         world.init_resource::<Assets<Font>>();
         world.init_resource::<crate::menu::InterfaceState>();
         world.insert_resource(crate::Game::default());
+        world.insert_resource(crate::menu::UiIcons {
+            star: bevy::asset::Handle::default(),
+        });
         let ui_fonts = {
             let mut fonts = world.resource_mut::<Assets<Font>>();
             UiFonts::install(&mut fonts)

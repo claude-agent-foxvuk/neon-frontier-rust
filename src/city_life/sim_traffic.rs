@@ -87,6 +87,29 @@ pub(super) fn resolve_traffic_body_pairs(
         .collect()
 }
 
+/// Многоуровневый фоллбек заторов: сдача назад с выворотом, затем
+/// «призрачный» разъезд без контакта между застрявшими, затем
+/// тихий деспавн с респавном в другом квартале.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(super) enum StuckAction {
+    Drive,
+    Reverse,
+    Ghost,
+    Despawn,
+}
+
+pub(super) fn stuck_action(stuck_seconds: f32) -> StuckAction {
+    if !stuck_seconds.is_finite() || stuck_seconds < 2.0 {
+        StuckAction::Drive
+    } else if stuck_seconds < 4.0 {
+        StuckAction::Reverse
+    } else if stuck_seconds < 7.0 {
+        StuckAction::Ghost
+    } else {
+        StuckAction::Despawn
+    }
+}
+
 pub(super) fn simulate_traffic(
     dt: f32,
     player_flat: Vec2,
@@ -100,6 +123,7 @@ pub(super) fn simulate_traffic(
     patrol_vehicle_bodies: &[Body],
     traffic_citizen_positions: &[Vec3],
     knock_events: &mut Vec<(usize, Vec3)>,
+    shock: Option<(Vec2, f32)>,
     car_bodies: &mut Vec<(Vec2, f32)>,
     traffic_stuck: &mut Vec<f32>,
     traffic: &mut Query<
@@ -114,29 +138,43 @@ pub(super) fn simulate_traffic(
     traffic_stuck.resize(traffic.iter().count(), 0.0);
     for (index, (mut transform, mut car)) in traffic.iter_mut().enumerate() {
         car.stop_timer = (car.stop_timer - dt).max(0.0);
+        // Ударная волна взрыва: толкает машины от эпицентра и глушит их.
+        if let Some((center, force)) = shock {
+            let away = Vec2::new(transform.translation.x - center.x, transform.translation.z - center.y);
+            let distance = away.length();
+            if distance < 18.0 * force.max(0.15) && distance > 1.0e-4 {
+                let blast = (1.0 - distance / (18.0 * force.max(0.15))).clamp(0.0, 1.0);
+                let push = away.normalize() * blast * (1.5 + force * 2.0);
+                transform.translation.x += push.x;
+                transform.translation.z += push.y;
+                car.stop_timer = 0.6;
+            }
+        }
         let was_moving = car.stop_timer <= 0.0 && car.speed.abs() > 0.1;
         // Анти-дедлок: застрявшие машины сначала сдают назад к своей полосе,
         // потом разворачиваются, а совсем глухие тихо уезжают из зоны
         // видимости — их подхватит штатный ресайкл населения.
         let stuck_seconds = traffic_stuck[index];
-        if stuck_seconds > 2.0 {
-            car.avoid_offset = 0.0;
-            car.stop_timer = 0.0;
-            if stuck_seconds < 4.0 {
-                // Шаг 1: назад и вправо, к своей полосе (без выезда
-                // на встречку — дистанция торможения уже учтена).
+        match stuck_action(stuck_seconds) {
+            StuckAction::Drive => {}
+            StuckAction::Reverse => {
+                // Встреча нос к носу или простой: сдаём назад с выворотом
+                // в соседний коридор и повторяем разъезд.
+                car.avoid_offset = CAR_PASSING_OFFSET;
+                car.stop_timer = 0.0;
                 car.speed = -car.speed.abs() * 0.45;
-            } else if stuck_seconds < 5.0 {
-                // Шаг 2: вперёд с новым разъездом.
-                car.speed = car.speed.abs();
-            } else if stuck_seconds < 6.0 {
-                // Шаг 3: разворот по своей оси — путь разблокирован.
-                car.direction *= -1.0;
-                car.speed = car.speed.abs();
-                traffic_stuck[index] = 0.0;
-            } else {
-                // Шаг 4: плавный деспавн вне поля зрения игрока —
-                // штатный ресайкл подхватит машину и вернёт её в поток.
+            }
+            StuckAction::Ghost => {
+                // Глобальный фоллбек: «призрачный» разъезд — застрявшие
+                // на пару секунд проходят сквозь друг друга, и затор
+                // рассасывается без вмешательства игрока.
+                car.avoid_offset = 0.0;
+                car.stop_timer = 0.0;
+                car.speed = car.speed.abs() * 0.6;
+            }
+            StuckAction::Despawn => {
+                // Пробка не рассосалась: тихий деспавн вне поля зрения,
+                // штатный ресайкл вернёт машину в другом квартале.
                 let to_car =
                     Vec2::new(transform.translation.x, transform.translation.z) - player_flat;
                 if to_car.length() > 80.0 {
@@ -145,7 +183,6 @@ pub(super) fn simulate_traffic(
                     transform.translation.z += away.y * 300.0;
                     car.speed = car.speed.abs();
                 } else {
-                    // Вблизи камеры вместо деспавна — разворот и новый заход.
                     car.direction *= -1.0;
                     car.speed = car.speed.abs();
                 }

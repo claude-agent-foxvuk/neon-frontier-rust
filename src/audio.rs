@@ -253,6 +253,24 @@ pub fn rifle_shot() -> Vec<f32> {
     samples
 }
 
+/// Взрыв машины: низкий удар с шумовой волной и затухающим гулом.
+pub fn explosion() -> Vec<f32> {
+    let len = (SAMPLE_RATE as f32 * 0.8) as usize;
+    let mut samples = vec![0.0_f32; len];
+    let mut noise = 0xB00B_5AFE_u32;
+    for (i, sample) in samples.iter_mut().enumerate() {
+        let t = i as f32 / SAMPLE_RATE as f32;
+        noise = noise.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+        let white = (noise >> 16) as f32 / 32768.0 - 1.0;
+        let boom = (std::f32::consts::TAU * (58.0 - t * 26.0) * t).sin();
+        let body = boom * (-3.2 * t).exp();
+        let rumble = white * 0.5 * (-5.5 * t).exp();
+        let tail = (std::f32::consts::TAU * 42.0 * t).sin() * (-1.8 * t).exp() * 0.25;
+        *sample = (body * 0.85 + rumble + tail).clamp(-0.95, 0.95);
+    }
+    samples
+}
+
 #[derive(Component, Clone, Copy)]
 pub enum AudioLoop {
     Music,
@@ -270,6 +288,7 @@ pub struct AudioCue {
     pub reward: bool,
     pub shot: bool,
     pub shot_rifle: bool,
+    pub explosion: bool,
     pub reload: bool,
 }
 
@@ -282,6 +301,7 @@ pub struct GameAudio {
     pub reward: Handle<AudioSource>,
     pub shot: Handle<AudioSource>,
     pub rifle: Handle<AudioSource>,
+    pub explosion: Handle<AudioSource>,
     pub reload: Handle<AudioSource>,
 }
 
@@ -314,6 +334,7 @@ fn setup_audio(mut commands: Commands, mut sources: ResMut<Assets<AudioSource>>)
         reward: load(chime()),
         shot: load(gunshot()),
         rifle: load(rifle_shot()),
+        explosion: load(explosion()),
         reload: load(reload_sound()),
     };
     commands.spawn((
@@ -366,6 +387,7 @@ pub(crate) fn play_audio_cues(
         (pending.reward, &audio.reward),
         (pending.shot, &audio.shot),
         (pending.shot_rifle, &audio.rifle),
+        (pending.explosion, &audio.explosion),
         (pending.reload, &audio.reload),
     ] {
         if play && game.settings.sound {
@@ -477,6 +499,7 @@ mod tests {
             ("chime", chime()),
             ("gunshot", gunshot()),
             ("rifle", rifle_shot()),
+            ("explosion", explosion()),
             ("reload", reload_sound()),
             ("siren", siren_loop()),
             ("engine", engine_loop()),
