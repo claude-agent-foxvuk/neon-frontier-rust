@@ -112,7 +112,9 @@ struct PlayerRifle;
 struct PlayerMuzzle;
 
 #[derive(Component)]
-struct ServiceMarker;
+struct ServiceMarker {
+    phase: f32,
+}
 
 /// Твёрдый статичный проп мира: ствол дерева или пальмы, припаркованная
 /// машина, сарай, колодец, вышка, валун. Публикуется в `TrafficBodies`,
@@ -644,6 +646,7 @@ fn main() {
                 update_vehicle_fx,
                 service_points,
                 vehicle_effects,
+                bob_service_markers,
                 update_player_weapon,
                 log_render_stats,
             )
@@ -1171,7 +1174,9 @@ fn setup(
             Mesh3d(service_mesh.clone()),
             MeshMaterial3d(service_glow[index % service_glow.len()].clone()),
             Transform::from_xyz(spot.x, 2.6, spot.y),
-            ServiceMarker,
+            ServiceMarker {
+                phase: index as f32 * 2.1,
+            },
         ));
     }
 
@@ -1711,7 +1716,9 @@ fn setup(
     ));
     let scattering_medium = scattering_media.add(ScatteringMedium::earth(128, 64));
     commands.spawn(Atmosphere::earth(scattering_medium));
-    commands.insert_resource(bevy::light::DirectionalLightShadowMap { size: 1024 });
+    // Чёткие тени солнца: карта 2048 — вопрос пары мегабайт, а не VRAM-ома
+    // (истинная причина OOM — шрифтовые атласы, см. AGENTS.md).
+    commands.insert_resource(bevy::light::DirectionalLightShadowMap { size: 2048 });
     for index in 0..STAR_COUNT {
         let step = index as f32;
         let azimuth = step * 2.399_963;
@@ -2931,6 +2938,14 @@ fn vehicle_effects(
     }
 }
 
+/// Парящие маркеры сервиса мягко покачиваются в воздухе.
+fn bob_service_markers(time: Res<Time>, mut markers: Query<(&mut Transform, &ServiceMarker)>) {
+    let t = time.elapsed_secs();
+    for (mut transform, marker) in &mut markers {
+        transform.translation.y = 2.6 + (t * 1.1 + marker.phase).sin() * 0.28;
+    }
+}
+
 fn update_vehicle_fx(
     mut game: ResMut<Game>,
     time: Res<Time>,
@@ -3083,6 +3098,7 @@ mod tests {
             update_player_weapon,
             service_points,
             vehicle_effects,
+            bob_service_markers,
             log_render_stats,
             dump_startup_textures,
             watch_new_textures,
@@ -3282,6 +3298,24 @@ mod tests {
         frame.advance_by(std::time::Duration::from_millis(16));
         world.insert_resource(frame);
 
+        // Анимация материалов — часть регрессии: дыхание неона и дрейф
+        // воды обязаны обходиться без единого нового ассета.
+        let animated_neon =
+            world
+                .resource_mut::<Assets<StandardMaterial>>()
+                .add(StandardMaterial {
+                    emissive: LinearRgba::rgb(1.0, 2.0, 3.0),
+                    ..default()
+                });
+        let animated_water = world
+            .resource_mut::<Assets<StandardMaterial>>()
+            .add(StandardMaterial::default());
+        world.init_resource::<city_life::CityGlowFx>();
+        let mut glow = world.resource_mut::<city_life::CityGlowFx>();
+        glow.neon
+            .push((animated_neon.clone(), LinearRgba::rgb(1.0, 2.0, 3.0)));
+        glow.water = Some(animated_water);
+        drop(glow);
         let baseline = (
             world.resource::<Assets<Image>>().len(),
             world.resource::<Assets<Mesh>>().len(),
@@ -3298,7 +3332,29 @@ mod tests {
             world.run_system_once(vehicle_effects).expect("fx runs");
             world.run_system_once(service_points).expect("services run");
             world.run_system_once(log_render_stats).expect("diag runs");
+            world
+                .resource_mut::<bevy::time::Time<bevy::time::Real>>()
+                .advance_by(std::time::Duration::from_millis(100));
+            world
+                .run_system_once(city_life::animate_city_glow)
+                .expect("glow runs");
+            world
+                .run_system_once(city_life::sway_foliage)
+                .expect("sway runs");
+            world
+                .run_system_once(bob_service_markers)
+                .expect("markers bob");
         }
+        let neon_after = world
+            .resource::<Assets<StandardMaterial>>()
+            .get(&animated_neon)
+            .expect("неон жив")
+            .emissive;
+        assert_ne!(
+            neon_after,
+            LinearRgba::rgb(1.0, 2.0, 3.0),
+            "неон должен дышать, а не стоять колом"
+        );
         let after = (
             world.resource::<Assets<Image>>().len(),
             world.resource::<Assets<Mesh>>().len(),

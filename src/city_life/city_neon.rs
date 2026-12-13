@@ -1,5 +1,77 @@
 use bevy::prelude::*;
 
+/// Handles of shared materials animated every frame (water shimmer, foam
+/// pulse, neon breathing). Only uniform data is touched — never textures.
+#[derive(Resource, Default)]
+pub(crate) struct CityGlowFx {
+    pub(crate) water: Option<Handle<StandardMaterial>>,
+    pub(crate) foam: Option<Handle<StandardMaterial>>,
+    pub(crate) neon: Vec<(Handle<StandardMaterial>, LinearRgba)>,
+}
+
+/// Дыхание города: неоновые вывески и лампы пульсируют, вода плывёт, пена
+/// у прибоя дышит. Троттлинг 10 Гц — материалы не пересоздают GPU-состояние
+/// каждый кадр, а текстуры не трогаются вовсе (урок OOM: виноваты шрифты,
+/// а не анимация — см. AGENTS.md).
+pub(crate) fn animate_city_glow(
+    real: Res<Time<Real>>,
+    fx: Option<Res<CityGlowFx>>,
+    mut materials: ResMut<Assets<StandardMaterial>>,
+    mut tick: Local<f32>,
+) {
+    let Some(fx) = fx else {
+        return;
+    };
+    *tick += real.delta_secs();
+    if *tick < 0.1 {
+        return;
+    }
+    *tick = 0.0;
+    let t = real.elapsed_secs();
+    if let Some(water) = &fx.water {
+        if let Some(mut material) = materials.get_mut(water) {
+            let drift = t * 0.012;
+            material.uv_transform = bevy::math::Affine2::from_scale_angle_translation(
+                Vec2::new(48.0, 14.0),
+                0.0,
+                Vec2::new(drift, drift * 0.6),
+            );
+        }
+    }
+    if let Some(foam) = &fx.foam {
+        if let Some(mut material) = materials.get_mut(foam) {
+            let alpha = 0.5 + 0.14 * (t * 0.8).sin();
+            material.base_color = Color::srgba(0.92, 0.97, 1.0, alpha);
+        }
+    }
+    for (index, (neon, base)) in fx.neon.iter().enumerate() {
+        if let Some(mut material) = materials.get_mut(neon) {
+            let breathe = 0.78 + 0.22 * (t * 1.3 + index as f32 * 1.9).sin();
+            material.emissive = LinearRgba::rgb(
+                base.red * breathe,
+                base.green * breathe,
+                base.blue * breathe,
+            );
+        }
+    }
+}
+
+/// Покачивание листвы пальм: базовый поворот плюс мягкое дыхание ветра.
+#[derive(Component)]
+pub(crate) struct Sway {
+    phase: f32,
+    base: Quat,
+}
+
+pub(crate) fn sway_foliage(time: Res<Time>, mut fronds: Query<(&mut Transform, &Sway)>) {
+    let t = time.elapsed_secs();
+    for (mut transform, sway) in &mut fronds {
+        transform.rotation = sway.base
+            * Quat::from_rotation_z((t * 0.9 + sway.phase).sin() * 0.08)
+            * Quat::from_rotation_x((t * 0.7 + sway.phase * 1.3).sin() * 0.05);
+    }
+}
+
 const PARK_TILE_SIZE: f32 = 4.2;
 const PARK_CORNER_OFFSET: f32 = 7.75;
 const PARK_PATH_WIDTH: f32 = 0.34;
@@ -363,6 +435,7 @@ fn spawn_north_coast(
     meshes: &mut Assets<Mesh>,
     materials: &mut Assets<StandardMaterial>,
     images: &mut Assets<Image>,
+    fx: &mut CityGlowFx,
 ) {
     let (sand_texture, water_texture) = crate::procedural::add_coast_textures(images);
     let beach_width = NORTH_WATER_START - NORTH_BEACH_START;
@@ -410,6 +483,8 @@ fn spawn_north_coast(
         MeshMaterial3d(beach_material),
         Transform::from_xyz(0.0, 0.025, (NORTH_BEACH_START + NORTH_WATER_START) * 0.5),
     ));
+    fx.water = Some(water_material.clone());
+    fx.foam = Some(foam_material.clone());
     commands.spawn((
         Mesh3d(wet_sand_mesh),
         MeshMaterial3d(wet_sand_material),
@@ -559,11 +634,16 @@ fn spawn_north_coast(
         ));
         for frond in 0..6 {
             let angle = frond as f32 * std::f32::consts::TAU / 6.0 + index as f32 * 0.35;
+            let base = Quat::from_rotation_y(angle) * Quat::from_rotation_z(-0.38);
             commands.spawn((
                 Mesh3d(frond_mesh.clone()),
                 MeshMaterial3d(frond_materials[(index + frond) % 2].clone()),
                 Transform::from_xyz(x + angle.cos() * 1.05, 3.27, z + angle.sin() * 1.05)
-                    .with_rotation(Quat::from_rotation_y(angle) * Quat::from_rotation_z(-0.38)),
+                    .with_rotation(base),
+                Sway {
+                    phase: index as f32 * 0.7 + frond as f32 * 0.4,
+                    base,
+                },
             ));
         }
         for coconut in 0..3 {
@@ -624,6 +704,7 @@ pub(super) fn spawn_city_neon(
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
     mut images: ResMut<Assets<Image>>,
+    glow: Option<ResMut<CityGlowFx>>,
 ) {
     let roof_strip = meshes.add(Cuboid::new(1.0, 0.22, 0.22));
     let sign_strip = meshes.add(Cuboid::new(8.0, 1.0, 0.18));
@@ -638,6 +719,7 @@ pub(super) fn spawn_city_neon(
         ),
         (Color::srgb(1.0, 0.62, 0.13), LinearRgba::rgb(4.0, 1.7, 0.1)),
     ];
+    let neon_base: Vec<LinearRgba> = colors.iter().map(|(_, emissive)| *emissive).collect();
     let neon_materials: Vec<_> = colors
         .into_iter()
         .map(|(base_color, emissive)| {
@@ -668,14 +750,98 @@ pub(super) fn spawn_city_neon(
                 )),
         ));
     }
+    let mut fx = glow
+        .map(|mut existing| std::mem::take(&mut *existing))
+        .unwrap_or_default();
+    fx.neon.extend(
+        neon_base
+            .into_iter()
+            .zip(neon_materials.iter().cloned())
+            .map(|(base, handle)| (handle, base)),
+    );
     spawn_central_park(&mut commands, &mut meshes, &mut materials);
-    spawn_north_coast(&mut commands, &mut meshes, &mut materials, &mut images);
+    spawn_north_coast(
+        &mut commands,
+        &mut meshes,
+        &mut materials,
+        &mut images,
+        &mut fx,
+    );
+    commands.insert_resource(fx);
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::physics::{Body, bodies_overlap};
+    use bevy::ecs::system::RunSystemOnce;
+
+    #[test]
+    fn city_glow_animation_updates_emissives_without_new_materials() {
+        let mut world = World::new();
+        world.init_resource::<Assets<StandardMaterial>>();
+        let mut real = bevy::time::Time::<bevy::time::Real>::default();
+        real.advance_by(std::time::Duration::from_millis(1_000));
+        world.insert_resource(real);
+        let mut fx = CityGlowFx::default();
+        let neon = world
+            .resource_mut::<Assets<StandardMaterial>>()
+            .add(StandardMaterial {
+                emissive: LinearRgba::rgb(1.0, 2.0, 3.0),
+                ..default()
+            });
+        fx.neon.push((neon.clone(), LinearRgba::rgb(1.0, 2.0, 3.0)));
+        fx.water = Some(
+            world
+                .resource_mut::<Assets<StandardMaterial>>()
+                .add(StandardMaterial::default()),
+        );
+        world.insert_resource(fx);
+
+        for _ in 0..3 {
+            world
+                .run_system_once(animate_city_glow)
+                .expect("дыхание города работает");
+        }
+
+        let materials = world.resource::<Assets<StandardMaterial>>();
+        assert_eq!(materials.len(), 2, "анимация не создаёт материалов");
+        let breathe = materials.get(&neon).expect("неон жив").emissive;
+        assert_ne!(
+            breathe,
+            LinearRgba::rgb(1.0, 2.0, 3.0),
+            "эмиссия неона должна пульсировать"
+        );
+        assert!(
+            breathe.green < 2.0 && breathe.green > 1.0,
+            "пульсация мягкая: {breathe:?}"
+        );
+    }
+
+    #[test]
+    fn frond_sway_stays_gentle_and_bounded() {
+        let mut world = World::new();
+        let mut frame = bevy::time::Time::<()>::default();
+        frame.advance_by(std::time::Duration::from_millis(500));
+        world.insert_resource(frame);
+        let base = Quat::from_rotation_y(1.2) * Quat::from_rotation_z(-0.38);
+        let frond = world
+            .spawn((
+                Transform::from_xyz(1.0, 3.2, 2.0).with_rotation(base),
+                Sway { phase: 0.9, base },
+            ))
+            .id();
+
+        world
+            .run_system_once(sway_foliage)
+            .expect("покачивание листвы работает");
+
+        let rotation = world.get::<Transform>(frond).unwrap().rotation;
+        assert!(rotation.is_finite(), "поворот конечен");
+        let drift = rotation.angle_between(base);
+        assert!(drift > 1.0e-3, "лист качается, а не стоит");
+        assert!(drift < 0.25, "качание мягкое: {drift}");
+    }
 
     #[test]
     fn every_building_gets_signs_and_only_downtown_gets_roof_strips() {

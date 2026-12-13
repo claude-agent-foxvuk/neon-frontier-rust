@@ -3,6 +3,8 @@ use bevy::prelude::*;
 mod city_events;
 mod city_neon;
 pub(crate) use city_neon::central_park_collision_bodies;
+#[cfg(test)]
+pub(crate) use city_neon::{CityGlowFx, animate_city_glow, sway_foliage};
 mod graphics_settings;
 mod menu_clock;
 mod police_reserve;
@@ -276,6 +278,8 @@ mod base {
                 constrain_citizens_to_land,
                 align_vehicle_visual_heading,
                 publish_static_collision_bodies,
+                super::city_neon::animate_city_glow,
+                super::city_neon::sway_foliage,
                 super::police_reserve::update_reserve_cruiser_visibility,
                 super::city_events::city_event_system,
             );
@@ -452,6 +456,7 @@ impl Plugin for CityLifePlugin {
         base::add_followup_systems(app);
         app.init_resource::<base::BanditStatus>()
             .init_resource::<city_events::CityEvents>()
+            .init_resource::<city_neon::CityGlowFx>()
             .init_resource::<graphics_settings::GraphicsProfile>()
             .add_systems(PreUpdate, menu_clock::pause_menu_clock)
             .add_systems(
@@ -463,9 +468,13 @@ impl Plugin for CityLifePlugin {
             )
             .add_systems(
                 Update,
-                graphics_settings::toggle_graphics_profile
-                    .after(crate::controls)
-                    .before(crate::update_world),
+                (
+                    city_neon::animate_city_glow,
+                    city_neon::sway_foliage,
+                    graphics_settings::toggle_graphics_profile
+                        .after(crate::controls)
+                        .before(crate::update_world),
+                ),
             );
     }
 }

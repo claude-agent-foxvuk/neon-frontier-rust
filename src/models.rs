@@ -99,7 +99,7 @@ impl CarMeshes {
             tire: meshes.add(Cylinder::new(0.36, 0.28)),
             rim: meshes.add(Cylinder::new(0.20, 0.30)),
             hubcap: meshes.add(Cuboid::new(0.24, 0.24, 0.06)),
-            bumper: meshes.add(Cuboid::new(1.88, 0.28, 0.26)),
+            bumper: meshes.add(Cuboid::new(2.12, 0.34, 0.34)),
             grille: meshes.add(Cuboid::new(1.05, 0.24, 0.10)),
             headlight: meshes.add(Cuboid::new(0.46, 0.18, 0.10)),
             taillight: meshes.add(Cuboid::new(0.52, 0.16, 0.10)),
@@ -266,13 +266,16 @@ pub fn spawn_car_body(
             MeshMaterial3d(trim.clone()),
             Transform::from_xyz(side * 1.10, ride + 0.78, z(-0.55)),
         ));
-    }
-    // Компактные бамперы: по одному на торец, вровень с кузовом.
-    for axle in [-2.12_f32, 2.12] {
+        // Массивные бамперы по углам.
         parent.spawn((
             Mesh3d(meshes.bumper.clone()),
             MeshMaterial3d(trim.clone()),
-            Transform::from_xyz(0.0, ride + 0.02, z(axle)),
+            Transform::from_xyz(side * 0.52, ride + 0.02, z(-2.16)),
+        ));
+        parent.spawn((
+            Mesh3d(meshes.bumper.clone()),
+            MeshMaterial3d(trim.clone()),
+            Transform::from_xyz(side * 0.52, ride + 0.02, z(2.16)),
         ));
     }
     if style == CarStyle::Sport {
