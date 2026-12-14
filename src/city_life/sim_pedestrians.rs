@@ -50,10 +50,7 @@ pub(super) fn simulate_pedestrians(
         })
         .collect();
 
-    let mut citizen_index = 0;
-    for (mut transform, mut citizen) in citizens.iter_mut() {
-        let index = citizen_index;
-        citizen_index += 1;
+    for (index, (mut transform, mut citizen)) in citizens.iter_mut().enumerate() {
         if citizen.dead {
             continue;
         }
@@ -94,18 +91,17 @@ pub(super) fn simulate_pedestrians(
                 citizen.displacement += Vec3::new(separation.x, 0.0, separation.y) * 0.5;
             }
         }
-        if !in_vehicle {
-            if let Some(separation) =
-                crate::physics::body_separation_vector(&person_body, &player_contact_body)
+        if !in_vehicle
+            && let Some(separation) =
+                crate::physics::body_separation_vector(&person_body, player_contact_body)
             {
                 citizen.displacement += Vec3::new(separation.x, 0.0, separation.y);
             }
-        }
         let to_player = Vec2::new(current.x - player.x, current.z - player.z);
         let player_distance = to_player.length();
         if player_vehicle_body
             .as_ref()
-            .map_or(false, |vehicle| bodies_overlap(vehicle, &person_body))
+            .is_some_and(|vehicle| bodies_overlap(vehicle, &person_body))
         {
             let push = if player_distance > 1.0e-4 {
                 to_player.normalize()

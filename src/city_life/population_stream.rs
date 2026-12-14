@@ -63,14 +63,10 @@ fn recycle_city_population(
         .collect();
     let officer_bodies: Vec<_> = officers
         .iter()
-        .filter_map(|(transform, officer)| {
-            officer.active.then(|| {
-                Body::person(Vec2::new(
+        .filter(|&(_transform, officer)| officer.active).map(|(transform, _officer)| Body::person(Vec2::new(
                     transform.translation.x,
                     transform.translation.z,
-                ))
-            })
-        })
+                )))
         .collect();
     let mut traffic_bodies: Vec<_> = traffic
         .iter()
@@ -218,9 +214,10 @@ mod population_stream_tests {
     #[test]
     fn distant_cars_and_people_recycle_into_safe_nearby_slots() {
         let mut world = World::new();
-        let mut game = crate::Game::default();
-        game.started = true;
-        world.insert_resource(game);
+        world.insert_resource(crate::Game {
+            started: true,
+            ..default()
+        });
         world.insert_resource(PlayerProbe {
             position: Vec3::new(0.0, 0.9, 0.0),
             vehicle_position: Vec3::new(0.0, 0.65, 0.0),

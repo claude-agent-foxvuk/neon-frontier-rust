@@ -48,8 +48,8 @@ fn oriented_vehicle_footprint_respects_a_ninety_degree_rotation() {
 
 #[test]
 fn pedestrian_paths_fit_between_roads_and_buildings() {
-    assert!(SIDEWALK_OFFSET > ROAD_HALF_WIDTH);
-    assert!(SIDEWALK_OFFSET < BUILDING_EDGE_FROM_ROAD);
+    const _: () = assert!(SIDEWALK_OFFSET > ROAD_HALF_WIDTH);
+    const _: () = assert!(SIDEWALK_OFFSET < BUILDING_EDGE_FROM_ROAD);
     assert!((6.0 * ROAD_SPACING - 144.0 + SIDEWALK_OFFSET).abs() < CITY_LIMIT);
 }
 

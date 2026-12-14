@@ -119,7 +119,7 @@ pub(super) fn simulate_traffic(
     player_shooting: bool,
     wanted_level: u8,
     player_contact_body: Body,
-    traffic_vehicle_bodies: &mut Vec<Body>,
+    traffic_vehicle_bodies: &mut [Body],
     patrol_vehicle_bodies: &[Body],
     traffic_citizen_positions: &[Vec3],
     knock_events: &mut Vec<(usize, Vec3)>,
@@ -203,8 +203,8 @@ pub(super) fn simulate_traffic(
                 let dice = (cell as u32)
                     .wrapping_add(index as u32 * 31)
                     .wrapping_mul(2_654_435_761);
-                if dice % 5 == 0 && car.along_x == ((dice / 5) % 2 == 0) {
-                    let turn = if dice / 10 % 2 == 0 { 1.0 } else { -1.0 };
+                if dice.is_multiple_of(5) && car.along_x == (dice / 5).is_multiple_of(2) {
+                    let turn = if (dice / 10).is_multiple_of(2) { 1.0 } else { -1.0 };
                     // Перестроение только если кузов в новой ориентации
                     // не влезает в стену — машина не «режет» углы зданий
                     // и не уезжает сквозь фасад после смены оси.
@@ -236,8 +236,8 @@ pub(super) fn simulate_traffic(
             Vec2::new(player_forward.x, player_forward.z),
             parked_vehicle,
             player_in_vehicle,
-            &traffic_vehicle_bodies,
-            &patrol_vehicle_bodies,
+            traffic_vehicle_bodies,
+            patrol_vehicle_bodies,
             index,
         );
         let blocks_movement = |point: Vec2| {
@@ -245,7 +245,7 @@ pub(super) fn simulate_traffic(
             bodies_overlap(&moving_body, &player_contact_body)
                 || parked_vehicle
                     .as_ref()
-                    .map_or(false, |vehicle| bodies_overlap(&moving_body, vehicle))
+                    .is_some_and(|vehicle| bodies_overlap(&moving_body, vehicle))
                 || patrol_vehicle_bodies
                     .iter()
                     .any(|body| bodies_overlap(&moving_body, body))
@@ -261,7 +261,7 @@ pub(super) fn simulate_traffic(
                 side,
                 road_center,
                 ROAD_HALF_WIDTH,
-                |point| blocks_movement(point),
+                &blocks_movement,
             ) {
                 Some(offset) => car.avoid_offset = offset,
                 None => {
@@ -374,17 +374,13 @@ pub(super) fn simulate_traffic(
         pair_obstacles.push(parked);
     }
     pair_obstacles.extend(patrol_vehicle_bodies.iter().copied());
-    pair_obstacles.extend(citizens.iter().filter_map(|(transform, citizen)| {
-        (!citizen.dead).then(|| {
-            Body::person(Vec2::new(
+    pair_obstacles.extend(citizens.iter().filter(|&(_transform, citizen)| !citizen.dead).map(|(transform, _citizen)| Body::person(Vec2::new(
                 transform.translation.x,
                 transform.translation.z,
-            ))
-        })
-    }));
+            ))));
     let pair_moved = resolve_traffic_body_pairs(&mut pair_bodies, &pair_obstacles);
     for (index, ((mut transform, mut car), body)) in
-        traffic.iter_mut().zip(pair_bodies.into_iter()).enumerate()
+        traffic.iter_mut().zip(pair_bodies).enumerate()
     {
         if pair_moved[index] {
             let current = Vec2::new(transform.translation.x, transform.translation.z);

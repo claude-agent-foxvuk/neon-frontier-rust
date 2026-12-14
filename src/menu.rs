@@ -875,10 +875,10 @@ pub(crate) fn menu_input(
         if keys.just_pressed(KeyCode::Enter) || keys.just_pressed(KeyCode::Space) {
             adjust = Some((*row, 1));
         }
-    } else if keys.just_pressed(KeyCode::Enter) || keys.just_pressed(KeyCode::Space) {
-        if let Some(ScreenEntry::Action(item)) = &selected {
-            game.pending_action = Some(item.action);
-        }
+    } else if (keys.just_pressed(KeyCode::Enter) || keys.just_pressed(KeyCode::Space))
+        && let Some(ScreenEntry::Action(item)) = &selected
+    {
+        game.pending_action = Some(item.action);
     }
 
     if keys.just_pressed(KeyCode::Escape) {

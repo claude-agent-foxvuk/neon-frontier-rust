@@ -28,21 +28,21 @@ pub(crate) fn animate_city_glow(
     }
     *tick = 0.0;
     let t = real.elapsed_secs();
-    if let Some(water) = &fx.water {
-        if let Some(mut material) = materials.get_mut(water) {
-            let drift = t * 0.012;
-            material.uv_transform = bevy::math::Affine2::from_scale_angle_translation(
-                Vec2::new(48.0, 14.0),
-                0.0,
-                Vec2::new(drift, drift * 0.6),
-            );
-        }
+    if let Some(water) = &fx.water
+        && let Some(mut material) = materials.get_mut(water)
+    {
+        let drift = t * 0.012;
+        material.uv_transform = bevy::math::Affine2::from_scale_angle_translation(
+            Vec2::new(48.0, 14.0),
+            0.0,
+            Vec2::new(drift, drift * 0.6),
+        );
     }
-    if let Some(foam) = &fx.foam {
-        if let Some(mut material) = materials.get_mut(foam) {
-            let alpha = 0.5 + 0.14 * (t * 0.8).sin();
-            material.base_color = Color::srgba(0.92, 0.97, 1.0, alpha);
-        }
+    if let Some(foam) = &fx.foam
+        && let Some(mut material) = materials.get_mut(foam)
+    {
+        let alpha = 0.5 + 0.14 * (t * 0.8).sin();
+        material.base_color = Color::srgba(0.92, 0.97, 1.0, alpha);
     }
     for (index, (neon, base)) in fx.neon.iter().enumerate() {
         if let Some(mut material) = materials.get_mut(neon) {
@@ -168,7 +168,11 @@ pub(crate) fn central_park_collision_bodies() -> [crate::physics::Body; 24] {
         } else {
             let bench_index = index - centers.len();
             let park = centers[bench_index / 2];
-            let side = if bench_index % 2 == 0 { -1.0 } else { 1.0 };
+            let side = if bench_index.is_multiple_of(2) {
+                -1.0
+            } else {
+                1.0
+            };
             let yaw = if side < 0.0 {
                 std::f32::consts::FRAC_PI_2
             } else {
@@ -889,7 +893,7 @@ mod tests {
         let centers = central_park_centers();
 
         assert_eq!(centers.len(), 8);
-        assert!(PARK_PATH_WIDTH > 0.0 && PARK_PATH_WIDTH < PARK_TILE_SIZE);
+        const _: () = assert!(PARK_PATH_WIDTH > 0.0 && PARK_PATH_WIDTH < PARK_TILE_SIZE);
         for center in centers.into_iter().take(4) {
             assert!(center.x.abs() - half_tile > road_half_width);
             assert!(center.y.abs() - half_tile > road_half_width);
@@ -944,8 +948,9 @@ mod tests {
         assert!(sidewalk_outer_edge < NORTH_BEACH_START);
         assert!((NORTH_WATER_START - NORTH_BEACH_START - 680.0 / 3.0).abs() < 1.0e-3);
         assert_eq!(crate::NORTH_WATER_DEPTH, 120.0);
-        assert!(NORTH_WATER_START < crate::NORTH_WATER_FAR_EDGE);
-        assert!(NORTH_WATER_START + crate::NORTH_WATER_DEPTH >= crate::NORTH_WATER_FAR_EDGE);
+        const _: () = assert!(NORTH_WATER_START < crate::NORTH_WATER_FAR_EDGE);
+        const _: () =
+            assert!(NORTH_WATER_START + crate::NORTH_WATER_DEPTH >= crate::NORTH_WATER_FAR_EDGE);
 
         let beach_step = (NORTH_BEACH_START + NORTH_WATER_START) * 0.5;
         let water_step = (NORTH_WATER_START + crate::NORTH_WATER_FAR_EDGE) * 0.5;

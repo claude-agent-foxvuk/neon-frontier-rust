@@ -163,7 +163,7 @@ mod tests {
         assert!(tire_grip(true, 0.5, true) < handbrake);
         // На малой скорости сцепление выше — машина не скользит сама по себе.
         assert!(tire_grip(false, 0.0, false) > tire_grip(false, 1.0, false));
-        assert_eq!(drift_yaw_boost(true) > 1.0, true);
+        assert!(drift_yaw_boost(true) > 1.0);
         assert_eq!(drift_yaw_boost(false), 1.0);
     }
 

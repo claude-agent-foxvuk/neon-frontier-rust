@@ -105,7 +105,7 @@ impl Body {
         Vec2::new(-self.yaw.sin(), self.yaw.cos())
     }
 
-    fn to_local(&self, point: Vec2) -> Vec2 {
+    fn to_local(self, point: Vec2) -> Vec2 {
         let offset = point - self.center;
         let (sin, cos) = self.yaw.sin_cos();
         Vec2::new(
@@ -115,7 +115,7 @@ impl Body {
     }
 
     #[cfg(test)]
-    fn to_world(&self, point: Vec2) -> Vec2 {
+    fn to_world(self, point: Vec2) -> Vec2 {
         let (sin, cos) = self.yaw.sin_cos();
         Vec2::new(
             self.center.x + point.x * cos - point.y * sin,

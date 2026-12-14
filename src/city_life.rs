@@ -361,9 +361,10 @@ mod base {
                 shoot: false,
                 health: 100.0,
             });
-            let mut wanted = WantedState::default();
-            wanted.level = 3;
-            world.insert_resource(wanted);
+            world.insert_resource(WantedState {
+                level: 3,
+                ..default()
+            });
 
             world.spawn((
                 Transform::from_xyz(0.0, 0.48, 0.0),

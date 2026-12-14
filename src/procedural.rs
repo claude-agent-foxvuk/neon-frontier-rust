@@ -446,8 +446,8 @@ mod tests {
         assert_eq!(asphalt, asphalt_pixels());
         assert_ne!(asphalt, pavement_pixels());
         assert_ne!(facade_pixels(), ground_pixels());
-        assert!(asphalt.chunks_exact(4).any(|pixel| pixel[0] > 50));
-        assert!(asphalt.chunks_exact(4).any(|pixel| pixel[0] < 25));
+        assert!(asphalt.as_chunks::<4>().0.iter().any(|pixel| pixel[0] > 50));
+        assert!(asphalt.as_chunks::<4>().0.iter().any(|pixel| pixel[0] < 25));
     }
 
     #[test]
@@ -459,29 +459,47 @@ mod tests {
         assert_eq!(sand.len(), (TILE_SIZE * TILE_SIZE * 4) as usize);
         assert_ne!(sand, water);
         assert!(
-            sand.chunks_exact(4)
+            sand.as_chunks::<4>()
+                .0
+                .iter()
                 .any(|pixel| pixel[0] > 180 && pixel[2] < 150)
         );
-        assert!(water.chunks_exact(4).any(|pixel| pixel[2] > pixel[0] + 60));
+        assert!(
+            water
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .any(|pixel| pixel[2] > pixel[0] + 60)
+        );
     }
 
     #[test]
     fn surface_maps_have_broad_color_ranges() {
         let facade = facade_pixels();
-        assert!(facade.chunks_exact(4).any(|pixel| pixel[0] > 150));
-        assert!(facade.chunks_exact(4).any(|pixel| pixel[0] < 35));
-        assert!(pavement_pixels().chunks_exact(4).any(|pixel| pixel[0] < 50));
+        assert!(facade.as_chunks::<4>().0.iter().any(|pixel| pixel[0] > 150));
+        assert!(facade.as_chunks::<4>().0.iter().any(|pixel| pixel[0] < 35));
+        assert!(
+            pavement_pixels()
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .any(|pixel| pixel[0] < 50)
+        );
     }
 
     #[test]
     fn facade_mixes_lit_windows_with_sheened_glass() {
         let facade = facade_pixels();
         let bright = facade
-            .chunks_exact(4)
+            .as_chunks::<4>()
+            .0
+            .iter()
             .filter(|pixel| pixel[0] > 150)
             .count();
         let dark = facade
-            .chunks_exact(4)
+            .as_chunks::<4>()
+            .0
+            .iter()
             .filter(|pixel| pixel[2] > pixel[0])
             .count();
         assert!(bright > 2_000, "lit windows should cover a visible share");

@@ -43,8 +43,8 @@ fn advance_officer_reinforcements(
         ),
     >,
 ) {
-    if let Some(snapshot) = restore.0.as_ref() {
-        if crate::save::restore_counts_match(
+    if let Some(snapshot) = restore.0.as_ref()
+        && crate::save::restore_counts_match(
             snapshot,
             traffic.iter().count(),
             citizens.iter().count(),
@@ -74,7 +74,6 @@ fn advance_officer_reinforcements(
                 *visibility = Visibility::Hidden;
             }
         }
-    }
 
     let dt = time.delta_secs().clamp(0.0, 0.05);
     let mut completed = Vec::new();
@@ -189,9 +188,10 @@ mod officer_reinforcement_tests {
     #[test]
     fn vehicle_impact_reports_an_incident_once_and_starts_reinforcement() {
         let mut world = World::new();
-        let mut game = crate::Game::default();
-        game.started = true;
-        world.insert_resource(game);
+        world.insert_resource(crate::Game {
+            started: true,
+            ..default()
+        });
         world.insert_resource(PlayerProbe {
             position: Vec3::ZERO,
             vehicle_position: Vec3::ZERO,
@@ -201,9 +201,10 @@ mod officer_reinforcement_tests {
             shoot: false,
             health: 100.0,
         });
-        let mut wanted = WantedState::default();
-        wanted.level = 1;
-        world.insert_resource(wanted);
+        world.insert_resource(WantedState {
+            level: 1,
+            ..default()
+        });
         world.init_resource::<OfficerReinforcementState>();
         let officer = world
             .spawn((
@@ -341,9 +342,10 @@ mod officer_reinforcement_tests {
         let mut time = Time::<()>::default();
         time.advance_by(Duration::from_millis(50));
         world.insert_resource(time);
-        let mut game = crate::Game::default();
-        game.started = true;
-        world.insert_resource(game);
+        world.insert_resource(crate::Game {
+            started: true,
+            ..default()
+        });
         world.insert_resource(PlayerProbe {
             position: Vec3::new(0.0, 0.9, 0.0),
             vehicle_position: Vec3::new(0.0, 0.65, 0.0),
@@ -353,9 +355,10 @@ mod officer_reinforcement_tests {
             shoot: false,
             health: 100.0,
         });
-        let mut wanted = WantedState::default();
-        wanted.level = 1;
-        world.insert_resource(wanted);
+        world.insert_resource(WantedState {
+            level: 1,
+            ..default()
+        });
         world.init_resource::<TrafficBodies>();
         world.init_resource::<WorldState>();
         world.init_resource::<WorldRestore>();

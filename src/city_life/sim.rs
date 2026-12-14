@@ -111,7 +111,7 @@ pub(super) fn simulate_city_life(
     let player_contact_body = player_vehicle_body.unwrap_or_else(|| Body::person(player_flat));
     let mut traffic_vehicle_bodies: Vec<Body> = traffic
         .iter()
-        .map(|(transform, car)| traffic_vehicle_body(&transform, car.along_x, car.direction))
+        .map(|(transform, car)| traffic_vehicle_body(transform, car.along_x, car.direction))
         .collect();
     let traffic_citizen_positions: Vec<Vec3> = citizens
         .iter()
@@ -174,8 +174,8 @@ pub(super) fn simulate_city_life(
         &traffic_vehicle_bodies,
         &mut patrol_vehicle_bodies,
         &mut car_bodies,
-        &mut *probe,
-        &mut *wanted,
+        &mut probe,
+        &mut wanted,
         &mut search_memory,
         &mut commands,
         patrol_history,
@@ -192,22 +192,14 @@ pub(super) fn simulate_city_life(
     bodies.oriented.extend(patrols.iter().map(|(transform, _)| {
         vehicle_body_from_forward(transform.translation, transform.rotation * Vec3::Z)
     }));
-    bodies.oriented.extend(citizens.iter().filter_map(|(transform, citizen)| {
-        (!citizen.dead).then(|| {
-            Body::person(Vec2::new(
+    bodies.oriented.extend(citizens.iter().filter(|&(_transform, citizen)| !citizen.dead).map(|(transform, _citizen)| Body::person(Vec2::new(
                 transform.translation.x,
                 transform.translation.z,
-            ))
-        })
-    }));
-    bodies.oriented.extend(officers.iter().filter_map(|(transform, officer, _)| {
-        officer.active.then(|| {
-            Body::person(Vec2::new(
+            ))));
+    bodies.oriented.extend(officers.iter().filter(|&(_transform, officer, _)| officer.active).map(|(transform, _officer, _)| Body::person(Vec2::new(
                 transform.translation.x,
                 transform.translation.z,
-            ))
-        })
-    }));
+            ))));
     probe.punch = false;
     probe.shoot = false;
 

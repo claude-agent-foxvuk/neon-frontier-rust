@@ -277,14 +277,13 @@ pub(crate) fn update_weapon_wheel(
             virtual_time.set_relative_speed(0.22);
         }
     }
-    if wheel.open {
-        if let Some(window) = windows.iter().next() {
-            if let Some(cursor) = window.cursor_position() {
-                let offset = cursor - window.size() * 0.5;
-                if offset.length() > 24.0 {
-                    wheel.selection = wheel_selection(offset.x.atan2(-offset.y));
-                }
-            }
+    if wheel.open
+        && let Some(window) = windows.iter().next()
+        && let Some(cursor) = window.cursor_position()
+    {
+        let offset = cursor - window.size() * 0.5;
+        if offset.length() > 24.0 {
+            wheel.selection = wheel_selection(offset.x.atan2(-offset.y));
         }
     }
     if released {

@@ -116,10 +116,7 @@ pub fn is_on_road_or_intersection(center: Vec2, half: Vec2) -> bool {
     let garage = crate::SERVICE_VILLAGE_GARAGE;
     let dx = (center.x - garage.x).abs() - half.x;
     let dz = (center.y - garage.y).abs() - half.y;
-    if Vec2::new(dx.max(0.0), dz.max(0.0)).length() < 8.0 {
-        return true;
-    }
-    false
+    Vec2::new(dx.max(0.0), dz.max(0.0)).length() < 8.0
 }
 
 /// Проверка для генераторов пропсов: объект не спавнится на дороге.

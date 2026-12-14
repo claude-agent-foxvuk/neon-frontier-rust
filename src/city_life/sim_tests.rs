@@ -80,10 +80,10 @@ fn live_patrol_deploys_a_foot_officer_only_after_approaching_the_player() {
         shoot: false,
         health: 100.0,
     });
-    let mut wanted = WantedState::default();
-    wanted.level = 2;
-    wanted.decay_timer = 120.0;
-    world.insert_resource(wanted);
+    world.insert_resource(WantedState {
+        level: 2,
+        decay_timer: 120.0,
+    });
     world.init_resource::<TrafficBodies>();
     world.init_resource::<WorldState>();
     world.init_resource::<WorldRestore>();

@@ -166,7 +166,8 @@ pub struct TrafficBodies {
 #[derive(Resource, Default)]
 pub struct WantedState {
     pub level: u8,
-    decay_timer: f32,
+    /// Таймер затухания розыска; pub(crate) для тестовых фикстур (FRU).
+    pub(crate) decay_timer: f32,
 }
 
 impl WantedState {
@@ -479,13 +480,11 @@ pub(super) fn update_mission_world(
     let dt = time.delta_secs().clamp(0.0, 0.05);
     let plan = crate::missions::stage_plan(game.stage);
     let def = crate::missions::mission_def(plan.mission_index);
-    if game.started {
-        if let Some(level) = def.forced_wanted {
-            if wanted.level < level {
+    if game.started
+        && let Some(level) = def.forced_wanted
+            && wanted.level < level {
                 wanted.level = level;
             }
-        }
-    }
 
     let active = game.started && def.bandits > 0;
     if active && *last_mission != plan.mission_index {

@@ -51,7 +51,7 @@ pub(super) fn police_search_target(
     } else {
         let to_target = center - patrol_position;
         let side = Vec2::new(-to_target.y, to_target.x).normalize_or_zero();
-        let flank_side = if patrol_index % 2 == 0 { 1.0 } else { -1.0 };
+        let flank_side = if patrol_index.is_multiple_of(2) { 1.0 } else { -1.0 };
         center + side * (tactics.flank_distance * flank_side) + search_offset
     }
 }
@@ -70,7 +70,7 @@ pub(super) fn police_aim_delay(level: u8) -> f32 {
 /// Реалистичный разброс: точность падает с дистанцией и скоростью цели,
 /// выстрел детерминированно «шумит» по времени и номеру офицера.
 pub(super) fn officer_shot_hits(distance: f32, target_speed: f32, now: f32, index: usize) -> bool {
-    let noise = ((now * 37.0 + index as f32 * 17.3).sin() * 43_758.5453)
+    let noise = ((now * 37.0 + index as f32 * 17.3).sin() * 43_758.547)
         .fract()
         .abs();
     let accuracy = (1.0 - distance / 26.0).clamp(0.25, 0.92)
@@ -161,7 +161,7 @@ pub(super) fn simulate_police(
     player_speed: f32,
     player_contact_body: &Body,
     traffic_vehicle_bodies: &[Body],
-    patrol_vehicle_bodies: &mut Vec<Body>,
+    patrol_vehicle_bodies: &mut [Body],
     car_bodies: &mut Vec<(Vec2, f32)>,
     probe: &mut PlayerProbe,
     wanted: &mut WantedState,

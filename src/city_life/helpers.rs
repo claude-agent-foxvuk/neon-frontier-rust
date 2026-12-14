@@ -167,7 +167,7 @@ pub(super) fn traffic_obstacle_ahead(
         ahead > 0.0 && ahead < CAR_BRAKE_DISTANCE && relative.dot(side).abs() < CAR_LANE_GAP
     };
     blocks_path(player)
-        || (!in_vehicle && vehicle.map_or(false, |position| blocks_path(position)))
+        || (!in_vehicle && vehicle.is_some_and(&blocks_path))
         || police_positions
             .iter()
             .any(|position| blocks_path(*position))
@@ -233,7 +233,7 @@ pub(super) fn traffic_obstacle_ahead_with_player_forward(
         || (!in_vehicle
             && vehicle
                 .as_ref()
-                .map_or(false, |parked| crate::physics::bodies_overlap(&braking_probe, parked)))
+                .is_some_and(|parked| crate::physics::bodies_overlap(&braking_probe, parked)))
         || patrol_bodies
             .iter()
             .any(|patrol| crate::physics::bodies_overlap(&braking_probe, patrol))

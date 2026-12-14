@@ -425,12 +425,13 @@ mod tests {
         world.insert_resource(TrafficBodies::default());
         world.insert_resource(PlayerProbe::default());
 
-        let mut game = crate::Game::default();
-        game.started = true;
-        game.paused = true;
-        game.driving = true;
-        game.speed = 8.0;
-        world.insert_resource(game);
+        world.insert_resource(crate::Game {
+            started: true,
+            paused: true,
+            driving: true,
+            speed: 8.0,
+            ..default()
+        });
 
         let mut events = CityEvents::default();
         assert_eq!(
@@ -479,10 +480,11 @@ mod tests {
         world.insert_resource(TrafficBodies::default());
         world.insert_resource(PlayerProbe::default());
 
-        let mut game = crate::Game::default();
-        game.started = true;
-        game.paused = true;
-        world.insert_resource(game);
+        world.insert_resource(crate::Game {
+            started: true,
+            paused: true,
+            ..default()
+        });
         world.insert_resource(CityEvents {
             active: None,
             cooldown: 10.0,

@@ -80,7 +80,6 @@ pub fn encode_state(remote: &RemoteBuild) -> String {
 }
 
 #[cfg(any(windows, test))]
-
 pub fn decode_state(text: &str) -> RemoteBuild {
     let mut state = RemoteBuild::default();
     for line in text.lines() {

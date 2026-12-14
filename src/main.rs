@@ -1,3 +1,9 @@
+// Идиомы bevy ECS: параметры систем содержат богатые `Query<...>`-типы и
+// по природе принимают много аргументов — это норма движка, а не
+// перегруженная логика. Осознанный allow для clippy.
+#![allow(clippy::type_complexity)]
+#![allow(clippy::too_many_arguments)]
+
 mod audio;
 mod city_life;
 mod district_layout;
@@ -442,10 +448,10 @@ fn survive_render_errors(
 ) -> bevy::render::error_handler::RenderErrorPolicy {
     use std::sync::atomic::Ordering;
     let total = RENDER_ERROR_TOTAL.fetch_add(1, Ordering::Relaxed) + 1;
-    if total <= 50 || total % 100 == 0 {
+    if total <= 50 || total.is_multiple_of(100) {
         diag_log(&format!("render error #{total}: {error:?}"));
     }
-    if total <= 3 || total % 300 == 0 {
+    if total <= 3 || total.is_multiple_of(300) {
         error!("mem-diag: render error #{total}: {error:?}");
     }
     bevy::render::error_handler::RenderErrorPolicy::Ignore
@@ -479,7 +485,7 @@ fn texture_report(images: &Assets<Image>) -> String {
             )
         })
         .collect();
-    rows.sort_by(|a, b| b.1.cmp(&a.1));
+    rows.sort_by_key(|row| std::cmp::Reverse(row.1));
     let total: u64 = rows.iter().map(|(_, bytes)| bytes).sum();
     let mut report = String::new();
     for (row, _) in &rows {
@@ -2876,47 +2882,47 @@ fn vehicle_effects(
             transform.scale = Vec3::splat(pulse);
         }
     }
-    if game.explosion_t > *last_explosion {
-        if let Some(effects) = effects.as_ref() {
-            let wreck = game.explosion_at;
+    if game.explosion_t > *last_explosion
+        && let Some(effects) = effects.as_ref()
+    {
+        let wreck = game.explosion_at;
+        commands.spawn((
+            Mesh3d(effects.flash.clone()),
+            MeshMaterial3d(effects.flash_mat.clone()),
+            Transform::from_translation(wreck + Vec3::new(0.0, 1.0, 0.0)),
+            Visibility::default(),
+            ExplosionFlash { timer: 0.9 },
+        ));
+        // Разлетающиеся обломки взорванной машины.
+        let mut seed = 0x1234_5678_u32;
+        for _ in 0..8 {
+            seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            let angle = (seed >> 8) as f32 / (1u32 << 24) as f32 * std::f32::consts::TAU;
+            let speed = 3.0 + ((seed >> 3) % 100) as f32 * 0.06;
             commands.spawn((
-                Mesh3d(effects.flash.clone()),
-                MeshMaterial3d(effects.flash_mat.clone()),
-                Transform::from_translation(wreck + Vec3::new(0.0, 1.0, 0.0)),
+                Mesh3d(effects.debris_mesh.clone()),
+                MeshMaterial3d(effects.debris_mat.clone()),
+                Transform::from_translation(wreck + Vec3::new(0.0, 0.8, 0.0)),
                 Visibility::default(),
-                ExplosionFlash { timer: 0.9 },
+                Debris {
+                    velocity: Vec3::new(angle.cos() * speed, speed * 0.9, angle.sin() * speed),
+                    ttl: 1.6,
+                },
             ));
-            // Разлетающиеся обломки взорванной машины.
-            let mut seed = 0x1234_5678_u32;
-            for _ in 0..8 {
-                seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
-                let angle = (seed >> 8) as f32 / (1u32 << 24) as f32 * std::f32::consts::TAU;
-                let speed = 3.0 + ((seed >> 3) % 100) as f32 * 0.06;
-                commands.spawn((
-                    Mesh3d(effects.debris_mesh.clone()),
-                    MeshMaterial3d(effects.debris_mat.clone()),
-                    Transform::from_translation(wreck + Vec3::new(0.0, 0.8, 0.0)),
-                    Visibility::default(),
-                    Debris {
-                        velocity: Vec3::new(angle.cos() * speed, speed * 0.9, angle.sin() * speed),
-                        ttl: 1.6,
-                    },
-                ));
-            }
         }
     }
     *last_explosion = game.explosion_t;
     // Искры удара: короткая вспышка при резком столкновении.
-    if game.shake > *last_shake + 0.25 {
-        if let Some(effects) = effects.as_ref() {
-            commands.spawn((
-                Mesh3d(effects.flash.clone()),
-                MeshMaterial3d(effects.flash_mat.clone()),
-                Transform::from_translation(game.car + Vec3::new(0.0, 0.6, 0.0)),
-                Visibility::default(),
-                ExplosionFlash { timer: 0.22 },
-            ));
-        }
+    if game.shake > *last_shake + 0.25
+        && let Some(effects) = effects.as_ref()
+    {
+        commands.spawn((
+            Mesh3d(effects.flash.clone()),
+            MeshMaterial3d(effects.flash_mat.clone()),
+            Transform::from_translation(game.car + Vec3::new(0.0, 0.6, 0.0)),
+            Visibility::default(),
+            ExplosionFlash { timer: 0.22 },
+        ));
     }
     *last_shake = game.shake;
     for (mut transform, mut flash, mut visibility) in &mut flashes {
@@ -3315,7 +3321,6 @@ mod tests {
         glow.neon
             .push((animated_neon.clone(), LinearRgba::rgb(1.0, 2.0, 3.0)));
         glow.water = Some(animated_water);
-        drop(glow);
         let baseline = (
             world.resource::<Assets<Image>>().len(),
             world.resource::<Assets<Mesh>>().len(),
@@ -3435,8 +3440,8 @@ mod tests {
 
     #[test]
     fn front_and_rear_player_lights_are_on_opposite_ends_with_distinct_materials() {
-        assert!(PLAYER_HEADLIGHT_LOCAL_Z < -1.0);
-        assert!(PLAYER_TAILLIGHT_LOCAL_Z > 1.0);
+        const _: () = assert!(PLAYER_HEADLIGHT_LOCAL_Z < -1.0);
+        const _: () = assert!(PLAYER_TAILLIGHT_LOCAL_Z > 1.0);
         assert_ne!(PLAYER_HEADLIGHT_LOCAL_Z, PLAYER_TAILLIGHT_LOCAL_Z);
         assert!(Vec3::new(0.0, 0.0, PLAYER_HEADLIGHT_LOCAL_Z).dot(vehicle_forward(0.0)) > 0.0);
         assert!(Vec3::new(0.0, 0.0, PLAYER_TAILLIGHT_LOCAL_Z).dot(vehicle_forward(0.0)) < 0.0);

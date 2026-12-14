@@ -30,13 +30,14 @@ fn reserve_cruiser_keeps_closing_on_player_after_high_wanted_spawn() {
     use std::time::Duration;
 
     let mut world = World::new();
-    let mut game = crate::Game::default();
-    game.started = true;
-    world.insert_resource(game);
-    let mut wanted = WantedState::default();
-    wanted.level = 4;
-    wanted.decay_timer = 120.0;
-    world.insert_resource(wanted);
+    world.insert_resource(crate::Game {
+        started: true,
+        ..default()
+    });
+    world.insert_resource(WantedState {
+        level: 4,
+        decay_timer: 120.0,
+    });
     let mut time = Time::<()>::default();
     time.advance_by(Duration::from_millis(50));
     world.insert_resource(time);

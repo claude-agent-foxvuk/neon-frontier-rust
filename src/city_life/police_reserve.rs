@@ -230,15 +230,15 @@ pub(super) fn update_reserve_cruiser_visibility(
     let mut occupied = traffic_bodies.oriented.clone();
     occupied.retain(|body| !current_cruiser_bodies.contains(body));
     let mut active_bodies = Vec::with_capacity(visible_count);
-    let player_body = probe.as_ref().and_then(|probe| {
+    let player_body = probe.as_ref().map(|probe| {
         let player = Vec2::new(probe.position.x, probe.position.z);
         let forward = Vec2::new(probe.forward.x, probe.forward.z).normalize_or_zero();
         let yaw = forward.y.atan2(forward.x);
-        Some(if probe.in_vehicle {
+        if probe.in_vehicle {
             Body::vehicle(player, yaw)
         } else {
             Body::person(player)
-        })
+        }
     });
 
     for (cruiser, mut transform, mut visibility) in &mut cruisers {
@@ -255,19 +255,17 @@ pub(super) fn update_reserve_cruiser_visibility(
         let mut position = Vec2::new(transform.translation.x, transform.translation.z);
         let forward_axis = transform.rotation * Vec3::Z;
         let mut yaw = std::f32::consts::FRAC_PI_2 - forward_axis.x.atan2(forward_axis.z);
-        if response_active {
-            if let Some(player) = player_position {
-                // Резервные крейсеры выезжают со своих постов и едут к игроку
-                // сами: телепортация к игроку убрана как нереалистичная.
-                let (next, next_yaw) =
-                    reserve_response_step(position, player, dt, &occupied, player_body.as_ref());
-                position = next;
-                yaw = next_yaw;
-                transform.translation.x = next.x;
-                transform.translation.z = next.y;
-                // Модель смотрит вдоль +Z: её угол — π/2 − физический yaw.
-                transform.rotation = Quat::from_rotation_y(std::f32::consts::FRAC_PI_2 - yaw);
-            }
+        if response_active && let Some(player) = player_position {
+            // Резервные крейсеры выезжают со своих постов и едут к игроку
+            // сами: телепортация к игроку убрана как нереалистичная.
+            let (next, next_yaw) =
+                reserve_response_step(position, player, dt, &occupied, player_body.as_ref());
+            position = next;
+            yaw = next_yaw;
+            transform.translation.x = next.x;
+            transform.translation.z = next.y;
+            // Модель смотрит вдоль +Z: её угол — π/2 − физический yaw.
+            transform.rotation = Quat::from_rotation_y(std::f32::consts::FRAC_PI_2 - yaw);
         }
 
         let body = reserve_vehicle_body(position, yaw);
@@ -346,12 +344,14 @@ mod tests {
     fn extra_cruisers_and_their_collision_bodies_scale_from_three_to_six_stars() {
         for wanted_level in 0_u8..=6 {
             let mut world = World::new();
-            let mut game = crate::Game::default();
-            game.started = true;
-            world.insert_resource(game);
-            let mut wanted = WantedState::default();
-            wanted.level = wanted_level;
-            world.insert_resource(wanted);
+            world.insert_resource(crate::Game {
+                started: true,
+                ..default()
+            });
+            world.insert_resource(WantedState {
+                level: wanted_level,
+                ..default()
+            });
             world.insert_resource(TrafficBodies::default());
             for index in 0..4 {
                 world.spawn((
@@ -381,12 +381,14 @@ mod tests {
     #[test]
     fn high_wanted_response_cruisers_leave_posts_and_approach_the_player() {
         let mut world = World::new();
-        let mut game = crate::Game::default();
-        game.started = true;
-        world.insert_resource(game);
-        let mut wanted = WantedState::default();
-        wanted.level = 4;
-        world.insert_resource(wanted);
+        world.insert_resource(crate::Game {
+            started: true,
+            ..default()
+        });
+        world.insert_resource(WantedState {
+            level: 4,
+            ..default()
+        });
         let mut time = Time::<()>::default();
         time.advance_by(std::time::Duration::from_millis(50));
         world.insert_resource(time);
@@ -463,12 +465,14 @@ mod tests {
     #[test]
     fn level_three_keeps_its_reserve_cruiser_at_the_city_post() {
         let mut world = World::new();
-        let mut game = crate::Game::default();
-        game.started = true;
-        world.insert_resource(game);
-        let mut wanted = WantedState::default();
-        wanted.level = 3;
-        world.insert_resource(wanted);
+        world.insert_resource(crate::Game {
+            started: true,
+            ..default()
+        });
+        world.insert_resource(WantedState {
+            level: 3,
+            ..default()
+        });
         world.insert_resource(TrafficBodies::default());
         let post = Vec3::new(-96.0, 0.48, 8.8);
         let cruiser = world

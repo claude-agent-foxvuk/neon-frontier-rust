@@ -112,10 +112,10 @@ pub fn chime() -> Vec<f32> {
     let mut samples = vec![0.0; len];
     for (step, freq) in [659.26, 880.0, 1046.5].iter().enumerate() {
         let start = seconds(0.11 * step as f32);
-        for i in start..len {
+        for (i, sample) in samples.iter_mut().enumerate().skip(start) {
             let t = (i - start) as f32 / SAMPLE_RATE as f32;
             let decay = (-t * 5.5).exp();
-            samples[i] += (sine(*freq, t) * 0.6 + sine(*freq * 2.0, t) * 0.18) * decay * 0.32;
+            *sample += (sine(*freq, t) * 0.6 + sine(*freq * 2.0, t) * 0.18) * decay * 0.32;
         }
     }
     samples
@@ -209,7 +209,12 @@ pub fn music_loop() -> Vec<f32> {
     ];
     for (bar_index, (pad, bass, arp)) in chords.iter().enumerate() {
         let bar_start = seconds(bar * bar_index as f32);
-        for i in bar_start..total.min(bar_start + seconds(bar)) {
+        for (i, sample) in samples
+            .iter_mut()
+            .enumerate()
+            .take(total.min(bar_start + seconds(bar)))
+            .skip(bar_start)
+        {
             let t = (i - bar_start) as f32 / SAMPLE_RATE as f32;
             let env = (t / bar).min(1.0).min((bar - t) * 1.6);
             let mut pad_mix = 0.0;
@@ -219,10 +224,10 @@ pub fn music_loop() -> Vec<f32> {
             }
             let bass_mix = (sine(*bass, t) * 0.22 + sine(*bass * 2.0, t) * 0.05) * env;
             let step = (t / (beat / 2.0)) as usize % arp.len();
-            let arp_t = (t % (beat / 2.0)) as f32;
+            let arp_t = t % (beat / 2.0);
             let pluck = (sine(arp[step], arp_t) * 0.24 + sine(arp[step] * 2.0, arp_t) * 0.08)
                 * (-arp_t * 9.0).exp();
-            samples[i] += (pad_mix * env + bass_mix + pluck) * 0.9;
+            *sample += (pad_mix * env + bass_mix + pluck) * 0.9;
         }
     }
     // Мягкая нормализация без щелчков на стыке.

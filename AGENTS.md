@@ -12,11 +12,13 @@
 
 ## Качество (гейты каждой волны)
 - `cargo fmt --all -- --check` — чисто.
+- `cargo clippy --release --features bevy/debug --all-targets` — 0 замечаний (идиомы bevy закрыты crate-level allow в `src/main.rs` с комментарием; новые линты не добавлять).
 - `cargo test --release --features bevy/debug` — 0 предупреждений компилятора и тестов, все тесты зелёные (итог — в `CHECKS.md`).
 - Обновлять `CHECKS.md` (запись с датой и цифрами), `FEATURES.md`, `TODO.md`.
 
 ## Восстановление окружения песочницы
-- `/home/user/workspace/setup-env.sh` — rustup 1.100.0 + заготовки pkg-config + `cargo fetch`. Песочница сбрасывается на каждом новом ходе пользователя.
+- `/home/user/workspace/setup-env.sh` — rustup (тулчейн **1.100.1**, компоненты rustfmt + clippy) + заготовки pkg-config + `cargo fetch`. Песочница сбрасывается на каждом новом ходе пользователя.
+- Версии на 2026-12-12: rustc/cargo 1.100.1, clippy 0.1.100, rustfmt 1.11.0-stable, rustup 1.29.3; **bevy 0.20.1 — уже последняя** (проверено по crates.io: max_version = 0.20.1), миграций не требуется.
 
 ## Коммуникация
 - ТЗ больше не приходят извне: если задача неоднозначна — уточнять у владельца сразу, не гадать.

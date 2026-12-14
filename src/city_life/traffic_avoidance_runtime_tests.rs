@@ -58,9 +58,10 @@ fn live_traffic_passes_a_stationary_player_car_when_lane_is_clear() {
 #[test]
 fn active_traffic_turns_inward_at_each_world_edge_but_stays_idle_in_menu() {
     let mut world = World::new();
-    let mut game = crate::Game::default();
-    game.started = false;
-    world.insert_resource(game);
+    world.insert_resource(crate::Game {
+        started: false,
+        ..default()
+    });
 
     let edge = CITY_LIMIT - CAR_BODY_RADIUS;
     let cases = [
@@ -115,9 +116,10 @@ fn live_head_on_traffic_cars_both_leave_their_approach_without_mutual_deadlock()
     let mut time = Time::<()>::default();
     time.advance_by(Duration::from_millis(16));
     world.insert_resource(time);
-    let mut game = crate::Game::default();
-    game.started = true;
-    world.insert_resource(game);
+    world.insert_resource(crate::Game {
+        started: true,
+        ..default()
+    });
     world.insert_resource(PlayerProbe {
         position: Vec3::new(120.0, 0.9, 120.0),
         vehicle_position: Vec3::new(122.0, 0.65, 120.0),
@@ -200,9 +202,10 @@ fn live_crossing_traffic_cars_both_clear_the_intersection_without_deadlock() {
     let mut time = Time::<()>::default();
     time.advance_by(Duration::from_millis(16));
     world.insert_resource(time);
-    let mut game = crate::Game::default();
-    game.started = true;
-    world.insert_resource(game);
+    world.insert_resource(crate::Game {
+        started: true,
+        ..default()
+    });
     world.insert_resource(PlayerProbe {
         position: Vec3::new(120.0, 0.9, 120.0),
         vehicle_position: Vec3::new(122.0, 0.65, 120.0),
@@ -285,9 +288,10 @@ fn live_four_way_traffic_does_not_deadlock_when_all_approaches_arrive_together()
     let mut time = Time::<()>::default();
     time.advance_by(Duration::from_millis(16));
     world.insert_resource(time);
-    let mut game = crate::Game::default();
-    game.started = true;
-    world.insert_resource(game);
+    world.insert_resource(crate::Game {
+        started: true,
+        ..default()
+    });
     world.insert_resource(PlayerProbe {
         position: Vec3::new(120.0, 0.9, 120.0),
         vehicle_position: Vec3::new(122.0, 0.65, 120.0),
