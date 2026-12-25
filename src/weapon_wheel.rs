@@ -260,7 +260,9 @@ pub(crate) fn update_weapon_wheel(
         ),
     >,
 ) {
-    if !game.started || game.paused {
+    // За рулём колесо снаряжения не открывается — как в GTA: оружие
+    // доступно только пешком, замедление времени в машине ни к чему.
+    if !game.started || game.paused || game.driving {
         if wheel.open {
             wheel.open = false;
             virtual_time.set_relative_speed(1.0);

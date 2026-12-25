@@ -106,6 +106,7 @@ pub(crate) struct MiniDot {
 #[derive(Resource, Default)]
 pub(crate) struct InterfaceState {
     built_screen: Option<MenuScreen>,
+    built_language: Option<Language>,
     menu_root: Option<Entity>,
     hud_root: Option<Entity>,
     fade_root: Option<Entity>,
@@ -1083,8 +1084,16 @@ pub(crate) fn build_interface(
     game: Res<Game>,
 ) {
     let desired = active_screen(&game);
-    if state.built_screen != desired {
-        state.fade = 1.0;
+    // Смена языка обязана сразу переводить видимое меню, а не ждать
+    // перехода на другой экран.
+    let language_changed = state.built_language != Some(game.settings.language);
+    if state.built_screen != desired || language_changed {
+        if language_changed && state.built_screen == desired {
+            state.fade = state.fade.max(0.35);
+        } else {
+            state.fade = 1.0;
+        }
+        state.built_language = Some(game.settings.language);
         if let Some(root) = state.menu_root {
             commands.entity(root).despawn_children();
             if let Some(screen) = desired {

@@ -1752,4 +1752,59 @@ mod tests {
         assert!(hijack.contains("Hijack the car"));
         assert!(hijack.contains("[E]"));
     }
+
+    #[test]
+    fn changing_language_retranslates_the_open_menu_immediately() {
+        use bevy::ecs::system::RunSystemOnce;
+        // Смена языка в «Настройках» обязана сразу переводить видимое меню,
+        // а не ждать перехода на другой экран.
+        let mut world = bevy::ecs::world::World::new();
+        world.init_resource::<Assets<Font>>();
+        world.init_resource::<crate::menu::InterfaceState>();
+        let mut game = crate::Game {
+            menu_screen: crate::ui::MenuScreen::Settings,
+            ..Default::default()
+        };
+        game.settings.language = crate::i18n::Language::English;
+        world.insert_resource(game);
+        world.insert_resource(crate::menu::UiIcons {
+            star: bevy::asset::Handle::default(),
+        });
+        {
+            let mut fonts = world.resource_mut::<Assets<Font>>();
+            UiFonts::install(&mut fonts);
+        }
+        world
+            .run_system_once(crate::menu::setup_interface)
+            .expect("корни интерфейса спавнятся");
+        world
+            .run_system_once(crate::menu::build_interface)
+            .expect("меню строится");
+        let title = |world: &mut bevy::ecs::world::World| -> String {
+            let mut query = world.query::<(&bevy::prelude::Text, &crate::menu::MenuTitleGlow)>();
+            query
+                .iter(world)
+                .next()
+                .map(|(text, _)| text.0.clone())
+                .expect("заголовок меню построен")
+        };
+        assert_eq!(
+            title(&mut world),
+            menu_title(
+                crate::ui::MenuScreen::Settings,
+                crate::i18n::Language::English
+            )
+        );
+        world.resource_mut::<crate::Game>().settings.language = crate::i18n::Language::Russian;
+        world
+            .run_system_once(crate::menu::build_interface)
+            .expect("меню перестраивается");
+        assert_eq!(
+            title(&mut world),
+            menu_title(
+                crate::ui::MenuScreen::Settings,
+                crate::i18n::Language::Russian
+            )
+        );
+    }
 }
