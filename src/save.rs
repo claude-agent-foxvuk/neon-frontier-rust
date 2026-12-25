@@ -278,7 +278,7 @@ fn valid_snapshot(snapshot: &Snapshot) -> bool {
         && snapshot.camera_yaw.abs() <= 1_000_000.0
         && snapshot.camera_orbit.is_finite()
         && snapshot.camera_orbit.abs() <= 1_000_000.0
-        && (0.12..=1.05).contains(&snapshot.camera_pitch)
+        && (-0.55..=1.2).contains(&snapshot.camera_pitch)
         && snapshot.world_time.is_finite()
         && (0.0..=1.0).contains(&snapshot.world_time)
         && snapshot.car_health.is_finite()
@@ -854,6 +854,15 @@ mod tests {
         assert_eq!(decoded.camera_pitch, 0.55);
         assert_eq!(decoded.punch_cooldown, 0.2);
         assert_eq!(decoded.world_time, 0.73);
+    }
+
+    #[test]
+    fn save_accepts_and_round_trips_a_camera_that_looks_up() {
+        // Обзор вверх — обычное положение камеры, сейв обязан его принимать.
+        let mut snapshot = sample();
+        snapshot.camera_pitch = -0.5;
+        let decoded = decode_snapshot(&encode_snapshot(&snapshot)).expect("save decodes");
+        assert_eq!(decoded.camera_pitch, -0.5);
     }
 
     #[test]

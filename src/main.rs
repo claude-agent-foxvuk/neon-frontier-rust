@@ -68,6 +68,10 @@ const RUN_LIMB_SWING: f32 = 0.95;
 const DAY_LENGTH_SECONDS: f32 = 240.0;
 const STAR_COUNT: usize = 150;
 const SPAWN_PLAYER: Vec3 = Vec3::new(2.0, PLAYER_GROUND_Y, 2.0);
+/// Полный диапазон обзора камеры: от взгляда вверх на небо до вида сверху.
+const CAMERA_PITCH_MIN: f32 = -0.5;
+const CAMERA_PITCH_MAX: f32 = 1.15;
+const CAMERA_GROUND_CLEARANCE: f32 = 0.55;
 const SPAWN_CAR: Vec3 = Vec3::new(0.0, 0.65, 6.0);
 
 #[derive(Component)]
@@ -2016,7 +2020,10 @@ fn controls(
         } else {
             -mouse_delta.y
         };
-        game.camera_pitch = (game.camera_pitch - pitch_mouse * sensitivity).clamp(0.22, 0.92);
+        // Стиль GTA: камера смотрит и вниз, и вверх — полный обзор неба
+        // и крыш, а не только полоса сверху вниз.
+        game.camera_pitch = (game.camera_pitch - pitch_mouse * sensitivity)
+            .clamp(CAMERA_PITCH_MIN, CAMERA_PITCH_MAX);
     }
 
     if keys.just_pressed(KeyCode::KeyB) {
@@ -2671,7 +2678,9 @@ fn update_world(
         pitch.sin(),
         camera_yaw.cos() * pitch.cos(),
     ) * radius;
-    let desired = target + offset;
+    let mut desired = target + offset;
+    // Камера никогда не уходит под землю, даже когда взгляд поднят к небу.
+    desired.y = desired.y.max(CAMERA_GROUND_CLEARANCE);
     for (entity, mut camera, mut projection, bloom) in &mut cameras {
         let blend = (real.delta_secs() * 4.0).clamp(0.0, 1.0);
         camera.translation = camera.translation.lerp(desired, blend);
@@ -2685,14 +2694,24 @@ fn update_world(
         }
         // Прицел всегда в центре экрана: камера смотрит ровно на героя/машину,
         // без боковых смещений — выстрел идёт туда, куда указывает прицел.
-        let look_height = if menu_view {
+        let base_look_height = if menu_view {
             0.0
         } else if game.driving {
             0.9
         } else {
             1.15
         };
-        camera.look_at(target + Vec3::Y * look_height, Vec3::Y);
+        // Взгляд вверх опускает камеру к земле и поднимает точку взгляда
+        // над героем — небо и крыши занимают экран, как в GTA.
+        let look_up_lift = if menu_view {
+            0.0
+        } else {
+            (-pitch).max(0.0) * 9.0
+        };
+        camera.look_at(
+            target + Vec3::Y * (base_look_height + look_up_lift),
+            Vec3::Y,
+        );
         if let Projection::Perspective(perspective) = projection.as_mut() {
             let target_fov = if menu_view {
                 0.82
@@ -3065,6 +3084,17 @@ mod tests {
         assert_eq!(probe.vehicle_position, SPAWN_CAR);
         assert_eq!(game.speed, 0.0);
         assert_eq!(game.lateral_speed, 0.0);
+    }
+
+    #[test]
+    fn camera_can_look_up_at_the_sky_and_down_at_the_street() {
+        // Стиль GTA6: обзор полный — вверх на небо и крыши, вниз на улицу.
+        const _: () = assert!(CAMERA_PITCH_MIN <= -0.45);
+        const _: () = assert!(CAMERA_PITCH_MAX >= 1.0);
+        const _: () = assert!(CAMERA_GROUND_CLEARANCE > 0.0);
+        let up = CAMERA_PITCH_MIN.clamp(CAMERA_PITCH_MIN, CAMERA_PITCH_MAX);
+        let down = CAMERA_PITCH_MAX.clamp(CAMERA_PITCH_MIN, CAMERA_PITCH_MAX);
+        assert!(up < 0.0 && down > 1.0);
     }
 
     #[test]
