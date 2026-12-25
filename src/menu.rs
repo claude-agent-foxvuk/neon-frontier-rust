@@ -1252,10 +1252,54 @@ pub(crate) fn update_speed_readout(
     }
 }
 
+/// Ровно одно актуальное действие прямо сейчас: подсказка не должна
+/// предлагать клавишу там, где сервис срабатывает сам, и не должна прятать
+/// ремонт за приглашением выйти из машины.
+pub(crate) fn context_prompt(
+    game: &Game,
+    wanted_level: u8,
+    lang: Language,
+    hijack_nearby: bool,
+) -> String {
+    let car = Vec2::new(game.car.x, game.car.z);
+    let player = Vec2::new(game.player.x, game.player.z);
+    let car_distance = game.player.distance(game.car);
+    let near_repair = car.distance(crate::SERVICE_SPRAY) < 6.5
+        || car.distance(crate::SERVICE_VILLAGE_GARAGE) < 6.5;
+    let needs_repair = game.car_health < 99.5 || wanted_level > 0;
+    let near_stash = player.distance(crate::SERVICE_STASH) < 6.5;
+    if game.paused {
+        ui::prompt_paused(lang).to_string()
+    } else if !game.driving && car_distance < 4.5 {
+        format!("[E] {}", t(lang, Message::PromptEnterCar))
+    } else if game.driving && near_repair && needs_repair {
+        // Ремонт и сброс розыска срабатывают сами при подъезде — без клавиши.
+        format!(
+            "{} — ${}",
+            t(lang, Message::PromptRepair),
+            crate::SPRAY_PRICE
+        )
+    } else if near_stash {
+        // Тайник с патронами и аптечкой тоже срабатывает сам.
+        format!("{} — ${}", t(lang, Message::PromptAmmo), crate::STASH_PRICE)
+    } else if game.driving && game.speed.abs() < 2.0 {
+        format!("[E] {}", t(lang, Message::PromptExitCar))
+    } else if !game.driving && hijack_nearby {
+        format!("[E] {}", t(lang, Message::PromptHijack))
+    } else if !game.driving && car_distance < 12.0 {
+        format!("[E] {}", ui::prompt_walk_to_car(lang))
+    } else if !game.driving {
+        format!("[Q] {}", t(lang, Message::PromptWheel))
+    } else {
+        ui::speed_hint(lang, game.driving, game.speed).to_string()
+    }
+}
+
 pub(crate) fn update_hud_panels(
     game: Res<Game>,
     wanted: Res<WantedState>,
     probe: Res<PlayerProbe>,
+    traffic: Query<&Transform, With<crate::city_life::TrafficCar>>,
     mut state: ResMut<InterfaceState>,
     mut slots: Query<(&HudSlot, &mut Text), (Without<MenuHintText>, Without<MenuNoticeText>)>,
     mut fills: Query<(&HudFill, &mut Node), Without<MiniDot>>,
@@ -1330,39 +1374,14 @@ pub(crate) fn update_hud_panels(
             HudSlot::Speed => ui::speed_text(lang, game.speed),
             HudSlot::Prompt => {
                 // Живая контекстная подсказка: только то, что доступно прямо сейчас.
-                let car_distance = game.player.distance(game.car);
-                if game.paused {
-                    ui::prompt_paused(lang).to_string()
-                } else if !game.driving && car_distance < 4.5 {
-                    format!("[E] {}", t(lang, Message::PromptEnterCar))
-                } else if game.driving && game.speed.abs() < 2.0 {
-                    format!("[E] {}", t(lang, Message::PromptExitCar))
-                } else if game.driving
-                    && (Vec2::new(game.car.x, game.car.z).distance(crate::SERVICE_SPRAY) < 6.5
-                        || Vec2::new(game.car.x, game.car.z)
-                            .distance(crate::SERVICE_VILLAGE_GARAGE)
-                            < 6.5)
-                {
-                    format!(
-                        "[E] {} — ${}",
-                        t(lang, Message::PromptRepair),
-                        crate::SPRAY_PRICE
-                    )
-                } else if game.driving
-                    && Vec2::new(game.car.x, game.car.z).distance(crate::SERVICE_STASH) < 6.5
-                {
-                    format!(
-                        "[E] {} — ${}",
-                        t(lang, Message::PromptAmmo),
-                        crate::STASH_PRICE
-                    )
-                } else if !game.driving && car_distance < 12.0 {
-                    format!("[E] {}", ui::prompt_walk_to_car(lang))
-                } else if !game.driving {
-                    format!("[Q] {}", t(lang, Message::PromptWheel))
-                } else {
-                    ui::speed_hint(lang, game.driving, game.speed).to_string()
-                }
+                let hijack_nearby = !game.driving
+                    && game.player.distance(game.car) >= 4.5
+                    && traffic.iter().any(|car| {
+                        Vec2::new(car.translation.x, car.translation.z)
+                            .distance(Vec2::new(game.player.x, game.player.z))
+                            < 4.5
+                    });
+                context_prompt(&game, wanted.level, lang, hijack_nearby)
             }
             HudSlot::Notice => game.notice.clone(),
             HudSlot::Help => {

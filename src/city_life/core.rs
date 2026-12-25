@@ -40,7 +40,7 @@ const WANTED_DECAY_STEP: f32 = 8.0;
 pub const WANTED_LEVEL_MAX: u8 = 6;
 
 #[derive(Component)]
-pub(super) struct TrafficCar {
+pub struct TrafficCar {
     speed: f32,
     direction: f32,
     along_x: bool,

@@ -54,7 +54,9 @@ mod base {
         bodies
             .oriented
             .extend(super::city_neon::central_park_collision_bodies());
-        bodies.oriented.extend(props.iter().map(|prop| prop.body));
+        let prop_bodies: Vec<Body> = props.iter().map(|prop| prop.body).collect();
+        bodies.oriented.extend(prop_bodies.iter().copied());
+        set_prop_collision_bodies(prop_bodies);
     }
 
     pub(super) fn constrain_citizens_to_land(
@@ -446,7 +448,7 @@ mod base {
 
 pub use base::{
     BanditStatus, CitizenSave, HijackRequest, OfficerSave, PatrolSave, PlayerProbe, TrafficBodies,
-    TrafficSave, WantedState, WorldRestore, WorldSnapshot, WorldState,
+    TrafficCar, TrafficSave, WantedState, WorldRestore, WorldSnapshot, WorldState,
 };
 
 pub struct CityLifePlugin;

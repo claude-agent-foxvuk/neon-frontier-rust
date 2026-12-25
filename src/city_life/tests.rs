@@ -359,6 +359,45 @@ fn static_prop_colliders_cover_trees_parked_cars_and_landmarks() {
 }
 
 #[test]
+fn prop_registry_makes_police_los_and_colliders_see_world_props() {
+    use bevy::ecs::system::RunSystemOnce;
+    // Регрессия аудита: полиция стреляла сквозь дома деревни и не замечала
+    // припаркованные машины, а жители могли спавниться внутри пропов.
+    let mut world = generated_world();
+    world.init_resource::<TrafficBodies>();
+    world.resource_mut::<crate::Game>().started = true;
+    world
+        .run_system_once(super::publish_static_collision_bodies)
+        .expect("пропы публикуются в реестр коллизий");
+    let props: Vec<crate::StaticProp> = world
+        .query::<&crate::StaticProp>()
+        .iter(&world)
+        .copied()
+        .collect();
+    assert!(props.len() > 50, "мир наполнен пропами: {}", props.len());
+
+    // Дом деревни перекрывает линию огня полиции.
+    let hut = props
+        .iter()
+        .find(|prop| prop.kind == crate::PropKind::Hut)
+        .expect("хижина деревни существует");
+    let center = hut.body.center;
+    assert!(!super::police_line_of_sight_clear(
+        center + Vec2::new(-6.0, 0.0),
+        center + Vec2::new(6.0, 0.0),
+    ), "полиция не должна стрелять сквозь дом");
+
+    // Припаркованная машина — препятствие для машин и пешеходов-симуляций.
+    let parked = props
+        .iter()
+        .find(|prop| prop.kind == crate::PropKind::ParkedCar)
+        .expect("припаркованная машина существует");
+    assert!(super::city_collision(parked.body.center, 0.3));
+    assert!(super::vehicle_city_collision(parked.body.center, 0.0));
+    assert!(super::city_collision(hut.body.center, 0.3));
+}
+
+#[test]
 fn world_surfaces_cover_every_reachable_point_and_the_open_sides() {
     let mut world = generated_world();
     let rects = surface_rects(&mut world);

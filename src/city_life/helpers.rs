@@ -1,5 +1,30 @@
 use super::*;
 
+// Потоковый реестр твёрдых пропов мира (деревья, припаркованные машины,
+// сараи, вышки). Чистые функции коллизий не имеют доступа к ECS, поэтому
+// публикатор `publish_static_collision_bodies` складывает сюда тела пропов
+// текущего мира. В игре это главный поток; в тестах каждый поток видит
+// только свой мир — параллельные прогоны не мешают друг другу.
+thread_local! {
+    static PROP_BODIES: std::cell::RefCell<Vec<Body>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+pub(super) fn set_prop_collision_bodies(bodies: Vec<Body>) {
+    PROP_BODIES.with(|slot| *slot.borrow_mut() = bodies);
+}
+
+pub(super) fn prop_collision_bodies() -> Vec<Body> {
+    PROP_BODIES.with(|slot| slot.borrow().clone())
+}
+
+fn any_prop_overlaps(body: &Body) -> bool {
+    PROP_BODIES.with(|slot| slot.borrow().iter().any(|prop| bodies_overlap(body, prop)))
+}
+
+fn any_prop_contains(position: Vec2) -> bool {
+    PROP_BODIES.with(|slot| slot.borrow().iter().any(|prop| prop.contains_point(position, 0.0)))
+}
+
 const NORTH_SHORE_FAR_EDGE: f32 = crate::NORTH_WATER_START;
 const VEHICLE_WATER_LIMIT: f32 = crate::NORTH_WATER_START;
 /// Южная граница с деревней: пригород открыт для жителей и трафика.
@@ -114,6 +139,7 @@ fn district_obstacle_overlap(body: &Body) -> bool {
             }
         }
     })) || super::city_neon::central_park_collision_bodies().iter().any(|obstacle| bodies_overlap(body, obstacle))
+        || any_prop_overlaps(body)
 }
 
 fn building_contains(position: Vec2) -> bool {
@@ -128,6 +154,7 @@ fn building_contains(position: Vec2) -> bool {
             }
         }
     })) || super::city_neon::central_park_collision_bodies()[..8].iter().any(|tree| tree.contains_point(position, 0.0))
+        || any_prop_contains(position)
 }
 
 pub(super) fn police_line_of_sight_clear(start: Vec2, end: Vec2) -> bool {

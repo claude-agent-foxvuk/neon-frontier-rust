@@ -1699,4 +1699,57 @@ mod tests {
             "TextSpan обязан наследовать шрифт UiFonts"
         );
     }
+
+    #[test]
+    fn context_prompt_shows_only_relevant_actions_without_duplicate_keys() {
+        use crate::i18n::Language;
+        let lang = Language::English;
+        let mut game = crate::Game::default();
+        let garage = Vec2::new(
+            crate::SERVICE_VILLAGE_GARAGE.x,
+            crate::SERVICE_VILLAGE_GARAGE.y,
+        );
+
+        // Пауза важнее любого действия.
+        game.paused = true;
+        assert_eq!(
+            crate::menu::context_prompt(&game, 0, lang, false),
+            prompt_paused(lang).to_string()
+        );
+        game.paused = false;
+
+        // Пешком рядом со своей машиной — сесть, без задвоения клавиши.
+        game.player = game.car;
+        let enter = crate::menu::context_prompt(&game, 0, lang, false);
+        assert!(enter.contains("[E]"));
+        assert!(!enter.contains("E —"), "клавиша не дублируется: {enter}");
+
+        // Ремонт в гараже виден и на месте, а не только на скорости.
+        game.driving = true;
+        game.car = bevy::math::Vec3::new(garage.x, 0.65, garage.y);
+        game.car_health = 50.0;
+        game.speed = 0.0;
+        let repair = crate::menu::context_prompt(&game, 0, lang, false);
+        assert!(repair.contains("Repair and clear wanted"));
+        assert!(!repair.contains("[E]"), "сервис срабатывает сам: {repair}");
+        assert!(!repair.contains("get out"));
+
+        // Целая машина без розыска — приглашение выйти, а не ремонт.
+        game.car_health = 100.0;
+        let exit = crate::menu::context_prompt(&game, 0, lang, false);
+        assert!(exit.contains("Get out of the car"));
+
+        // Тайник виден и пешком, и без клавиши.
+        game.driving = false;
+        game.player = bevy::math::Vec3::new(crate::SERVICE_STASH.x, 0.0, crate::SERVICE_STASH.y);
+        let stash = crate::menu::context_prompt(&game, 0, lang, false);
+        assert!(stash.contains("Buy ammo and medkit"));
+        assert!(!stash.contains("[E]"));
+
+        // Рядом чужая машина — подсказка угона.
+        game.player = bevy::math::Vec3::new(200.0, 0.0, 200.0);
+        let hijack = crate::menu::context_prompt(&game, 0, lang, true);
+        assert!(hijack.contains("Hijack the car"));
+        assert!(hijack.contains("[E]"));
+    }
 }

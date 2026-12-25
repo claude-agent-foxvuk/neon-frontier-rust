@@ -289,6 +289,9 @@ impl Language {
             (Language::Russian, Message::PromptWheel) => "Колесо оружия",
             (Language::English, Message::PromptWheel) => "Weapon wheel",
             (Language::Persian, Message::PromptWheel) => "چرخ سلاح",
+            (Language::Russian, Message::PromptHijack) => "Угнать машину",
+            (Language::English, Message::PromptHijack) => "Hijack the car",
+            (Language::Persian, Message::PromptHijack) => "سرقت ماشین",
             (Language::Russian, Message::RowInvertMouseY) => "Инверсия мыши (Y)",
             (Language::English, Message::RowInvertMouseY) => "Invert Mouse (Y)",
             (Language::Persian, Message::RowInvertMouseY) => "وارونگی ماوس (Y)",
@@ -669,12 +672,12 @@ impl Language {
             (Language::Russian, Message::HudPeriodNight) => "НОЧЬ",
             (Language::Persian, Message::HudPeriodNight) => "شب",
             (Language::English, Message::HudPeriodNight) => "NIGHT",
-            (Language::Russian, Message::PromptEnterCar) => "E — сесть в машину",
-            (Language::Persian, Message::PromptEnterCar) => "E — سوار شدن در ماشین",
-            (Language::English, Message::PromptEnterCar) => "E — get into the car",
-            (Language::Russian, Message::PromptExitCar) => "E — выйти из машины",
-            (Language::Persian, Message::PromptExitCar) => "E — پیاده شدن از ماشین",
-            (Language::English, Message::PromptExitCar) => "E — get out of the car",
+            (Language::Russian, Message::PromptEnterCar) => "Сесть в машину",
+            (Language::Persian, Message::PromptEnterCar) => "سوار شدن در ماشین",
+            (Language::English, Message::PromptEnterCar) => "Get into the car",
+            (Language::Russian, Message::PromptExitCar) => "Выйти из машины",
+            (Language::Persian, Message::PromptExitCar) => "پیاده شدن از ماشین",
+            (Language::English, Message::PromptExitCar) => "Get out of the car",
             (Language::Russian, Message::PromptSlowDown) => "Сбавь скорость, чтобы выйти",
             (Language::Persian, Message::PromptSlowDown) => "برای پیاده شدن سرعت را کم کن",
             (Language::English, Message::PromptSlowDown) => "Slow down to step out",
@@ -992,6 +995,7 @@ pub enum Message {
     PromptRepair,
     PromptAmmo,
     PromptWheel,
+    PromptHijack,
     RowInvertMouseY,
     HintRowInvertMouseY,
     CreditsThanks,
@@ -1057,7 +1061,7 @@ pub enum Message {
 
 impl Message {
     /// Полный список ключей — для тестов покрытия перевода.
-    pub const ALL: [Message; 176] = [
+    pub const ALL: [Message; 177] = [
         Message::MenuNewGame,
         Message::MenuLoadGame,
         Message::MenuSettings,
@@ -1173,6 +1177,7 @@ impl Message {
         Message::PromptRepair,
         Message::PromptAmmo,
         Message::PromptWheel,
+        Message::PromptHijack,
         Message::RowInvertMouseY,
         Message::HintRowInvertMouseY,
         Message::CreditsThanks,

@@ -41,6 +41,9 @@ pub(super) fn simulate_pedestrians(
             citizen.knock_velocity = Vec3::ZERO;
         }
     }
+    // Твёрдые пропы мира: жители обходят стволы, припаркованные машины и
+    // сараи — реестр публикует `publish_static_collision_bodies`.
+    let prop_bodies = prop_collision_bodies();
     let citizen_positions: Vec<Vec3> = citizens
         .iter()
         .map(|(_, citizen)| {
@@ -97,6 +100,14 @@ pub(super) fn simulate_pedestrians(
             {
                 citizen.displacement += Vec3::new(separation.x, 0.0, separation.y);
             }
+        // Жители обходят твёрдые пропы: стволы, припаркованные машины, сараи.
+        for prop in &prop_bodies {
+            if prop.center.distance_squared(Vec2::new(current.x, current.z)) < 9.0
+                && let Some(separation) = crate::physics::body_separation_vector(&person_body, prop)
+            {
+                citizen.displacement += Vec3::new(separation.x, 0.0, separation.y);
+            }
+        }
         let to_player = Vec2::new(current.x - player.x, current.z - player.z);
         let player_distance = to_player.length();
         if player_vehicle_body
