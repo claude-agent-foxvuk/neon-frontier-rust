@@ -167,7 +167,7 @@ pub(super) fn traffic_obstacle_ahead(
         ahead > 0.0 && ahead < CAR_BRAKE_DISTANCE && relative.dot(side).abs() < CAR_LANE_GAP
     };
     blocks_path(player)
-        || (!in_vehicle && vehicle.is_some_and(&blocks_path))
+        || (!in_vehicle && vehicle.is_some_and(blocks_path))
         || police_positions
             .iter()
             .any(|position| blocks_path(*position))

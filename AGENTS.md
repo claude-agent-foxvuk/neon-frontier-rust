@@ -17,8 +17,8 @@
 - Обновлять `CHECKS.md` (запись с датой и цифрами), `FEATURES.md`, `TODO.md`.
 
 ## Восстановление окружения песочницы
-- `/home/user/workspace/setup-env.sh` — rustup (тулчейн **1.100.1**, компоненты rustfmt + clippy) + заготовки pkg-config + `cargo fetch`. Песочница сбрасывается на каждом новом ходе пользователя.
-- Версии на 2026-12-12: rustc/cargo 1.100.1, clippy 0.1.100, rustfmt 1.11.0-stable, rustup 1.29.3; **bevy 0.20.1 — уже последняя** (проверено по crates.io: max_version = 0.20.1), миграций не требуется.
+- `/home/user/workspace/setup-env.sh` — rustup (тулчейн **1.101.0**, компоненты rustfmt + clippy + rust-analyzer) + заготовки pkg-config + `cargo fetch`. Песочница сбрасывается на каждом новом ходе пользователя.
+- Версии на 2026-12-24: rustc/cargo 1.101.0, clippy 0.1.101, rustdoc 1.101.0, rustfmt 1.101.0-stable, rustup 1.29.2; **bevy 0.20.1 — уже последняя** (проверено по crates.io: max_version = 0.20.1), миграций не требуется.
 
 ## Коммуникация
 - ТЗ больше не приходят извне: если задача неоднозначна — уточнять у владельца сразу, не гадать.
