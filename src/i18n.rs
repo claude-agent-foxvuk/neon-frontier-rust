@@ -152,9 +152,9 @@ impl Language {
             (Language::English, Message::MenuNavHint) => {
                 "Arrows — select • Enter — confirm • Esc — back"
             }
-            (Language::Russian, Message::CreditsLine) => "Сделано FoxVuk и Claude Opus 5.5",
-            (Language::Persian, Message::CreditsLine) => "ساخته‌شده توسط FoxVuk و Claude Opus 5.5",
-            (Language::English, Message::CreditsLine) => "Made by FoxVuk and Claude Opus 5.5",
+            (Language::Russian, Message::CreditsLine) => "Сделано FoxVuk и Claude Opus 5.6",
+            (Language::Persian, Message::CreditsLine) => "ساخته‌شده توسط FoxVuk و Claude Opus 5.6",
+            (Language::English, Message::CreditsLine) => "Made by FoxVuk and Claude Opus 5.6",
 
             // ── Настройки ────────────────────────────────────────────────
             (Language::Russian, Message::RowQuality) => "Качество графики",
@@ -748,7 +748,7 @@ impl Language {
                 "Открытый мир на Rust и Bevy для Windows 11.\n\
                  Процедурный город, пешеходы, трафик и полиция.\n\
                  \n\
-                 Идея, дизайн и код — FoxVuk и Claude Opus 5.5.\n\
+                 Идея, дизайн и код — FoxVuk и Claude Opus 5.6.\n\
                  \n\
                  Спасибо, что играешь в Neon Frontier!"
             }
@@ -756,12 +756,12 @@ impl Language {
                 "جهان باز با Rust و Bevy برای Windows 11.\n\
                  شهر رویه‌ای، عابران، ترافیک و پلیس.\n\
                  \n\
-                 ایده، طراحی و کدنویسی — FoxVuk و Claude Opus 5.5.\n\
+                 ایده، طراحی و کدنویسی — FoxVuk و Claude Opus 5.6.\n\
                  \n\
                  ممنون که Neon Frontier بازی می‌کنید!"
             }
             (Language::English, Message::CreditsBody) => {
-                "An open world built with Rust and Bevy for Windows 11.\n                 Procedural city, pedestrians, traffic and police.\n                 \n                 Idea, design and code — FoxVuk and Claude Opus 5.5.\n                 \n                 Thanks for playing Neon Frontier!"
+                "An open world built with Rust and Bevy for Windows 11.\n                 Procedural city, pedestrians, traffic and police.\n                 \n                 Idea, design and code — FoxVuk and Claude Opus 5.6.\n                 \n                 Thanks for playing Neon Frontier!"
             }
 
             // ── Уведомления ──────────────────────────────────────────────
