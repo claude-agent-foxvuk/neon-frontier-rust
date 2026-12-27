@@ -68,10 +68,15 @@ const RUN_LIMB_SWING: f32 = 0.95;
 const DAY_LENGTH_SECONDS: f32 = 240.0;
 const STAR_COUNT: usize = 150;
 const SPAWN_PLAYER: Vec3 = Vec3::new(2.0, PLAYER_GROUND_Y, 2.0);
-/// Полный диапазон обзора камеры: от взгляда вверх на небо до вида сверху.
-const CAMERA_PITCH_MIN: f32 = -0.5;
-const CAMERA_PITCH_MAX: f32 = 1.15;
-const CAMERA_GROUND_CLEARANCE: f32 = 0.55;
+/// Полный, но управляемый диапазон обзора: небо сверху и улица снизу.
+/// Крайние углы не отрывают персонажа от кадра.
+const CAMERA_PITCH_MIN: f32 = -0.65;
+const CAMERA_PITCH_MAX: f32 = 0.95;
+const CAMERA_GROUND_CLEARANCE: f32 = 0.65;
+const CAMERA_LOOK_UP_LIFT: f32 = 3.0;
+/// Короткая пауза после взрыва: камера остаётся у места разрушения,
+/// пока видны вспышка и обломки, и только потом героя возвращают на спавн.
+const EXPLOSION_RESPAWN_DELAY: f32 = 1.25;
 const SPAWN_CAR: Vec3 = Vec3::new(0.0, 0.65, 6.0);
 
 #[derive(Component)]
@@ -261,6 +266,8 @@ struct Game {
     /// Точка последнего взрыва и остаток ударной волны (сек).
     explosion_at: Vec3,
     explosion_wave: f32,
+    /// Остаток паузы перед респавном после взрыва; 0 — респавн не отложен.
+    respawn_delay: f32,
     weapon: ui::Weapon,
     mag: u32,
     reload: f32,
@@ -317,6 +324,7 @@ impl Default for Game {
             explosion_t: 0.0,
             explosion_at: Vec3::ZERO,
             explosion_wave: 0.0,
+            respawn_delay: 0.0,
             weapon: ui::Weapon::Fists,
             mag: ui::WEAPON_MAG_SIZE,
             reload: 0.0,
@@ -395,6 +403,31 @@ fn sun_direction(world_time: f32) -> Vec3 {
 fn camera_fov(speed: f32) -> f32 {
     let boost = ui::speed_fill(speed);
     0.88 + boost * 0.16
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct CameraRig {
+    position: Vec3,
+    look_target: Vec3,
+}
+
+/// GTA-like third-person orbit: pitch moves the boom around a stable pivot.
+/// At the lower limit the look target rises only a little, so the character
+/// stays in frame instead of being replaced by an artificial sky-only view.
+fn camera_rig(target: Vec3, yaw: f32, pitch: f32, radius: f32, look_height: f32) -> CameraRig {
+    let pitch = pitch.clamp(CAMERA_PITCH_MIN, CAMERA_PITCH_MAX);
+    let offset = Vec3::new(
+        yaw.sin() * pitch.cos(),
+        pitch.sin(),
+        yaw.cos() * pitch.cos(),
+    ) * radius;
+    let mut position = target + offset;
+    position.y = position.y.max(CAMERA_GROUND_CLEARANCE);
+    let look_up_lift = (-pitch).max(0.0) * CAMERA_LOOK_UP_LIFT;
+    CameraRig {
+        position,
+        look_target: target + Vec3::Y * (look_height + look_up_lift),
+    }
 }
 
 /// Bloom preset tuned to fit into a small VRAM budget together with the sky.
@@ -704,23 +737,22 @@ fn setup(
         ui::validate_localization()
     );
     let cube = meshes.add(Cuboid::default());
-    let wheel_mesh = meshes.add(Cylinder::new(0.34, 0.24));
     let surfaces = procedural::add_surface_textures(&mut images);
     let ground = materials.add(StandardMaterial {
-        base_color: Color::srgb(0.78, 0.86, 0.82),
+        base_color: Color::srgb(0.58, 0.66, 0.60),
         base_color_texture: Some(surfaces.ground.clone()),
         uv_transform: bevy::math::Affine2::from_scale(Vec2::splat(240.0)),
         perceptual_roughness: 0.98,
         ..default()
     });
     let asphalt = materials.add(StandardMaterial {
-        base_color: Color::srgb(0.82, 0.88, 0.96),
+        base_color: Color::srgb(0.48, 0.54, 0.62),
         base_color_texture: Some(surfaces.asphalt.clone()),
         uv_transform: bevy::math::Affine2::from_scale(Vec2::new(15.0, 300.0)),
-        // Мокрый неоновый асфальт: тёмное полотно ловит отблески витрин
+        // Мокрый асфальт: тёмное полотно ловит отблески витрин
         // и вывесок (однократная настройка материала, без циклов).
-        metallic: 0.22,
-        perceptual_roughness: 0.42,
+        metallic: 0.32,
+        perceptual_roughness: 0.34,
         ..default()
     });
     let stripe = materials.add(StandardMaterial {
@@ -730,7 +762,7 @@ fn setup(
         ..default()
     });
     let sidewalk = materials.add(StandardMaterial {
-        base_color: Color::srgb(0.88, 0.92, 0.94),
+        base_color: Color::srgb(0.72, 0.78, 0.82),
         base_color_texture: Some(surfaces.pavement.clone()),
         uv_transform: bevy::math::Affine2::from_scale(Vec2::new(32.0, 5.0)),
         metallic: 0.08,
@@ -751,14 +783,14 @@ fn setup(
     // Фасады по районам: тёмные башни даунтауна, плоские склады, тёплые
     // жилые дома и светлая набережная.
     let district_palette: [(&str, Color, f32, f32); 8] = [
-        ("downtown-a", Color::srgb(0.30, 0.38, 0.52), 0.55, 0.32),
-        ("downtown-b", Color::srgb(0.22, 0.30, 0.46), 0.60, 0.28),
-        ("industrial-a", Color::srgb(0.44, 0.46, 0.48), 0.12, 0.86),
-        ("industrial-b", Color::srgb(0.36, 0.40, 0.42), 0.12, 0.88),
-        ("residential-a", Color::srgb(0.72, 0.52, 0.40), 0.05, 0.82),
-        ("residential-b", Color::srgb(0.64, 0.46, 0.38), 0.05, 0.84),
-        ("waterfront-a", Color::srgb(0.82, 0.88, 0.90), 0.18, 0.62),
-        ("waterfront-b", Color::srgb(0.68, 0.82, 0.86), 0.18, 0.60),
+        ("downtown-a", Color::srgb(0.26, 0.31, 0.38), 0.42, 0.46),
+        ("downtown-b", Color::srgb(0.20, 0.25, 0.34), 0.48, 0.42),
+        ("industrial-a", Color::srgb(0.38, 0.39, 0.40), 0.08, 0.78),
+        ("industrial-b", Color::srgb(0.31, 0.34, 0.36), 0.08, 0.80),
+        ("residential-a", Color::srgb(0.66, 0.50, 0.40), 0.03, 0.78),
+        ("residential-b", Color::srgb(0.58, 0.44, 0.36), 0.03, 0.80),
+        ("waterfront-a", Color::srgb(0.72, 0.78, 0.80), 0.12, 0.58),
+        ("waterfront-b", Color::srgb(0.60, 0.72, 0.76), 0.12, 0.56),
     ];
     let facade_scales = [
         Vec2::new(3.0, 4.6),
@@ -823,20 +855,20 @@ fn setup(
         }),
     ];
     let body = materials.add(StandardMaterial {
-        base_color: Color::srgb(0.03, 0.48, 0.67),
-        metallic: 0.65,
-        perceptual_roughness: 0.28,
+        base_color: Color::srgb(0.05, 0.38, 0.58),
+        metallic: 0.72,
+        perceptual_roughness: 0.24,
         ..default()
     });
     let glass = materials.add(StandardMaterial {
-        base_color: Color::srgb(0.05, 0.12, 0.18),
-        metallic: 0.85,
-        perceptual_roughness: 0.08,
+        base_color: Color::srgb(0.08, 0.14, 0.20),
+        metallic: 0.65,
+        perceptual_roughness: 0.12,
         ..default()
     });
     let rubber = materials.add(StandardMaterial {
-        base_color: Color::srgb(0.06, 0.07, 0.08),
-        perceptual_roughness: 0.95,
+        base_color: Color::srgb(0.035, 0.04, 0.045),
+        perceptual_roughness: 0.92,
         ..default()
     });
     let headlight = materials.add(StandardMaterial {
@@ -1431,279 +1463,6 @@ fn setup(
             }
         });
 
-    commands
-        .spawn((
-            Transform::from_translation(game.player),
-            Visibility::default(),
-            PlayerVisual {
-                facing_yaw: game.player_facing_yaw,
-            },
-        ))
-        .with_children(|parent| {
-            parent.spawn((
-                Mesh3d(cube.clone()),
-                MeshMaterial3d(player_mat.clone()),
-                Transform::from_xyz(0.0, 0.10, 0.0).with_scale(Vec3::new(0.60, 0.80, 0.36)),
-            ));
-            parent.spawn((
-                Mesh3d(cube.clone()),
-                MeshMaterial3d(skin_mat.clone()),
-                Transform::from_xyz(0.0, 0.74, 0.0).with_scale(Vec3::splat(0.34)),
-            ));
-            for side in [-1.0_f32, 1.0] {
-                parent
-                    .spawn((
-                        Transform::from_xyz(side * 0.40, 0.42, 0.0),
-                        Visibility::default(),
-                        Limb {
-                            phase_offset: if side < 0.0 {
-                                0.0
-                            } else {
-                                std::f32::consts::PI
-                            },
-                        },
-                    ))
-                    .with_children(|arm| {
-                        arm.spawn((
-                            Mesh3d(cube.clone()),
-                            MeshMaterial3d(player_mat.clone()),
-                            Transform::from_xyz(0.0, -0.28, 0.0)
-                                .with_scale(Vec3::new(0.16, 0.62, 0.20)),
-                        ));
-                    });
-            }
-            for side in [-1.0_f32, 1.0] {
-                parent
-                    .spawn((
-                        Transform::from_xyz(side * 0.17, -0.15, 0.0),
-                        Visibility::default(),
-                        Limb {
-                            phase_offset: if side < 0.0 {
-                                std::f32::consts::PI
-                            } else {
-                                0.0
-                            },
-                        },
-                    ))
-                    .with_children(|leg| {
-                        leg.spawn((
-                            Mesh3d(cube.clone()),
-                            MeshMaterial3d(glass.clone()),
-                            Transform::from_xyz(0.0, -0.37, 0.0)
-                                .with_scale(Vec3::new(0.22, 0.74, 0.24)),
-                        ));
-                    });
-            }
-            let pistol_grip = meshes.add(Cuboid::new(0.07, 0.14, 0.09));
-            let pistol_slide = meshes.add(Cuboid::new(0.075, 0.10, 0.30));
-            let muzzle_mesh = meshes.add(Sphere::new(0.09));
-            let pistol_metal = materials.add(StandardMaterial {
-                base_color: Color::srgb(0.09, 0.10, 0.12),
-                metallic: 0.82,
-                perceptual_roughness: 0.32,
-                ..default()
-            });
-            let muzzle_glow = materials.add(StandardMaterial {
-                base_color: Color::srgb(1.0, 0.82, 0.42),
-                emissive: LinearRgba::rgb(11.0, 6.2, 1.6),
-                ..default()
-            });
-            let rifle_body = meshes.add(Cuboid::new(0.075, 0.11, 0.62));
-            let rifle_barrel = meshes.add(Cuboid::new(0.045, 0.045, 0.34));
-            let rifle_stock = meshes.add(Cuboid::new(0.07, 0.13, 0.18));
-            let rifle_mag = meshes.add(Cuboid::new(0.055, 0.17, 0.09));
-            parent
-                .spawn((
-                    Transform::from_xyz(0.42, 0.28, 0.22),
-                    Visibility::Hidden,
-                    PlayerRifle,
-                ))
-                .with_children(|gun| {
-                    gun.spawn((
-                        Mesh3d(rifle_body),
-                        MeshMaterial3d(pistol_metal.clone()),
-                        Transform::from_xyz(0.0, 0.0, 0.10),
-                    ));
-                    gun.spawn((
-                        Mesh3d(rifle_barrel),
-                        MeshMaterial3d(pistol_metal.clone()),
-                        Transform::from_xyz(0.0, 0.02, 0.52),
-                    ));
-                    gun.spawn((
-                        Mesh3d(rifle_stock),
-                        MeshMaterial3d(pistol_metal.clone()),
-                        Transform::from_xyz(0.0, -0.03, -0.28),
-                    ));
-                    gun.spawn((
-                        Mesh3d(rifle_mag),
-                        MeshMaterial3d(pistol_metal.clone()),
-                        Transform::from_xyz(0.0, -0.16, 0.12),
-                    ));
-                });
-            parent
-                .spawn((
-                    Transform::from_xyz(0.42, 0.26, 0.16),
-                    Visibility::Hidden,
-                    PlayerPistol,
-                ))
-                .with_children(|gun| {
-                    gun.spawn((
-                        Mesh3d(pistol_grip),
-                        MeshMaterial3d(pistol_metal.clone()),
-                        Transform::from_xyz(0.0, -0.10, -0.05)
-                            .with_rotation(Quat::from_rotation_x(0.35)),
-                    ));
-                    gun.spawn((
-                        Mesh3d(pistol_slide),
-                        MeshMaterial3d(pistol_metal),
-                        Transform::from_xyz(0.0, 0.02, 0.10),
-                    ));
-                    gun.spawn((
-                        Mesh3d(muzzle_mesh),
-                        MeshMaterial3d(muzzle_glow),
-                        Transform::from_xyz(0.0, 0.02, 0.30),
-                        Visibility::Hidden,
-                        PlayerMuzzle,
-                    ));
-                });
-        });
-
-    commands
-        .spawn((
-            Transform::from_translation(game.car),
-            Visibility::default(),
-            CarVisual,
-        ))
-        .with_children(|parent| {
-            parent.spawn((
-                Mesh3d(cube.clone()),
-                MeshMaterial3d(body.clone()),
-                Transform::from_xyz(0.0, -0.08, 0.0).with_scale(Vec3::new(1.94, 0.56, 4.1)),
-                CarShell,
-            ));
-            parent.spawn((
-                Mesh3d(cube.clone()),
-                MeshMaterial3d(body.clone()),
-                Transform::from_xyz(0.0, 0.30, -1.28).with_scale(Vec3::new(1.86, 0.30, 1.35)),
-            ));
-            parent.spawn((
-                Mesh3d(cube.clone()),
-                MeshMaterial3d(body.clone()),
-                Transform::from_xyz(0.0, 0.30, 1.48).with_scale(Vec3::new(1.86, 0.30, 1.05)),
-            ));
-            parent.spawn((
-                Mesh3d(cube.clone()),
-                MeshMaterial3d(body.clone()),
-                Transform::from_xyz(0.0, 0.62, 0.12).with_scale(Vec3::new(1.68, 0.52, 1.85)),
-            ));
-            parent.spawn((
-                Mesh3d(cube.clone()),
-                MeshMaterial3d(glass.clone()),
-                Transform::from_xyz(0.0, 0.72, -0.86)
-                    .with_rotation(Quat::from_rotation_x(-0.42))
-                    .with_scale(Vec3::new(1.56, 0.62, 0.12)),
-            ));
-            parent.spawn((
-                Mesh3d(cube.clone()),
-                MeshMaterial3d(glass.clone()),
-                Transform::from_xyz(0.0, 0.72, 1.02)
-                    .with_rotation(Quat::from_rotation_x(0.32))
-                    .with_scale(Vec3::new(1.50, 0.56, 0.12)),
-            ));
-            for side in [-1.0_f32, 1.0] {
-                parent.spawn((
-                    Mesh3d(cube.clone()),
-                    MeshMaterial3d(glass.clone()),
-                    Transform::from_xyz(side * 0.85, 0.72, 0.16)
-                        .with_scale(Vec3::new(0.10, 0.40, 1.35)),
-                ));
-                parent.spawn((
-                    Mesh3d(cube.clone()),
-                    MeshMaterial3d(body.clone()),
-                    Transform::from_xyz(side * 0.99, -0.12, 0.0)
-                        .with_scale(Vec3::new(0.12, 0.20, 2.8)),
-                ));
-                parent.spawn((
-                    Mesh3d(cube.clone()),
-                    MeshMaterial3d(rubber.clone()),
-                    Transform::from_xyz(side * 0.72, 0.02, PLAYER_HEADLIGHT_LOCAL_Z + 0.10)
-                        .with_scale(Vec3::new(0.42, 0.22, 0.10)),
-                ));
-                parent.spawn((
-                    Mesh3d(cube.clone()),
-                    MeshMaterial3d(headlight.clone()),
-                    Transform::from_xyz(side * 0.62, 0.10, PLAYER_HEADLIGHT_LOCAL_Z)
-                        .with_scale(Vec3::new(0.34, 0.20, 0.10)),
-                ));
-                parent.spawn((
-                    Mesh3d(cube.clone()),
-                    MeshMaterial3d(taillight.clone()),
-                    Transform::from_xyz(side * 0.62, 0.10, PLAYER_TAILLIGHT_LOCAL_Z)
-                        .with_scale(Vec3::new(0.34, 0.16, 0.10)),
-                    CarBrakeLight,
-                ));
-                parent.spawn((
-                    Mesh3d(cube.clone()),
-                    MeshMaterial3d(reverse_off.clone()),
-                    Transform::from_xyz(side * 0.30, 0.10, PLAYER_TAILLIGHT_LOCAL_Z + 0.01)
-                        .with_scale(Vec3::new(0.22, 0.10, 0.10)),
-                    CarReverseLight,
-                ));
-                parent.spawn((
-                    SpotLight {
-                        color: Color::srgb(1.0, 0.95, 0.84),
-                        intensity: 0.0,
-                        range: 46.0,
-                        outer_angle: 0.62,
-                        inner_angle: 0.34,
-                        shadow_maps_enabled: false,
-                        ..default()
-                    },
-                    Transform::from_xyz(side * 0.62, 0.24, PLAYER_HEADLIGHT_LOCAL_Z - 0.30)
-                        .with_rotation(Quat::from_rotation_x(-0.14)),
-                    HeadlightFlare,
-                ));
-                for (front, z) in [(true, -1.32_f32), (false, 1.42_f32)] {
-                    parent
-                        .spawn((
-                            Transform::from_xyz(side * 0.96, -0.22, z)
-                                .with_rotation(Quat::from_rotation_z(std::f32::consts::FRAC_PI_2)),
-                            Visibility::default(),
-                            WheelSpin {
-                                front,
-                                player: true,
-                                angle: 0.0,
-                            },
-                        ))
-                        .with_children(|wheel| {
-                            wheel.spawn((
-                                Mesh3d(wheel_mesh.clone()),
-                                MeshMaterial3d(rubber.clone()),
-                                Transform::default(),
-                            ));
-                            wheel.spawn((
-                                Mesh3d(wheel_mesh.clone()),
-                                MeshMaterial3d(roof_prop_material.clone()),
-                                Transform::from_xyz(0.0, side * 0.06, 0.0)
-                                    .with_scale(Vec3::new(0.92, 0.42, 0.92)),
-                            ));
-                        });
-                }
-            }
-            parent.spawn((
-                Mesh3d(cube.clone()),
-                MeshMaterial3d(rubber.clone()),
-                Transform::from_xyz(0.0, -0.16, PLAYER_HEADLIGHT_LOCAL_Z - 0.14)
-                    .with_scale(Vec3::new(1.98, 0.24, 0.24)),
-            ));
-            parent.spawn((
-                Mesh3d(cube.clone()),
-                MeshMaterial3d(rubber.clone()),
-                Transform::from_xyz(0.0, -0.16, PLAYER_TAILLIGHT_LOCAL_Z + 0.14)
-                    .with_scale(Vec3::new(1.98, 0.24, 0.24)),
-            ));
-        });
-
     commands.spawn((
         Mesh3d(cube.clone()),
         MeshMaterial3d(marker_mat),
@@ -1721,7 +1480,7 @@ fn setup(
     commands.spawn((
         DirectionalLight {
             color: Color::srgb(0.82, 0.89, 1.0),
-            illuminance: 14_000.0,
+            illuminance: 11_000.0,
             shadow_maps_enabled: true,
             ..default()
         },
@@ -1773,7 +1532,8 @@ fn setup(
         Fxaa::default(),
         Hdr,
         game_atmosphere_settings(),
-        Tonemapping::TonyMcMapface,
+        // Neutral PBR keeps daylight and paint natural without another LUT texture.
+        Tonemapping::KhronosPbrNeutral,
         GAME_BLOOM,
         DistanceFog {
             color: Color::srgb(0.035, 0.06, 0.10),
@@ -1936,6 +1696,7 @@ fn load_game(
     game.reload = 0.0;
     game.driving = snapshot.driving;
     game.paused = false;
+    game.respawn_delay = 0.0;
     game.bloom = game.settings.bloom;
     game.world_time = snapshot.world_time;
     game.camera_yaw = snapshot.camera_yaw;
@@ -2203,7 +1964,13 @@ fn controls(
     }
 
     game.player_running = false;
-    if game.driving {
+    if game.respawn_delay > 0.0 {
+        // Во время взрыва управление и движение заморожены. Камера
+        // продолжает следовать за wreck, а не за точкой возрождения.
+        game.speed = 0.0;
+        game.lateral_speed = 0.0;
+        game.player = game.car;
+    } else if game.driving {
         game.player_moving = false;
         let accelerating = keys.pressed(KeyCode::KeyW);
         let braking = keys.pressed(KeyCode::KeyS);
@@ -2253,17 +2020,18 @@ fn controls(
                 collides_vehicle_with_bodies(point, game.yaw, &game.buildings, &blockers)
             })
         };
-        let (speed, lateral) = impact_response(
-            game.speed,
-            game.lateral_speed,
-            Vec2::new(moved.x - separated.x, moved.y - separated.y),
-            intended,
-        );
-        if game.speed.abs() > 1.0 && speed.abs() < game.speed.abs() * 0.5 {
+        let contact = Vec2::new(moved.x - separated.x, moved.y - separated.y);
+        let (speed, lateral) = impact_response(game.speed, game.lateral_speed, contact, intended);
+        let damage = impact_damage(game.speed, contact, intended);
+        if damage > 0.0 {
+            game.car_health = (game.car_health - damage).clamp(0.0, 100.0);
+        }
+        let hard_impact = game.speed.abs() > 1.0 && speed.abs() < game.speed.abs() * 0.5;
+        let mut exploded = false;
+        if hard_impact || damage > 0.0 {
             audio_cues.impact = true;
-            game.car_health -= (game.speed.abs() - speed.abs()) * 1.1;
             game.shake = (game.shake + 0.35).min(1.3);
-            if game.car_health <= 0.0 {
+            if damage > 0.0 && game.car_health <= 0.0 {
                 // Полноценный взрыв: вспышка и дым, звук, ударная волна,
                 // гибель игрока внутри и новая машина в городе.
                 let wreck = game.car;
@@ -2276,31 +2044,42 @@ fn controls(
                 let distance =
                     Vec2::new(probe.position.x - wreck.x, probe.position.z - wreck.z).length();
                 if game.driving {
-                    // Взрыв внутри машины — мгновенная гибель и респавн.
+                    // Взрыв внутри машины убивает героя, но респавн
+                    // отложен, чтобы камера осталась у взрыва.
                     probe.health = 0.0;
                 } else {
                     probe.health = (probe.health - explosion_damage(distance)).max(0.0);
                 }
-                // Уничтоженная машина исчезает; цикл респавна вернёт
-                // в город целую новую.
-                game.car_health = 100.0;
-                game.car = SPAWN_CAR;
+                if probe.health <= 0.0 {
+                    // Не телепортируем камеру к спавну до показа эффекта.
+                    // Машина остаётся на месте wreck до конца паузы.
+                    game.respawn_delay = EXPLOSION_RESPAWN_DELAY;
+                    game.player = wreck;
+                } else {
+                    // Если герой пешком и вне радиуса гибели, машина
+                    // восстанавливается сразу, а эффект остаётся на месте.
+                    game.car = SPAWN_CAR;
+                    game.car_health = 100.0;
+                }
                 game.speed = 0.0;
                 game.lateral_speed = 0.0;
                 game.notice =
                     i18n::t(game.settings.language, i18n::Message::ExplosionNotice).to_string();
                 game.notice_timer = 3.5;
+                exploded = true;
             }
         }
-        game.speed = speed;
-        game.lateral_speed = lateral;
-        game.car.x = moved.x;
-        game.car.z = moved.y;
-        if game.jump_t > 0.0 {
-            let t = 1.0 - game.jump_t / game.jump_duration.max(0.01);
-            game.car.y = SPAWN_CAR.y + 4.2 * t * (1.0 - t);
-        } else {
-            game.car.y = SPAWN_CAR.y;
+        if !exploded {
+            game.speed = speed;
+            game.lateral_speed = lateral;
+            game.car.x = moved.x;
+            game.car.z = moved.y;
+            if game.jump_t > 0.0 {
+                let t = 1.0 - game.jump_t / game.jump_duration.max(0.01);
+                game.car.y = SPAWN_CAR.y + 4.2 * t * (1.0 - t);
+            } else {
+                game.car.y = SPAWN_CAR.y;
+            }
         }
         game.player = game.car;
     } else {
@@ -2451,8 +2230,18 @@ fn controls(
     probe.in_vehicle = game.driving;
     probe.vehicle_position = game.car;
 
-    if probe.health <= 0.0 {
-        respawn_after_death(&mut game, &mut probe);
+    advance_respawn(&mut game, &mut probe, dt);
+}
+
+/// Отсчитывает паузу после взрыва и выполняет респавн только после неё.
+/// Отдельная функция позволяет проверить, что камера не телепортируется
+/// раньше показа вспышки и обломков.
+fn advance_respawn(game: &mut Game, probe: &mut city_life::PlayerProbe, dt: f32) {
+    if game.respawn_delay > 0.0 {
+        game.respawn_delay = (game.respawn_delay - dt.max(0.0)).max(0.0);
+    }
+    if probe.health <= 0.0 && game.respawn_delay <= 0.0 {
+        respawn_after_death(game, probe);
     }
 }
 
@@ -2477,6 +2266,8 @@ fn respawn_after_death(game: &mut Game, probe: &mut city_life::PlayerProbe) {
     game.player_vertical_speed = 0.0;
     game.player_grounded = true;
     game.player_moving = false;
+    game.respawn_delay = 0.0;
+    game.explosion_wave = 0.0;
     game.camera_yaw = 0.0;
     game.camera_orbit = 0.0;
     game.mouse_captured = false;
@@ -2501,20 +2292,20 @@ fn update_sky(
 ) {
     let daylight = daylight_factor(game.world_time);
     // Мягкий контраст теней: амбиент глубже ночью, теплее на закате.
-    ambient.brightness = 0.18 + daylight * 0.55;
+    ambient.brightness = 0.22 + daylight * 0.48;
     ambient.color = Color::srgb(
-        0.45 + daylight * 0.35,
-        0.50 + daylight * 0.32,
-        0.62 + daylight * 0.25,
+        0.50 + daylight * 0.45,
+        0.54 + daylight * 0.40,
+        0.64 + daylight * 0.30,
     );
     let dusk = (1.0 - (2.0 * daylight - 1.0).abs()).clamp(0.0, 1.0);
     let direction = sun_direction(game.world_time);
     let (light, sun_transform) = &mut *sun;
-    light.illuminance = 240.0 + daylight * daylight * 14_000.0;
+    light.illuminance = 240.0 + daylight * daylight * 11_000.0;
     light.color = Color::srgb(
-        (0.55 + daylight * 0.30 + dusk * 0.34).min(1.0),
-        (0.58 + daylight * 0.33 + dusk * 0.12).min(1.0),
-        (0.74 + daylight * 0.22 - dusk * 0.28).clamp(0.28, 1.0),
+        (0.62 + daylight * 0.34 + dusk * 0.30).min(1.0),
+        (0.64 + daylight * 0.32 + dusk * 0.10).min(1.0),
+        (0.76 + daylight * 0.18 - dusk * 0.24).clamp(0.28, 1.0),
     );
     **sun_transform =
         Transform::from_translation(direction * 120.0).looking_at(Vec3::ZERO, Vec3::Y);
@@ -2530,7 +2321,7 @@ fn update_sky(
         0.72 + daylight * 0.10,
         0.18,
     );
-    let visibility_range = 165.0 + (1.0 - daylight) * 560.0;
+    let visibility_range = 260.0 + (1.0 - daylight) * 420.0;
     fog.falloff = FogFalloff::from_visibility_colors(
         visibility_range,
         Color::srgb(0.04, 0.06, 0.10),
@@ -2570,7 +2361,7 @@ fn update_world(
         ),
     >,
     mut cars: Query<
-        &mut Transform,
+        (&mut Transform, &mut Visibility),
         (
             With<CarVisual>,
             Without<PlayerVisual>,
@@ -2654,9 +2445,16 @@ fn update_world(
         let angle = limb_swing(step_phase, limb.phase_offset, limb_amplitude, walking);
         transform.rotation = Quat::from_rotation_x(angle);
     }
-    for mut transform in &mut cars {
+    for (mut transform, mut visibility) in &mut cars {
         transform.translation = game.car;
         transform.rotation = Quat::from_rotation_y(game.yaw);
+        // Скрываем уничтоженную машину на время вспышки; после
+        // респавна новая машина появляется на стандартном спавне.
+        *visibility = if game.respawn_delay > 0.0 {
+            Visibility::Hidden
+        } else {
+            Visibility::Visible
+        };
     }
     for (mut transform, mut visibility, mut light) in &mut markers {
         transform.translation = missions::current_target(game.stage);
@@ -2696,14 +2494,16 @@ fn update_world(
     } else {
         game.camera_pitch
     };
-    let offset = Vec3::new(
-        camera_yaw.sin() * pitch.cos(),
-        pitch.sin(),
-        camera_yaw.cos() * pitch.cos(),
-    ) * radius;
-    let mut desired = target + offset;
-    // Камера никогда не уходит под землю, даже когда взгляд поднят к небу.
-    desired.y = desired.y.max(CAMERA_GROUND_CLEARANCE);
+    let look_height = if menu_view {
+        0.0
+    } else if game.driving {
+        0.9
+    } else {
+        1.15
+    };
+    let rig = camera_rig(target, camera_yaw, pitch, radius, look_height);
+    let desired = rig.position;
+    let look_target = rig.look_target;
     for (entity, mut camera, mut projection, bloom) in &mut cameras {
         let blend = (real.delta_secs() * 4.0).clamp(0.0, 1.0);
         camera.translation = camera.translation.lerp(desired, blend);
@@ -2715,26 +2515,12 @@ fn update_world(
                 (real.elapsed_secs() * 53.0).sin() * shake,
             );
         }
-        // Прицел всегда в центре экрана: камера смотрит ровно на героя/машину,
-        // без боковых смещений — выстрел идёт туда, куда указывает прицел.
-        let base_look_height = if menu_view {
-            0.0
-        } else if game.driving {
-            0.9
-        } else {
-            1.15
-        };
-        // Взгляд вверх опускает камеру к земле и поднимает точку взгляда
-        // над героем — небо и крыши занимают экран, как в GTA.
-        let look_up_lift = if menu_view {
-            0.0
-        } else {
-            (-pitch).max(0.0) * 9.0
-        };
-        camera.look_at(
-            target + Vec3::Y * (base_look_height + look_up_lift),
-            Vec3::Y,
-        );
+        // Плавный поворот не даёт камере дёрнуться при пересечении
+        // ground clearance; pivot остаётся в кадре на обоих пределах pitch.
+        let desired_rotation = Transform::from_translation(camera.translation)
+            .looking_at(look_target, Vec3::Y)
+            .rotation;
+        camera.rotation = camera.rotation.slerp(desired_rotation, blend);
         if let Projection::Perspective(perspective) = projection.as_mut() {
             let target_fov = if menu_view {
                 0.82
@@ -3110,14 +2896,57 @@ mod tests {
     }
 
     #[test]
-    fn camera_can_look_up_at_the_sky_and_down_at_the_street() {
-        // Стиль GTA6: обзор полный — вверх на небо и крыши, вниз на улицу.
-        const _: () = assert!(CAMERA_PITCH_MIN <= -0.45);
-        const _: () = assert!(CAMERA_PITCH_MAX >= 1.0);
-        const _: () = assert!(CAMERA_GROUND_CLEARANCE > 0.0);
-        let up = CAMERA_PITCH_MIN.clamp(CAMERA_PITCH_MIN, CAMERA_PITCH_MAX);
-        let down = CAMERA_PITCH_MAX.clamp(CAMERA_PITCH_MIN, CAMERA_PITCH_MAX);
-        assert!(up < 0.0 && down > 1.0);
+    fn explosion_respawn_waits_for_the_visual_hold() {
+        let mut game = Game::default();
+        let mut probe = city_life::PlayerProbe::default();
+        let wreck = Vec3::new(12.0, SPAWN_CAR.y, -40.0);
+        game.driving = true;
+        game.car = wreck;
+        game.player = wreck;
+        game.respawn_delay = 0.05;
+        probe.health = 0.0;
+        probe.in_vehicle = true;
+
+        advance_respawn(&mut game, &mut probe, 0.01);
+        assert!((game.respawn_delay - 0.04).abs() < 1.0e-5);
+        assert_eq!(game.car, wreck);
+        assert!(game.driving);
+        assert_eq!(probe.health, 0.0);
+
+        advance_respawn(&mut game, &mut probe, 0.05);
+        assert_eq!(game.respawn_delay, 0.0);
+        assert_eq!(game.car, SPAWN_CAR);
+        assert_eq!(game.player, SPAWN_PLAYER);
+        assert!(!game.driving);
+        assert_eq!(probe.health, 100.0);
+    }
+
+    #[test]
+    fn camera_rig_keeps_the_character_in_frame_at_both_pitch_limits() {
+        for (target, look_height, radius) in [
+            (Vec3::new(2.0, PLAYER_GROUND_Y, 2.0), 1.15, 11.0),
+            (Vec3::new(0.0, SPAWN_CAR.y, 6.0), 0.9, 14.0),
+        ] {
+            for pitch in [CAMERA_PITCH_MIN, CAMERA_PITCH_MAX] {
+                let rig = camera_rig(target, 0.7, pitch, radius, look_height);
+                assert!(rig.position.y >= CAMERA_GROUND_CLEARANCE);
+                let pivot = target + Vec3::Y * look_height;
+                let view = (rig.look_target - rig.position).normalize();
+                let to_pivot = (pivot - rig.position).normalize();
+                let angle = view.dot(to_pivot).clamp(-1.0, 1.0).acos();
+                assert!(
+                    angle < 0.35,
+                    "character left the frame at pitch {pitch}: {angle}"
+                );
+            }
+        }
+        let neutral = camera_rig(Vec3::ZERO, 0.0, 0.38, 11.0, 1.15);
+        assert!((neutral.look_target.y - 1.15).abs() < 1.0e-5);
+        assert!(neutral.position.y > neutral.look_target.y);
+        assert_eq!(
+            camera_rig(Vec3::ZERO, 0.0, -2.0, 11.0, 1.15),
+            camera_rig(Vec3::ZERO, 0.0, CAMERA_PITCH_MIN, 11.0, 1.15)
+        );
     }
 
     #[test]

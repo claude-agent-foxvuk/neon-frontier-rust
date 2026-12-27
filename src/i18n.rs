@@ -316,9 +316,9 @@ impl Language {
             (Language::Russian, Message::ContractShort) => "Контракт",
             (Language::English, Message::ContractShort) => "Contract",
             (Language::Persian, Message::ContractShort) => "قرارداد",
-            (Language::Russian, Message::CountryUae) => "ОАЭ",
-            (Language::English, Message::CountryUae) => "UAE",
-            (Language::Persian, Message::CountryUae) => "امارات",
+            (Language::Russian, Message::CountryIran) => "Иран",
+            (Language::English, Message::CountryIran) => "Iran",
+            (Language::Persian, Message::CountryIran) => "ایران",
             (Language::Russian, Message::CountryRussia) => "Россия",
             (Language::English, Message::CountryRussia) => "Russia",
             (Language::Persian, Message::CountryRussia) => "روسیه",
@@ -1002,7 +1002,7 @@ pub enum Message {
     ActLabel,
     MissionLabel,
     ContractShort,
-    CountryUae,
+    CountryIran,
     CountryRussia,
     Campaign1Name,
     Campaign1Brief,
@@ -1184,7 +1184,7 @@ impl Message {
         Message::ActLabel,
         Message::MissionLabel,
         Message::ContractShort,
-        Message::CountryUae,
+        Message::CountryIran,
         Message::CountryRussia,
         Message::Campaign1Name,
         Message::Campaign1Brief,
@@ -1254,6 +1254,13 @@ mod tests {
                 assert!(!text.is_empty(), "{language:?} {key:?} is empty");
             }
         }
+    }
+
+    #[test]
+    fn inviz_country_is_iran_in_every_language() {
+        assert_eq!(Language::Russian.t(Message::CountryIran), "Иран");
+        assert_eq!(Language::English.t(Message::CountryIran), "Iran");
+        assert_eq!(Language::Persian.t(Message::CountryIran), "ایران");
     }
 
     #[test]

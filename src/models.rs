@@ -63,8 +63,9 @@ impl CarStyle {
     }
 }
 
-/// Детали блочного кузова: резкие грани, массивные капоты и бамперы,
-/// широкие арки, строгие прямоугольные фары.
+/// Детали кузова с пропорциями компактного легкового автомобиля:
+/// цельные бамперы, отдельные антикрыло и подсветка, широкие арки и
+/// строгие прямоугольные фары.
 pub struct CarMeshes {
     pub lower: Handle<Mesh>,
     pub hood: Handle<Mesh>,
@@ -76,6 +77,8 @@ pub struct CarMeshes {
     pub rim: Handle<Mesh>,
     pub hubcap: Handle<Mesh>,
     pub bumper: Handle<Mesh>,
+    pub wing: Handle<Mesh>,
+    pub underbody: Handle<Mesh>,
     pub grille: Handle<Mesh>,
     pub trunk: Handle<Mesh>,
     pub headlight: Handle<Mesh>,
@@ -99,7 +102,11 @@ impl CarMeshes {
             tire: meshes.add(Cylinder::new(0.36, 0.28)),
             rim: meshes.add(Cylinder::new(0.20, 0.30)),
             hubcap: meshes.add(Cuboid::new(0.24, 0.24, 0.06)),
-            bumper: meshes.add(Cuboid::new(2.12, 0.34, 0.34)),
+            // Один бампер на весь кузов: ширина не выходит за кузов,
+            // а не четыре overlapping-элемента по углам.
+            bumper: meshes.add(Cuboid::new(1.96, 0.20, 0.18)),
+            wing: meshes.add(Cuboid::new(1.72, 0.08, 0.30)),
+            underbody: meshes.add(Cuboid::new(1.70, 0.035, 3.55)),
             grille: meshes.add(Cuboid::new(1.05, 0.24, 0.10)),
             headlight: meshes.add(Cuboid::new(0.46, 0.18, 0.10)),
             taillight: meshes.add(Cuboid::new(0.52, 0.16, 0.10)),
@@ -162,6 +169,11 @@ pub fn spawn_car_body(
     let ride = style.ride();
     let hood = style.hood_length();
     let cabin_h = style.cabin_height();
+    let cabin_scale_y = cabin_h / 0.62;
+    let roof_height = 0.18 * cabin_scale_y;
+    // Крыша следует за верхом кабины: у SUV и спорткара она не
+    // пересекается со стеклом и не висит над ним с зазором.
+    let roof_y = ride + 0.72 + cabin_h * 0.5 + roof_height * 0.5 - 0.02;
 
     parent.spawn((
         Mesh3d(meshes.lower.clone()),
@@ -189,24 +201,21 @@ pub fn spawn_car_body(
         MeshMaterial3d(glass.clone()),
         Transform::from_xyz(0.0, ride + 0.72, z(0.10)).with_scale(Vec3::new(
             1.0,
-            cabin_h / 0.62,
+            cabin_scale_y,
             1.0,
         )),
     ));
     parent.spawn((
         Mesh3d(meshes.roof.clone()),
         MeshMaterial3d(body.clone()),
-        Transform::from_xyz(0.0, ride + 1.10, z(0.10)).with_scale(Vec3::new(
-            1.0,
-            cabin_h / 0.62,
-            1.0,
-        )),
+        Transform::from_xyz(0.0, roof_y, z(0.10)).with_scale(Vec3::new(1.0, cabin_scale_y, 1.0)),
     ));
     parent.spawn((
         Mesh3d(meshes.windshield.clone()),
         MeshMaterial3d(glass.clone()),
-        Transform::from_xyz(0.0, ride + 0.62, z(-0.92))
-            .with_rotation(Quat::from_rotation_x(z(0.55))),
+        Transform::from_xyz(0.0, ride + 0.62 + (cabin_h - 0.62) * 0.35, z(-0.92))
+            .with_rotation(Quat::from_rotation_x(z(0.55)))
+            .with_scale(Vec3::new(1.0, cabin_scale_y, 1.0)),
     ));
     // Решётка утоплена за фарами, чтобы грани не совпадали.
     parent.spawn((
@@ -266,37 +275,36 @@ pub fn spawn_car_body(
             MeshMaterial3d(trim.clone()),
             Transform::from_xyz(side * 1.10, ride + 0.78, z(-0.55)),
         ));
-        // Массивные бамперы по углам.
+    }
+    // Два цельных бампера — спереди и сзади, без наложения угловых
+    // копий и без увеличения ширины кузова.
+    for axle in [-2.16_f32, 2.16] {
         parent.spawn((
             Mesh3d(meshes.bumper.clone()),
             MeshMaterial3d(trim.clone()),
-            Transform::from_xyz(side * 0.52, ride + 0.02, z(-2.16)),
-        ));
-        parent.spawn((
-            Mesh3d(meshes.bumper.clone()),
-            MeshMaterial3d(trim.clone()),
-            Transform::from_xyz(side * 0.52, ride + 0.02, z(2.16)),
+            Transform::from_xyz(0.0, ride + 0.02, z(axle)),
         ));
     }
     if style == CarStyle::Sport {
         // Антикрыло и неоновая подсветка днища — стартовая спортивная тачка.
-        for side in [-0.78_f32, 0.78] {
+        // Отдельные meshes не наследуют гигантскую ширину бампера.
+        for side in [-0.72_f32, 0.72] {
             parent.spawn((
-                Mesh3d(meshes.bumper.clone()),
+                Mesh3d(meshes.post.clone()),
                 MeshMaterial3d(trim.clone()),
                 Transform::from_xyz(side, ride + 0.72, z(2.05))
-                    .with_scale(Vec3::new(0.12, 0.34, 0.12)),
+                    .with_scale(Vec3::new(1.0, 0.55, 1.0)),
             ));
         }
         parent.spawn((
-            Mesh3d(meshes.bumper.clone()),
+            Mesh3d(meshes.wing.clone()),
             MeshMaterial3d(trim.clone()),
-            Transform::from_xyz(0.0, ride + 0.88, z(2.12)).with_scale(Vec3::new(2.0, 0.10, 0.5)),
+            Transform::from_xyz(0.0, ride + 0.88, z(2.12)),
         ));
         parent.spawn((
-            Mesh3d(meshes.bumper.clone()),
+            Mesh3d(meshes.underbody.clone()),
             MeshMaterial3d(headlight.clone()),
-            Transform::from_xyz(0.0, ride - 0.12, 0.0).with_scale(Vec3::new(1.7, 0.06, 3.6)),
+            Transform::from_xyz(0.0, ride - 0.12, 0.0),
         ));
     }
 }
@@ -352,4 +360,41 @@ pub fn spawn_police_extras(
         MeshMaterial3d(chrome.clone()),
         Transform::from_xyz(0.0, 1.28, z(-0.05)).with_scale(Vec3::new(1.65, 1.0, 1.0)),
     ));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use bevy::mesh::VertexAttributeValues;
+
+    fn mesh_width(handle: &Handle<Mesh>, meshes: &Assets<Mesh>) -> f32 {
+        let mesh = meshes.get(handle).expect("car mesh exists");
+        let Some(VertexAttributeValues::Float32x3(points)) =
+            mesh.attribute(Mesh::ATTRIBUTE_POSITION)
+        else {
+            panic!("car primitive has no float3 positions");
+        };
+        let min_x = points
+            .iter()
+            .map(|point| point[0])
+            .fold(f32::INFINITY, f32::min);
+        let max_x = points
+            .iter()
+            .map(|point| point[0])
+            .fold(f32::NEG_INFINITY, f32::max);
+        max_x - min_x
+    }
+
+    #[test]
+    fn vehicle_details_fit_inside_the_body_width() {
+        let mut meshes = Assets::<Mesh>::default();
+        let car = CarMeshes::new(&mut meshes);
+        let body_width = mesh_width(&car.lower, &meshes);
+        for handle in [&car.bumper, &car.wing, &car.underbody] {
+            assert!(
+                mesh_width(handle, &meshes) <= body_width,
+                "detail is wider than the car body"
+            );
+        }
+    }
 }

@@ -4,6 +4,42 @@
 
 use bevy::prelude::*;
 
+/// Ниже этой скорости даже резкая остановка не считается аварийным ударом.
+pub const MIN_DAMAGE_SPEED: f32 = 10.0;
+const MIN_DAMAGE_IMPACT: f32 = 10.0;
+
+/// Урон только от достаточно сильного столкновения. `moved` — фактическое
+/// смещение после slide, `intended` — запланированный шаг; по их отношению
+/// отделяем лёгкое касание/скольжение от лобового удара.
+pub fn impact_damage(speed: f32, moved: Vec2, intended: Vec2) -> f32 {
+    let speed = speed.abs();
+    let intended_len = intended.length();
+    if !speed.is_finite()
+        || !moved.is_finite()
+        || !intended.is_finite()
+        || speed < MIN_DAMAGE_SPEED
+        || intended_len <= 0.05
+    {
+        return 0.0;
+    }
+    let moved_len = moved.length();
+    let progress = (moved_len / intended_len).clamp(0.0, 1.0);
+    let alignment = if moved_len > 1.0e-6 {
+        moved.normalize().dot(intended / intended_len)
+    } else {
+        // Полная остановка без скольжения — самый опасный вариант.
+        -1.0
+    };
+    let head_on = ((1.0 - alignment) * 0.5).clamp(0.0, 1.0);
+    let blocked = 1.0 - progress;
+    let impact = speed * blocked * (0.25 + 0.75 * head_on);
+    if impact <= MIN_DAMAGE_IMPACT {
+        0.0
+    } else {
+        (impact - MIN_DAMAGE_IMPACT) * 2.0
+    }
+}
+
 /// Slide-friendly impact model: grazing and wall slides keep momentum, only
 /// head-on impacts shed speed, and a stuck car settles at zero instead of
 /// jittering between accelerate and impact frames.
@@ -151,6 +187,27 @@ mod tests {
         assert_eq!((speed, lateral), (5.0, 2.0));
         let (speed, _) = impact_response(f32::NAN, 0.0, Vec2::new(1.0, 0.0), Vec2::new(1.0, 0.0));
         assert!(speed.is_nan());
+    }
+
+    #[test]
+    fn light_contacts_and_low_speed_stops_do_not_damage_the_car() {
+        for speed in [0.0, 4.0, MIN_DAMAGE_SPEED - 0.1] {
+            assert_eq!(impact_damage(speed, Vec2::ZERO, Vec2::Y), 0.0);
+        }
+        // Даже на высокой скорости скольжение по поверхности — не удар.
+        assert_eq!(impact_damage(20.0, Vec2::new(0.0, 0.8), Vec2::Y), 0.0);
+        assert_eq!(impact_damage(20.0, Vec2::new(0.6, 0.8), Vec2::Y), 0.0);
+    }
+
+    #[test]
+    fn strong_head_on_impacts_damage_but_grazes_do_not() {
+        let damage = impact_damage(20.0, Vec2::ZERO, Vec2::Y);
+        assert!(damage > 0.0);
+        assert!(impact_damage(44.0, Vec2::ZERO, Vec2::Y) > damage);
+        // При том же заблокированном шаге боковое касание мягче лобового.
+        assert_eq!(impact_damage(30.0, Vec2::new(0.5, 0.0), Vec2::Y), 0.0);
+        assert_eq!(impact_damage(f32::NAN, Vec2::ZERO, Vec2::Y), 0.0);
+        assert_eq!(impact_damage(20.0, Vec2::ZERO, Vec2::ZERO), 0.0);
     }
 
     #[test]

@@ -698,7 +698,7 @@ fn build_menu_tree(commands: &mut Commands, root: Entity, game: &Game) {
                     // Ник и страна текстом (без emoji-флагов): строки
                     // проходят регрессию глифов UiFonts без квадратиков.
                     for (nick, country) in [
-                        ("INVIZ", Message::CountryUae),
+                        ("INVIZ", Message::CountryIran),
                         ("_ysardm", Message::CountryRussia),
                         ("darksaide", Message::CountryRussia),
                         ("noisynekitos", Message::CountryRussia),
