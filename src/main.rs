@@ -243,6 +243,8 @@ struct Game {
     menu_screen: ui::MenuScreen,
     menu_index: usize,
     settings: ui::GameSettings,
+    /// Путь к общему файлу настроек; тесты используют временный файл.
+    settings_path: std::path::PathBuf,
     pending_action: Option<ui::MenuAction>,
     pending_adjust: Option<(ui::SettingsRow, i32)>,
     wheel_spin: f32,
@@ -299,6 +301,7 @@ impl Default for Game {
             menu_screen: ui::MenuScreen::Main,
             menu_index: 0,
             settings: ui::GameSettings::default(),
+            settings_path: std::path::PathBuf::from(save::SETTINGS_FILE_NAME),
             pending_action: None,
             pending_adjust: None,
             wheel_spin: 0.0,
@@ -336,13 +339,25 @@ impl Default for Game {
 fn reset_run(game: &mut Game) {
     let buildings = std::mem::take(&mut game.buildings);
     let settings = game.settings;
+    let settings_path = game.settings_path.clone();
     *game = Game::default();
     game.buildings = buildings;
     game.settings = settings;
+    game.settings_path = settings_path;
     game.bloom = settings.bloom;
     game.world_time = settings.time_of_day.world_time();
     game.mission_timer = missions::mission_timer(0);
     game.started = true;
+}
+
+impl Game {
+    pub(crate) fn persist_settings(&self) -> io::Result<()> {
+        if self.settings_path.as_path() == std::path::Path::new(save::SETTINGS_FILE_NAME) {
+            save::save_settings(&self.settings)
+        } else {
+            save::save_settings_at(&self.settings_path, &self.settings)
+        }
+    }
 }
 
 fn day_phase(world_time: f32) -> f32 {
@@ -623,12 +638,16 @@ fn log_render_stats(
 }
 
 fn main() {
-    let saved_language = save::load_language();
+    let saved_settings = save::load_settings();
     // Тихое самообновление — всегда, до создания окна и загрузки ресурсов.
     updater::startup_update();
     let mut game = Game::default();
-    game.settings.language = saved_language.unwrap_or_default();
-    game.menu_screen = ui::initial_menu_screen(saved_language);
+    if let Some(settings) = saved_settings {
+        game.settings = settings;
+        game.bloom = settings.bloom;
+        game.world_time = settings.time_of_day.world_time();
+    }
+    game.menu_screen = ui::initial_menu_screen(saved_settings);
     App::new()
         .insert_resource(game)
         .insert_resource(bevy::render::error_handler::RenderErrorHandler(
@@ -1860,8 +1879,6 @@ fn snapshot_from_game(game: &Game) -> save::Snapshot {
         stage: game.stage,
         credits: game.credits,
         driving: game.driving,
-        bloom: game.bloom,
-        invert_mouse_y: game.settings.invert_mouse_y,
         car_health: game.car_health,
         mag: game.mag,
         world_time: game.world_time,
@@ -1870,6 +1887,9 @@ fn snapshot_from_game(game: &Game) -> save::Snapshot {
 }
 
 fn save_game(game: &Game, world: &city_life::WorldSnapshot) -> io::Result<()> {
+    // Ручное сохранение тоже фиксирует актуальные настройки, включая
+    // изменения, сделанные горячими клавишами.
+    game.persist_settings()?;
     let mut snapshot = snapshot_from_game(game);
     snapshot.world = world.clone();
     save::save_snapshot(&snapshot)
@@ -1916,9 +1936,7 @@ fn load_game(
     game.reload = 0.0;
     game.driving = snapshot.driving;
     game.paused = false;
-    game.bloom = snapshot.bloom;
-    game.settings.bloom = snapshot.bloom;
-    game.settings.invert_mouse_y = snapshot.invert_mouse_y;
+    game.bloom = game.settings.bloom;
     game.world_time = snapshot.world_time;
     game.camera_yaw = snapshot.camera_yaw;
     game.camera_orbit = snapshot.camera_orbit;
@@ -2029,6 +2047,11 @@ fn controls(
     if keys.just_pressed(KeyCode::KeyB) {
         game.settings.bloom = !game.settings.bloom;
         game.bloom = game.settings.bloom;
+        if game.persist_settings().is_err() {
+            game.notice =
+                i18n::t(game.settings.language, i18n::Message::NoticeSaveFailed).to_string();
+            game.notice_timer = 3.0;
+        }
     }
     if keys.just_pressed(KeyCode::F5) {
         let saved = save_game(&game, &world.snapshot).is_ok();

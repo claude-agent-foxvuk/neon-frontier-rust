@@ -914,10 +914,12 @@ pub(crate) fn menu_input(
     }
 }
 
-/// Выбор языка: сохраняется отдельным файлом и сразу применяется.
+/// Выбор языка сохраняется вместе со всеми настройками и сразу применяется.
 fn pick_language(game: &mut Game, language: Language) {
     game.settings.language = language;
-    if crate::save::save_language(language).is_err() {
+    game.bloom = game.settings.bloom;
+    game.world_time = game.settings.time_of_day.world_time();
+    if game.persist_settings().is_err() {
         game.notice = t(language, Message::NoticeSaveFailed).to_string();
         game.notice_timer = 3.5;
     }
@@ -928,17 +930,18 @@ fn pick_language(game: &mut Game, language: Language) {
 fn apply_settings_change(game: &mut Game, row: SettingsRow, direction: i32) {
     ui::adjust_settings(&mut game.settings, row, direction);
     game.bloom = game.settings.bloom;
-    match row {
-        SettingsRow::TimeOfDay => {
-            game.world_time = game.settings.time_of_day.world_time();
-        }
-        SettingsRow::Language => {
-            let language = game.settings.language;
-            let _ = crate::save::save_language(language);
-            game.notice = t(language, Message::NoticeLanguageChanged).to_string();
-            game.notice_timer = 3.0;
-        }
-        _ => {}
+    if row == SettingsRow::TimeOfDay {
+        game.world_time = game.settings.time_of_day.world_time();
+    }
+    let save_failed = game.persist_settings().is_err();
+    if row == SettingsRow::Language || save_failed {
+        let message = if save_failed {
+            Message::NoticeSaveFailed
+        } else {
+            Message::NoticeLanguageChanged
+        };
+        game.notice = t(game.settings.language, message).to_string();
+        game.notice_timer = 3.0;
     }
 }
 
@@ -1517,5 +1520,43 @@ pub(crate) fn fade_overlay(
         if background.0 != target.0 {
             *background = target;
         }
+    }
+}
+
+#[cfg(test)]
+mod settings_persistence_tests {
+    use super::*;
+    use crate::ui::{GameSettings, TimeOfDay, settings_rows};
+
+    #[test]
+    fn menu_changes_and_first_language_choice_persist_every_setting() {
+        let path = std::env::temp_dir().join(format!(
+            "neon_frontier_menu_settings_test_{}.txt",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_file(&path);
+        let mut game = crate::Game {
+            settings_path: path.clone(),
+            ..Default::default()
+        };
+
+        for row in settings_rows() {
+            apply_settings_change(&mut game, row, 1);
+            assert_eq!(
+                crate::save::load_settings_at(&path),
+                Some(game.settings),
+                "setting {row:?} was not persisted"
+            );
+        }
+
+        game.settings = GameSettings::default();
+        game.bloom = false;
+        game.world_time = 0.0;
+        pick_language(&mut game, Language::Persian);
+        assert!(game.bloom);
+        assert_eq!(game.world_time, TimeOfDay::Day.world_time());
+        assert_eq!(game.settings.language, Language::Persian);
+        assert_eq!(crate::save::load_settings_at(&path), Some(game.settings));
+        let _ = std::fs::remove_file(path);
     }
 }

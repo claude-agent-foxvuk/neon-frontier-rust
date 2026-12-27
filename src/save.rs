@@ -5,34 +5,93 @@ use std::io;
 use crate::city_life::{CitizenSave, OfficerSave, PatrolSave, TrafficSave, WorldSnapshot};
 
 pub const SAVE_FILE_NAME: &str = "neon_frontier_save.txt";
-pub const LANGUAGE_FILE_NAME: &str = "neon_frontier_language.txt";
+pub const SETTINGS_FILE_NAME: &str = "neon_frontier_settings.txt";
+const SETTINGS_HEADER: &str = "NEON_FRONTIER_SETTINGS_V1";
+const SETTINGS_SCHEMA: &str = "schema = 1";
 const DEFAULT_WORLD_TIME: f32 = 0.32;
-/// Язык хранится отдельным файлом рядом с сохранением, чтобы существующий
-/// формат `NEON_FRONTIER_SAVE_V1` не менялся.
-pub fn encode_language(language: crate::i18n::Language) -> String {
-    format!("{}\n", language.code())
+
+/// Все настройки хранятся в одном независимом от мирового сейва файле.
+/// Это позволяет сохранить выбор языка ещё до первого запуска игры.
+pub fn encode_settings(settings: &crate::ui::GameSettings) -> String {
+    let mut text = String::from("NEON_FRONTIER_SETTINGS_V1\nschema = 1\n");
+    text.push_str(&format!("quality = {}\n", settings.quality.code()));
+    text.push_str(&format!("bloom = {}\n", settings.bloom as u8));
+    text.push_str(&format!("sensitivity = {:.9}\n", settings.sensitivity));
+    text.push_str(&format!("time_of_day = {}\n", settings.time_of_day.code()));
+    text.push_str(&format!("shift_lock = {}\n", settings.shift_lock as u8));
+    text.push_str(&format!("sound = {}\n", settings.sound as u8));
+    text.push_str(&format!(
+        "invert_mouse_y = {}\n",
+        settings.invert_mouse_y as u8
+    ));
+    text.push_str(&format!("language = {}\n", settings.language.code()));
+    text
 }
 
-pub fn decode_language(text: &str) -> Option<crate::i18n::Language> {
-    crate::i18n::Language::from_code(text)
+fn settings_flag(value: &str) -> Option<bool> {
+    match value {
+        "0" => Some(false),
+        "1" => Some(true),
+        _ => None,
+    }
 }
 
-pub fn save_language_at(path: &str, language: crate::i18n::Language) -> io::Result<()> {
-    std::fs::write(path, encode_language(language))
+/// Читает только текущую схему настроек V1. Старые файлы и отдельный
+/// языковый файл намеренно не мигрируются и не читаются.
+pub fn decode_settings(text: &str) -> Option<crate::ui::GameSettings> {
+    use crate::ui::{GameSettings, Quality, SENSITIVITY_LEVELS, TimeOfDay};
+    use std::collections::HashMap;
+
+    let mut lines = text.lines();
+    if lines.next()? != SETTINGS_HEADER || lines.next()? != SETTINGS_SCHEMA {
+        return None;
+    }
+    let mut fields = HashMap::new();
+    for line in lines {
+        let (key, value) = line.split_once('=')?;
+        if fields.insert(key.trim(), value.trim()).is_some() {
+            return None;
+        }
+    }
+    if fields.len() != 8 {
+        return None;
+    }
+    let value = |key: &str| fields.get(key).copied();
+    let sensitivity = value("sensitivity")?.parse::<f32>().ok()?;
+    if !SENSITIVITY_LEVELS.contains(&sensitivity) {
+        return None;
+    }
+    Some(GameSettings {
+        quality: Quality::from_code(value("quality")?)?,
+        bloom: settings_flag(value("bloom")?)?,
+        sensitivity,
+        time_of_day: TimeOfDay::from_code(value("time_of_day")?)?,
+        shift_lock: settings_flag(value("shift_lock")?)?,
+        sound: settings_flag(value("sound")?)?,
+        invert_mouse_y: settings_flag(value("invert_mouse_y")?)?,
+        language: crate::i18n::Language::from_code(value("language")?)?,
+    })
 }
 
-pub fn load_language_at(path: &str) -> Option<crate::i18n::Language> {
+pub fn save_settings_at(
+    path: impl AsRef<std::path::Path>,
+    settings: &crate::ui::GameSettings,
+) -> io::Result<()> {
+    std::fs::write(path, encode_settings(settings))
+}
+
+pub fn load_settings_at(path: impl AsRef<std::path::Path>) -> Option<crate::ui::GameSettings> {
     std::fs::read_to_string(path)
         .ok()
-        .and_then(|text| decode_language(&text))
+        .and_then(|text| decode_settings(&text))
 }
 
-pub fn save_language(language: crate::i18n::Language) -> io::Result<()> {
-    save_language_at(LANGUAGE_FILE_NAME, language)
+pub fn save_settings(settings: &crate::ui::GameSettings) -> io::Result<()> {
+    save_settings_at(SETTINGS_FILE_NAME, settings)
 }
 
-pub fn load_language() -> Option<crate::i18n::Language> {
-    load_language_at(LANGUAGE_FILE_NAME)
+pub fn load_settings() -> Option<crate::ui::GameSettings> {
+    load_settings_at(SETTINGS_FILE_NAME)
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -55,8 +114,6 @@ pub struct Snapshot {
     pub stage: usize,
     pub credits: u32,
     pub driving: bool,
-    pub bloom: bool,
-    pub invert_mouse_y: bool,
     pub car_health: f32,
     pub mag: u32,
     pub world_time: f32,
@@ -89,9 +146,9 @@ fn record_with_two_flags(values: &[f32], first: bool, second: bool) -> String {
 }
 
 pub fn encode_snapshot(snapshot: &Snapshot) -> String {
-    // Схема 2: именованные строки состояния. Старые файлы без метки схемы
-    // намеренно отвергаются — их прогресс несовместим с новой структурой.
-    let mut text = String::from("NEON_FRONTIER_SAVE_V1\nschema = 3\n");
+    // Мировой формат сброшен на схему 1. Настройки живут отдельно,
+    // поэтому в сейве нет дублирующих bloom/invert_mouse_y полей.
+    let mut text = String::from("NEON_FRONTIER_SAVE_V1\nschema = 1\n");
     text.push_str(&format!(
         "player = {} {} {}\n",
         snapshot.player.x, snapshot.player.y, snapshot.player.z
@@ -109,12 +166,8 @@ pub fn encode_snapshot(snapshot: &Snapshot) -> String {
         snapshot.player_facing_yaw, snapshot.player_vertical_speed, snapshot.punch_cooldown
     ));
     text.push_str(&format!(
-        "flags = {} {} {} {} {}\n",
-        snapshot.player_moving as u8,
-        snapshot.player_running as u8,
-        snapshot.driving as u8,
-        snapshot.bloom as u8,
-        snapshot.invert_mouse_y as u8
+        "flags = {} {} {}\n",
+        snapshot.player_moving as u8, snapshot.player_running as u8, snapshot.driving as u8
     ));
     text.push_str(&format!("grounded = {}\n", snapshot.player_grounded as u8));
     text.push_str(&format!(
@@ -410,7 +463,6 @@ fn decode_world(lines: &mut std::str::Lines<'_>) -> Option<WorldSnapshot> {
         officers,
     };
     let sample = Snapshot {
-        invert_mouse_y: true,
         player: Vec3::new(0.0, PLAYER_GROUND_Y, 0.0),
         car: Vec3::new(0.0, 0.65, 0.0),
         yaw: 0.0,
@@ -429,7 +481,6 @@ fn decode_world(lines: &mut std::str::Lines<'_>) -> Option<WorldSnapshot> {
         stage: 0,
         credits: 0,
         driving: false,
-        bloom: true,
         car_health: 100.0,
         mag: 12,
         world_time: DEFAULT_WORLD_TIME,
@@ -447,9 +498,8 @@ pub fn decode_snapshot(text: &str) -> Option<Snapshot> {
     if lines.next()? != "NEON_FRONTIER_SAVE_V1" {
         return None;
     }
-    // Схема данных 2: файлы старых версий без метки отвергаются намертво,
-    // чтобы чужой прогресс не ломал новую игру.
-    if lines.next()? != "schema = 3" {
+    // Только сброшенная схема 1: старые форматы мира не поддерживаются.
+    if lines.next()? != "schema = 1" {
         return None;
     }
     let mut fields: Vec<(&str, Vec<f32>)> = Vec::with_capacity(9);
@@ -477,7 +527,7 @@ pub fn decode_snapshot(text: &str) -> Option<Snapshot> {
         || car.len() != 3
         || motion.len() != 4
         || pose.len() != 3
-        || (flags.len() != 4 && flags.len() != 5)
+        || flags.len() != 3
         || grounded.len() != 1
         || camera.len() != 3
         || progress.len() != 3
@@ -514,8 +564,6 @@ pub fn decode_snapshot(text: &str) -> Option<Snapshot> {
         player_moving: flags[0] > 0.5,
         player_running: flags[1] > 0.5,
         driving: flags[2] > 0.5,
-        bloom: flags[3] > 0.5,
-        invert_mouse_y: flags.get(4).map_or(1.0, |value| *value) > 0.5,
         player_grounded: grounded[0] > 0.5,
         camera_yaw: camera[0],
         camera_orbit: camera[1],
@@ -579,8 +627,6 @@ mod tests {
             stage: 2,
             credits: 200,
             driving: true,
-            bloom: false,
-            invert_mouse_y: false,
             car_health: 100.0,
             mag: 12,
             world_time: 0.73,
@@ -622,15 +668,15 @@ mod tests {
         }
     }
 
-    /// Заголовок схемы 2: метка формата, версия и девять именованных строк.
+    /// Заголовок сброшенной схемы 1: метка формата, версия и именованные строки.
     const SCHEMA_HEADER: &str = concat!(
         "NEON_FRONTIER_SAVE_V1\n",
-        "schema = 3\n",
+        "schema = 1\n",
         "player = 0 0.9 0\n",
         "car = 0 0.65 6\n",
         "motion = 0 0 0 0\n",
         "pose = 0 0 0\n",
-        "flags = 0 0 0 1\n",
+        "flags = 0 0 0\n",
         "grounded = 1\n",
         "camera = 0 0 0.38\n",
         "progress = 0 0 0.32\n",
@@ -704,28 +750,62 @@ mod tests {
     }
 
     #[test]
-    fn language_file_round_trips_ru_and_fa() {
+    fn settings_round_trip_every_field() {
         use crate::i18n::Language;
-        for language in [Language::Russian, Language::Persian] {
-            let encoded = encode_language(language);
-            assert_eq!(decode_language(&encoded), Some(language));
-        }
-        assert_eq!(decode_language(" garbage "), None);
-        assert_eq!(decode_language(""), None);
+        use crate::ui::{GameSettings, Quality, TimeOfDay};
+
+        let settings = GameSettings {
+            quality: Quality::Performance,
+            bloom: false,
+            sensitivity: 1.5,
+            time_of_day: TimeOfDay::Night,
+            shift_lock: true,
+            sound: false,
+            invert_mouse_y: false,
+            language: Language::Persian,
+        };
+        let encoded = encode_settings(&settings);
+        assert!(encoded.starts_with("NEON_FRONTIER_SETTINGS_V1\nschema = 1\n"));
+        assert_eq!(decode_settings(&encoded), Some(settings));
     }
 
     #[test]
-    fn language_file_round_trips_on_disk_separately_from_the_save() {
-        use crate::i18n::Language;
-        let path = std::env::temp_dir().join("neon_frontier_language_test.txt");
+    fn settings_file_round_trips_on_disk_separately_from_the_save() {
+        use crate::ui::GameSettings;
+
+        let path = std::env::temp_dir().join(format!(
+            "neon_frontier_settings_test_{}.txt",
+            std::process::id()
+        ));
         let path = path.to_str().expect("temp path is utf-8");
-        save_language_at(path, Language::Persian).expect("language saves");
-        assert_eq!(load_language_at(path), Some(Language::Persian));
-        save_language_at(path, Language::Russian).expect("language overwrites");
-        assert_eq!(load_language_at(path), Some(Language::Russian));
+        let settings = GameSettings {
+            language: crate::i18n::Language::Russian,
+            ..GameSettings::default()
+        };
+        save_settings_at(path, &settings).expect("settings save");
+        assert_eq!(load_settings_at(path), Some(settings));
         let _ = std::fs::remove_file(path);
-        assert_eq!(load_language_at(path), None);
-        assert_ne!(LANGUAGE_FILE_NAME, SAVE_FILE_NAME);
+        assert_eq!(load_settings_at(path), None);
+        assert_ne!(SETTINGS_FILE_NAME, SAVE_FILE_NAME);
+    }
+
+    #[test]
+    fn settings_decoder_rejects_old_or_incomplete_data() {
+        use crate::ui::GameSettings;
+
+        let encoded = encode_settings(&GameSettings::default());
+        assert_eq!(decode_settings(""), None);
+        // Старый файл автообновления не мигрируем в новый формат.
+        assert_eq!(decode_settings("auto_update = off\n"), None);
+        assert_eq!(
+            decode_settings(&encoded.replace("schema = 1", "schema = 2")),
+            None
+        );
+        assert_eq!(decode_settings(&encoded.replace("sound = 1\n", "")), None);
+        assert_eq!(
+            decode_settings(&encoded.replace("bloom = 1", "bloom = yes")),
+            None
+        );
     }
 
     #[test]
@@ -810,6 +890,9 @@ mod tests {
         assert_eq!(decode_snapshot(old_file), None);
         assert_eq!(decode_snapshot(""), None);
         assert_eq!(decode_snapshot("NEON_FRONTIER_SAVE_V1\nschema = 2\n"), None);
+        assert_eq!(decode_snapshot("NEON_FRONTIER_SAVE_V1\nschema = 3\n"), None);
+        let old_flags = empty_world_text().replace("flags = 0 0 0\n", "flags = 0 0 0 1 1\n");
+        assert_eq!(decode_snapshot(&old_flags), None);
     }
 
     #[test]

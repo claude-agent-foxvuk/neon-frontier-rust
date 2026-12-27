@@ -309,9 +309,11 @@ pub fn activate_action(action: MenuAction) -> MenuCommand {
     }
 }
 
-/// Первый запуск без файла языка открывает экран выбора языка.
-pub fn initial_menu_screen(saved_language: Option<Language>) -> MenuScreen {
-    if saved_language.is_some() {
+/// Первый запуск без файла настроек открывает экран выбора языка.
+/// Настройки читаются до создания игрового мира, поэтому язык не нужен
+/// в отдельном файле.
+pub fn initial_menu_screen(saved_settings: Option<GameSettings>) -> MenuScreen {
+    if saved_settings.is_some() {
         MenuScreen::Main
     } else {
         MenuScreen::Language
@@ -348,6 +350,21 @@ pub enum Quality {
 }
 
 impl Quality {
+    pub fn code(self) -> &'static str {
+        match self {
+            Quality::Quality => "quality",
+            Quality::Performance => "performance",
+        }
+    }
+
+    pub fn from_code(code: &str) -> Option<Self> {
+        match code.trim().to_ascii_lowercase().as_str() {
+            "quality" => Some(Quality::Quality),
+            "performance" => Some(Quality::Performance),
+            _ => None,
+        }
+    }
+
     pub fn label(self, lang: Language) -> &'static str {
         match self {
             Quality::Quality => t(lang, Message::ValueQuality),
@@ -387,6 +404,25 @@ pub enum TimeOfDay {
 }
 
 impl TimeOfDay {
+    pub fn code(self) -> &'static str {
+        match self {
+            TimeOfDay::Dawn => "dawn",
+            TimeOfDay::Day => "day",
+            TimeOfDay::Evening => "evening",
+            TimeOfDay::Night => "night",
+        }
+    }
+
+    pub fn from_code(code: &str) -> Option<Self> {
+        match code.trim().to_ascii_lowercase().as_str() {
+            "dawn" => Some(TimeOfDay::Dawn),
+            "day" => Some(TimeOfDay::Day),
+            "evening" => Some(TimeOfDay::Evening),
+            "night" => Some(TimeOfDay::Night),
+            _ => None,
+        }
+    }
+
     pub const ALL: [TimeOfDay; 4] = [
         TimeOfDay::Dawn,
         TimeOfDay::Day,
@@ -1219,6 +1255,18 @@ mod tests {
     }
 
     #[test]
+    fn settings_enum_codes_round_trip() {
+        for quality in [Quality::Quality, Quality::Performance] {
+            assert_eq!(Quality::from_code(quality.code()), Some(quality));
+        }
+        for time_of_day in TimeOfDay::ALL {
+            assert_eq!(TimeOfDay::from_code(time_of_day.code()), Some(time_of_day));
+        }
+        assert_eq!(Quality::from_code("unknown"), None);
+        assert_eq!(TimeOfDay::from_code("unknown"), None);
+    }
+
+    #[test]
     fn sensitivity_steps_through_the_fixed_levels() {
         let mut settings = GameSettings::default();
         assert_eq!(settings.sensitivity, 1.0);
@@ -1514,7 +1562,10 @@ mod tests {
     fn first_launch_asks_for_language_and_later_launches_go_straight_to_menu() {
         assert_eq!(initial_menu_screen(None), MenuScreen::Language);
         assert_eq!(
-            initial_menu_screen(Some(Language::Persian)),
+            initial_menu_screen(Some(GameSettings {
+                language: Language::Persian,
+                ..GameSettings::default()
+            })),
             MenuScreen::Main
         );
     }

@@ -28,6 +28,10 @@ pub(super) fn toggle_graphics_profile(
             crate::i18n::t(lang, crate::i18n::Message::NoticeGraphicsPerformance).to_string()
         };
         game.notice_timer = 3.0;
+        if game.persist_settings().is_err() {
+            game.notice = crate::i18n::t(lang, crate::i18n::Message::NoticeSaveFailed).to_string();
+            game.notice_timer = 3.0;
+        }
     }
 
     let quality = game.settings.quality;
@@ -63,6 +67,11 @@ mod tests {
 
     #[test]
     fn f2_switches_shadow_and_atmosphere_settings_in_both_directions() {
+        let settings_path = std::env::temp_dir().join(format!(
+            "neon_frontier_graphics_settings_test_{}.txt",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_file(&settings_path);
         for initial in [Quality::Quality, Quality::Performance] {
             let mut world = World::new();
             let mut keys = ButtonInput::<KeyCode>::default();
@@ -72,7 +81,10 @@ mod tests {
                 applied: Some(initial),
             });
 
-            let mut game = crate::Game::default();
+            let mut game = crate::Game {
+                settings_path: settings_path.clone(),
+                ..Default::default()
+            };
             game.settings.quality = initial;
             game.bloom = true;
             world.insert_resource(game);
@@ -112,7 +124,12 @@ mod tests {
                 expected.atmosphere_enabled()
             );
             assert_eq!(world.resource::<crate::Game>().notice_timer, 3.0);
+            assert_eq!(
+                crate::save::load_settings_at(&settings_path),
+                Some(world.resource::<crate::Game>().settings)
+            );
         }
+        let _ = std::fs::remove_file(settings_path);
     }
 
     #[test]
