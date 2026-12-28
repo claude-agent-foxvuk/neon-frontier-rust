@@ -6,7 +6,10 @@ use bevy::prelude::*;
 
 /// Ниже этой скорости даже резкая остановка не считается аварийным ударом.
 pub const MIN_DAMAGE_SPEED: f32 = 10.0;
-const MIN_DAMAGE_IMPACT: f32 = 10.0;
+const MIN_DAMAGE_IMPACT: f32 = 14.0;
+/// Один контакт не может снимать больше трети прочности: даже очень
+/// резкий удар не превращает полную машину в wreck за один кадр.
+const MAX_IMPACT_DAMAGE: f32 = 35.0;
 
 /// Урон только от достаточно сильного столкновения. `moved` — фактическое
 /// смещение после slide, `intended` — запланированный шаг; по их отношению
@@ -33,10 +36,10 @@ pub fn impact_damage(speed: f32, moved: Vec2, intended: Vec2) -> f32 {
     let head_on = ((1.0 - alignment) * 0.5).clamp(0.0, 1.0);
     let blocked = 1.0 - progress;
     let impact = speed * blocked * (0.25 + 0.75 * head_on);
-    if impact <= MIN_DAMAGE_IMPACT {
+    if !impact.is_finite() || impact <= MIN_DAMAGE_IMPACT {
         0.0
     } else {
-        (impact - MIN_DAMAGE_IMPACT) * 2.0
+        ((impact - MIN_DAMAGE_IMPACT) * 1.5).min(MAX_IMPACT_DAMAGE)
     }
 }
 
@@ -208,6 +211,15 @@ mod tests {
         assert_eq!(impact_damage(30.0, Vec2::new(0.5, 0.0), Vec2::Y), 0.0);
         assert_eq!(impact_damage(f32::NAN, Vec2::ZERO, Vec2::Y), 0.0);
         assert_eq!(impact_damage(20.0, Vec2::ZERO, Vec2::ZERO), 0.0);
+    }
+
+    #[test]
+    fn minor_impacts_cannot_destroy_a_full_health_car_in_one_hit() {
+        assert_eq!(impact_damage(12.0, Vec2::ZERO, Vec2::Y), 0.0);
+        let moderate = impact_damage(20.0, Vec2::ZERO, Vec2::Y);
+        assert!(moderate > 0.0 && moderate < 10.0);
+        assert!(100.0 - moderate > 0.0);
+        assert!(impact_damage(1_000.0, Vec2::ZERO, Vec2::Y) <= MAX_IMPACT_DAMAGE);
     }
 
     #[test]

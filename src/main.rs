@@ -53,6 +53,24 @@ const ROAD_Z_SPAN: f32 = ROAD_NORTH_LIMIT + CITY_GROUND_SIZE * 0.5;
 const PLAYER_HEADLIGHT_LOCAL_Z: f32 = -2.02;
 const PLAYER_TAILLIGHT_LOCAL_Z: f32 = 2.02;
 const ROAD_SPACING: f32 = 48.0;
+const ROAD_ASPHALT_HALF_WIDTH: f32 = 5.5;
+const ROAD_HEIGHT: f32 = 0.04;
+// Пересекающиеся поверхности получают разные высоты. Это не маскировка
+// z-fighting через polygon offset: у пересекающегося асфальта, разметки,
+// тротуаров, бордюров и переходов нет копланарных видимых граней.
+const ROAD_NS_Y: f32 = 0.01;
+const ROAD_EW_Y: f32 = 0.04;
+const LANE_HEIGHT: f32 = 0.02;
+const LANE_NS_Y: f32 = 0.045;
+const LANE_EW_Y: f32 = 0.08;
+const SIDEWALK_HEIGHT: f32 = 0.12;
+const SIDEWALK_NS_Y: f32 = 0.045;
+const SIDEWALK_EW_Y: f32 = 0.025;
+const CURB_HEIGHT: f32 = 0.12;
+const CURB_NS_Y: f32 = 0.08;
+const CURB_EW_Y: f32 = 0.065;
+const CROSSWALK_HEIGHT: f32 = 0.01;
+const CROSSWALK_Y: f32 = 0.16;
 const BUILDING_HALF: f32 = 14.0;
 const MOUSE_SENSITIVITY: f32 = 0.0035;
 const PLAYER_GROUND_Y: f32 = 0.9;
@@ -63,6 +81,17 @@ const PLAYER_RUN_SPEED: f32 = 9.2;
 const PUNCH_COOLDOWN: f32 = 0.45;
 const MISSION_MARKER_PULSE: f32 = 0.12;
 const PLAYER_BODY_RADIUS: f32 = 0.45;
+
+/// На перекрёстке две разметки не должны перекрывать друг друга:
+/// пропускаем dash целиком, а не ставим два куба в одну точку.
+fn dash_is_at_intersection(d: f32) -> bool {
+    if !d.is_finite() {
+        return true;
+    }
+    let nearest_road = (d / ROAD_SPACING).round() * ROAD_SPACING;
+    (d - nearest_road).abs() <= ROAD_ASPHALT_HALF_WIDTH + 2.5
+}
+
 const WALK_LIMB_SWING: f32 = 0.55;
 const RUN_LIMB_SWING: f32 = 0.95;
 const DAY_LENGTH_SECONDS: f32 = 240.0;
@@ -74,6 +103,10 @@ const CAMERA_PITCH_MIN: f32 = -0.65;
 const CAMERA_PITCH_MAX: f32 = 0.95;
 const CAMERA_GROUND_CLEARANCE: f32 = 0.65;
 const CAMERA_LOOK_UP_LIFT: f32 = 3.0;
+// Тряска — только небольшой визуальный шейк поверх стабильного rig.
+// Позиция камеры при этом не накапливает смещение между кадрами.
+const CAMERA_SHAKE_POSITION: f32 = 0.035;
+const CAMERA_SHAKE_ROTATION: f32 = 0.008;
 /// Короткая пауза после взрыва: камера остаётся у места разрушения,
 /// пока видны вспышка и обломки, и только потом героя возвращают на спавн.
 const EXPLOSION_RESPAWN_DELAY: f32 = 1.25;
@@ -177,6 +210,16 @@ struct Debris {
 #[derive(Component)]
 struct ExplosionFlash {
     timer: f32,
+    duration: f32,
+    max_scale: f32,
+}
+
+impl ExplosionFlash {
+    fn scale(&self) -> f32 {
+        let duration = self.duration.max(0.001);
+        let progress = (1.0 - self.timer / duration).clamp(0.0, 1.0);
+        1.0 + progress * (self.max_scale.max(1.0) - 1.0)
+    }
 }
 
 #[derive(Resource)]
@@ -266,6 +309,10 @@ struct Game {
     /// Точка последнего взрыва и остаток ударной волны (сек).
     explosion_at: Vec3,
     explosion_wave: f32,
+    /// Отдельное событие искр столкновения. Camera shake к нему не привязан:
+    /// удар кулаком или выстрел не может создать взрыв у машины.
+    impact_fx: bool,
+    impact_at: Vec3,
     /// Остаток паузы перед респавном после взрыва; 0 — респавн не отложен.
     respawn_delay: f32,
     weapon: ui::Weapon,
@@ -324,6 +371,8 @@ impl Default for Game {
             explosion_t: 0.0,
             explosion_at: Vec3::ZERO,
             explosion_wave: 0.0,
+            impact_fx: false,
+            impact_at: Vec3::ZERO,
             respawn_delay: 0.0,
             weapon: ui::Weapon::Fists,
             mag: ui::WEAPON_MAG_SIZE,
@@ -409,6 +458,74 @@ fn camera_fov(speed: f32) -> f32 {
 struct CameraRig {
     position: Vec3,
     look_target: Vec3,
+}
+
+/// Стабильное состояние камеры без визуального шейка. Отдельный render
+/// transform не даёт смещению тряски накапливаться в позиции следования.
+#[derive(Clone, Copy)]
+struct CameraMotion {
+    position: Vec3,
+    rotation: Quat,
+}
+
+#[derive(Default)]
+struct CameraMotionState {
+    by_entity: std::collections::HashMap<Entity, CameraMotion>,
+}
+
+fn camera_shake_offset(strength: f32, elapsed: f32) -> Vec3 {
+    let strength = if strength.is_finite() {
+        strength.clamp(0.0, 1.0)
+    } else {
+        0.0
+    };
+    if strength == 0.0 {
+        return Vec3::ZERO;
+    }
+    Vec3::new(
+        (elapsed * 31.0).sin() * CAMERA_SHAKE_POSITION * strength,
+        0.0,
+        (elapsed * 37.0).cos() * CAMERA_SHAKE_POSITION * strength,
+    )
+}
+
+fn camera_shake_rotation(strength: f32, elapsed: f32) -> Quat {
+    let strength = if strength.is_finite() {
+        strength.clamp(0.0, 1.0)
+    } else {
+        0.0
+    };
+    if strength == 0.0 {
+        return Quat::IDENTITY;
+    }
+    Quat::from_euler(
+        EulerRot::XYZ,
+        (elapsed * 29.0).sin() * CAMERA_SHAKE_ROTATION * strength,
+        (elapsed * 23.0).cos() * CAMERA_SHAKE_ROTATION * 0.75 * strength,
+        (elapsed * 31.0).sin() * CAMERA_SHAKE_ROTATION * 0.5 * strength,
+    )
+}
+
+impl CameraMotion {
+    fn step(self, desired: CameraRig, blend: f32, shake: f32, elapsed: f32) -> (Self, Vec3, Quat) {
+        let blend = if blend.is_finite() {
+            blend.clamp(0.0, 1.0)
+        } else {
+            0.0
+        };
+        let position = self.position.lerp(desired.position, blend);
+        let desired_rotation = Transform::from_translation(position)
+            .looking_at(desired.look_target, Vec3::Y)
+            .rotation;
+        let rotation = self.rotation.slerp(desired_rotation, blend);
+        let render_position = position + camera_shake_offset(shake, elapsed);
+        let render_rotation = rotation * camera_shake_rotation(shake, elapsed);
+        (
+            Self { position, rotation },
+            render_position,
+            render_rotation,
+        )
+    }
 }
 
 /// GTA-like third-person orbit: pitch moves the boom around a stable pivot.
@@ -929,65 +1046,77 @@ fn setup(
         commands.spawn((
             Mesh3d(cube.clone()),
             MeshMaterial3d(asphalt.clone()),
-            Transform::from_xyz(c, 0.01, ROAD_Z_CENTER).with_scale(Vec3::new(
+            Transform::from_xyz(c, ROAD_NS_Y, ROAD_Z_CENTER).with_scale(Vec3::new(
                 11.0,
-                0.04,
+                ROAD_HEIGHT,
                 ROAD_Z_SPAN,
             )),
         ));
         commands.spawn((
             Mesh3d(cube.clone()),
             MeshMaterial3d(asphalt.clone()),
-            Transform::from_xyz(0.0, 0.02, c).with_scale(Vec3::new(CITY_GROUND_SIZE, 0.04, 11.0)),
+            Transform::from_xyz(0.0, ROAD_EW_Y, c).with_scale(Vec3::new(
+                CITY_GROUND_SIZE,
+                ROAD_HEIGHT,
+                11.0,
+            )),
         ));
         // Разметка — только на магистральных улицах, чтобы город оставался лёгким.
         if n % 4 == 0 {
             for dash in -33..=33 {
                 let d = dash as f32 * 12.0;
-                if d > ROAD_NORTH_LIMIT {
+                if d > ROAD_NORTH_LIMIT || dash_is_at_intersection(d) {
                     continue;
                 }
                 commands.spawn((
                     Mesh3d(cube.clone()),
                     MeshMaterial3d(stripe.clone()),
-                    Transform::from_xyz(c, 0.05, d).with_scale(Vec3::new(0.18, 0.03, 5.0)),
+                    Transform::from_xyz(c, LANE_NS_Y, d).with_scale(Vec3::new(
+                        0.18,
+                        LANE_HEIGHT,
+                        5.0,
+                    )),
                 ));
                 commands.spawn((
                     Mesh3d(cube.clone()),
                     MeshMaterial3d(stripe.clone()),
-                    Transform::from_xyz(d, 0.06, c).with_scale(Vec3::new(5.0, 0.03, 0.18)),
+                    Transform::from_xyz(d, LANE_EW_Y, c).with_scale(Vec3::new(
+                        5.0,
+                        LANE_HEIGHT,
+                        0.18,
+                    )),
                 ));
             }
         }
     }
 
-    let sidewalk_mesh = meshes.add(Cuboid::new(ROAD_Z_SPAN, 0.12, 1.8));
-    let side_curb_mesh = meshes.add(Cuboid::new(ROAD_Z_SPAN, 0.18, 0.18));
-    let crosswalk_x_mesh = meshes.add(Cuboid::new(0.42, 0.035, 6.2));
-    let crosswalk_z_mesh = meshes.add(Cuboid::new(6.2, 0.035, 0.42));
+    let sidewalk_mesh = meshes.add(Cuboid::new(ROAD_Z_SPAN, SIDEWALK_HEIGHT, 1.8));
+    let side_curb_mesh = meshes.add(Cuboid::new(ROAD_Z_SPAN, CURB_HEIGHT, 0.18));
+    let crosswalk_x_mesh = meshes.add(Cuboid::new(0.42, CROSSWALK_HEIGHT, 6.2));
+    let crosswalk_z_mesh = meshes.add(Cuboid::new(6.2, CROSSWALK_HEIGHT, 0.42));
     for road in -8..=8 {
         let c = road as f32 * ROAD_SPACING;
         for side in [-1.0, 1.0] {
             commands.spawn((
                 Mesh3d(sidewalk_mesh.clone()),
                 MeshMaterial3d(sidewalk.clone()),
-                Transform::from_xyz(c + side * 7.2, 0.045, 0.0),
+                Transform::from_xyz(c + side * 7.2, SIDEWALK_NS_Y, 0.0),
             ));
             commands.spawn((
                 Mesh3d(sidewalk_mesh.clone()),
                 MeshMaterial3d(sidewalk.clone()),
-                Transform::from_xyz(0.0, 0.045, c + side * 7.2)
+                Transform::from_xyz(0.0, SIDEWALK_EW_Y, c + side * 7.2)
                     .with_rotation(Quat::from_rotation_y(std::f32::consts::FRAC_PI_2)),
             ));
             commands.spawn((
                 Mesh3d(side_curb_mesh.clone()),
                 MeshMaterial3d(curb.clone()),
-                Transform::from_xyz(c + side * 5.9, 0.08, 0.0),
+                Transform::from_xyz(c + side * 5.9, CURB_NS_Y, 0.0),
             ));
             commands.spawn((
                 Mesh3d(side_curb_mesh.clone()),
                 MeshMaterial3d(curb.clone()),
-                Transform::from_xyz(0.0, 0.08, c + side * 5.9)
+                Transform::from_xyz(0.0, CURB_EW_Y, c + side * 5.9)
                     .with_rotation(Quat::from_rotation_y(std::f32::consts::FRAC_PI_2)),
             ));
         }
@@ -1001,7 +1130,7 @@ fn setup(
                         MeshMaterial3d(crosswalk.clone()),
                         Transform::from_xyz(
                             intersection_x + offset,
-                            0.105,
+                            CROSSWALK_Y,
                             intersection_z + side * 8.0,
                         ),
                     ));
@@ -1010,7 +1139,7 @@ fn setup(
                         MeshMaterial3d(crosswalk.clone()),
                         Transform::from_xyz(
                             intersection_x + side * 8.0,
-                            0.105,
+                            CROSSWALK_Y,
                             intersection_z + offset,
                         ),
                     ));
@@ -1697,6 +1826,7 @@ fn load_game(
     game.driving = snapshot.driving;
     game.paused = false;
     game.respawn_delay = 0.0;
+    game.impact_fx = false;
     game.bloom = game.settings.bloom;
     game.world_time = snapshot.world_time;
     game.camera_yaw = snapshot.camera_yaw;
@@ -1890,7 +2020,7 @@ fn controls(
             ui::Weapon::Fists => {
                 game.punch_cooldown = PUNCH_COOLDOWN;
                 game.fire_cooldown = ui::Weapon::Fists.fire_cooldown();
-                game.shake = 0.9;
+                game.shake = 0.18;
                 audio_cues.punch = true;
                 probe.punch = true;
             }
@@ -1898,7 +2028,7 @@ fn controls(
                 if game.reload <= 0.0 && game.mag > 0 {
                     game.mag -= 1;
                     game.fire_cooldown = ui::Weapon::Pistol.fire_cooldown();
-                    game.shake = 0.55;
+                    game.shake = 0.24;
                     audio_cues.shot = true;
                     probe.shoot = true;
                     if game.mag == 0 {
@@ -1913,7 +2043,7 @@ fn controls(
                 if game.reload <= 0.0 && game.mag > 0 {
                     game.mag -= 1;
                     game.fire_cooldown = ui::Weapon::Rifle.fire_cooldown();
-                    game.shake = 0.38;
+                    game.shake = 0.18;
                     audio_cues.shot_rifle = true;
                     probe.shoot = true;
                     if game.mag == 0 {
@@ -2030,7 +2160,11 @@ fn controls(
         let mut exploded = false;
         if hard_impact || damage > 0.0 {
             audio_cues.impact = true;
-            game.shake = (game.shake + 0.35).min(1.3);
+            game.shake = (game.shake + 0.20).min(0.8);
+            // Искры запрашиваются только реальным контактом машины:
+            // тряска от кулаков, оружия и миссий этот FX не инициирует.
+            game.impact_fx = true;
+            game.impact_at = game.car;
             if damage > 0.0 && game.car_health <= 0.0 {
                 // Полноценный взрыв: вспышка и дым, звук, ударная волна,
                 // гибель игрока внутри и новая машина в городе.
@@ -2399,6 +2533,7 @@ fn update_world(
         ),
     >,
     mut commands: Commands,
+    mut camera_motion: Local<CameraMotionState>,
 ) {
     let elapsed_secs = time.elapsed_secs();
     let dt = time.delta_secs().min(0.05);
@@ -2502,25 +2637,24 @@ fn update_world(
         1.15
     };
     let rig = camera_rig(target, camera_yaw, pitch, radius, look_height);
-    let desired = rig.position;
-    let look_target = rig.look_target;
     for (entity, mut camera, mut projection, bloom) in &mut cameras {
         let blend = (real.delta_secs() * 4.0).clamp(0.0, 1.0);
-        camera.translation = camera.translation.lerp(desired, blend);
-        if game.shake > 0.0 {
-            let shake = game.shake * 0.34;
-            camera.translation += Vec3::new(
-                (real.elapsed_secs() * 47.0).sin() * shake,
-                (real.elapsed_secs() * 39.0).sin() * shake * 0.7,
-                (real.elapsed_secs() * 53.0).sin() * shake,
-            );
-        }
-        // Плавный поворот не даёт камере дёрнуться при пересечении
-        // ground clearance; pivot остаётся в кадре на обоих пределах pitch.
-        let desired_rotation = Transform::from_translation(camera.translation)
-            .looking_at(look_target, Vec3::Y)
-            .rotation;
-        camera.rotation = camera.rotation.slerp(desired_rotation, blend);
+        let previous = camera_motion
+            .by_entity
+            .get(&entity)
+            .copied()
+            .unwrap_or(CameraMotion {
+                position: camera.translation,
+                rotation: camera.rotation,
+            });
+        // Сглаживаем stable position/rotation, а шейк добавляем только
+        // к render transform. Иначе каждый кадр добавляет смещение к
+        // уже смещённой позиции и looking_at начинает крутиться.
+        let (stable, render_position, render_rotation) =
+            previous.step(rig, blend, game.shake, real.elapsed_secs());
+        camera.translation = render_position;
+        camera.rotation = render_rotation;
+        camera_motion.by_entity.insert(entity, stable);
         if let Projection::Perspective(perspective) = projection.as_mut() {
             let target_fov = if menu_view {
                 0.82
@@ -2655,11 +2789,23 @@ fn service_points(
     }
 }
 
+/// Consume collision-only FX request. Тряска камеры сюда не входит:
+/// она также используется кулаками, оружием, трамплинами и миссиями.
+fn take_impact_fx(game: &mut Game) -> Option<Vec3> {
+    if !game.impact_fx {
+        return None;
+    }
+    game.impact_fx = false;
+    let at = game.impact_at;
+    game.impact_at = Vec3::ZERO;
+    at.is_finite().then_some(at)
+}
+
 /// Дым из капота при сильном уроне и вспышка взрыва.
 fn vehicle_effects(
     mut commands: Commands,
     time: Res<Time>,
-    game: ResMut<Game>,
+    mut game: ResMut<Game>,
     effects: Option<Res<EffectsAssets>>,
     mut smoke: Query<
         (&mut Transform, &mut Visibility),
@@ -2684,7 +2830,6 @@ fn vehicle_effects(
         (Without<CarSmoke>, Without<DriftSmoke>, Without<Debris>),
     >,
     mut last_explosion: Local<f32>,
-    mut last_shake: Local<f32>,
     mut debris: Query<
         (Entity, &mut Transform, &mut Debris),
         (
@@ -2695,6 +2840,7 @@ fn vehicle_effects(
     >,
 ) {
     let dt = time.delta_secs().min(0.05);
+    let impact_fx = take_impact_fx(&mut game);
     // Дым заноса: включается на сносе и гаснет в спокойной езде.
     for (mut transform, mut visibility) in &mut drift_smoke {
         let drifting = game.started && game.driving && game.lateral_speed.abs() > 3.0;
@@ -2719,7 +2865,11 @@ fn vehicle_effects(
             MeshMaterial3d(effects.flash_mat.clone()),
             Transform::from_translation(wreck + Vec3::new(0.0, 1.0, 0.0)),
             Visibility::default(),
-            ExplosionFlash { timer: 0.9 },
+            ExplosionFlash {
+                timer: 0.9,
+                duration: 0.9,
+                max_scale: 8.0,
+            },
         ));
         // Разлетающиеся обломки взорванной машины.
         let mut seed = 0x1234_5678_u32;
@@ -2740,23 +2890,24 @@ fn vehicle_effects(
         }
     }
     *last_explosion = game.explosion_t;
-    // Искры удара: короткая вспышка при резком столкновении.
-    if game.shake > *last_shake + 0.25
-        && let Some(effects) = effects.as_ref()
-    {
+    // Искры удара — маленькая короткая вспышка только по impact_fx.
+    // Она не связана с тряской камеры и не создаёт обломки.
+    if let (Some(at), Some(effects)) = (impact_fx, effects.as_ref()) {
         commands.spawn((
             Mesh3d(effects.flash.clone()),
             MeshMaterial3d(effects.flash_mat.clone()),
-            Transform::from_translation(game.car + Vec3::new(0.0, 0.6, 0.0)),
+            Transform::from_translation(at + Vec3::new(0.0, 0.6, 0.0)),
             Visibility::default(),
-            ExplosionFlash { timer: 0.22 },
+            ExplosionFlash {
+                timer: 0.16,
+                duration: 0.16,
+                max_scale: 1.8,
+            },
         ));
     }
-    *last_shake = game.shake;
     for (mut transform, mut flash, mut visibility) in &mut flashes {
         flash.timer = (flash.timer - dt).max(0.0);
-        let t = 1.0 - flash.timer / 0.9;
-        transform.scale = Vec3::splat(1.0 + t * 7.0);
+        transform.scale = Vec3::splat(flash.scale());
         write_visibility_local(&mut visibility, flash.timer > 0.0);
     }
     // Полёт обломков с гравитацией и авто-деспавном.
@@ -2947,6 +3098,99 @@ mod tests {
             camera_rig(Vec3::ZERO, 0.0, -2.0, 11.0, 1.15),
             camera_rig(Vec3::ZERO, 0.0, CAMERA_PITCH_MIN, 11.0, 1.15)
         );
+    }
+
+    #[test]
+    fn road_crossing_layers_are_separated_and_intersection_dashes_are_skipped() {
+        let road_ns_top = ROAD_NS_Y + ROAD_HEIGHT * 0.5;
+        let road_ew_top = ROAD_EW_Y + ROAD_HEIGHT * 0.5;
+        assert!(road_ew_top > road_ns_top + 0.02);
+        assert!(LANE_NS_Y - LANE_HEIGHT * 0.5 > road_ns_top);
+        assert!(LANE_EW_Y - LANE_HEIGHT * 0.5 > road_ew_top);
+        const {
+            assert!(CROSSWALK_Y - CROSSWALK_HEIGHT * 0.5 > CURB_NS_Y + CURB_HEIGHT * 0.5);
+            assert!(CROSSWALK_Y - CROSSWALK_HEIGHT * 0.5 > CURB_EW_Y + CURB_HEIGHT * 0.5);
+        }
+        assert!(dash_is_at_intersection(0.0));
+        assert!(dash_is_at_intersection(48.0));
+        assert!(!dash_is_at_intersection(12.0));
+        assert!(!dash_is_at_intersection(24.0));
+        assert!(dash_is_at_intersection(f32::NAN));
+    }
+
+    #[test]
+    fn camera_shake_is_bounded_and_never_accumulates_in_the_rig() {
+        assert_eq!(camera_shake_offset(0.0, 1.0), Vec3::ZERO);
+        assert_eq!(camera_shake_rotation(0.0, 1.0), Quat::IDENTITY);
+        let desired = camera_rig(Vec3::ZERO, 0.0, 0.38, 11.0, 1.15);
+        let rotation = Transform::from_translation(desired.position)
+            .looking_at(desired.look_target, Vec3::Y)
+            .rotation;
+        let mut motion = CameraMotion {
+            position: desired.position,
+            rotation,
+        };
+        for step in 0..120 {
+            let (next, render_position, render_rotation) =
+                motion.step(desired, 0.2, 0.9, step as f32 * 0.016);
+            assert!(render_position.distance(desired.position) < CAMERA_SHAKE_POSITION * 2.0);
+            let angle = 2.0
+                * render_rotation
+                    .dot(next.rotation)
+                    .abs()
+                    .clamp(0.0, 1.0)
+                    .acos();
+            assert!(angle < 0.03);
+            motion = next;
+        }
+        let (stable, render_position, render_rotation) = motion.step(desired, 0.2, 0.0, 2.0);
+        assert_eq!(render_position, stable.position);
+        let angle = 2.0
+            * render_rotation
+                .dot(stable.rotation)
+                .abs()
+                .clamp(0.0, 1.0)
+                .acos();
+        assert!(angle < 1.0e-5);
+    }
+
+    #[test]
+    fn shake_alone_does_not_request_vehicle_impact_fx() {
+        let mut shake_only = Game {
+            shake: 0.9,
+            ..Default::default()
+        };
+        assert_eq!(take_impact_fx(&mut shake_only), None);
+        let mut collision = Game {
+            impact_fx: true,
+            impact_at: Vec3::new(4.0, 0.65, 8.0),
+            ..Default::default()
+        };
+        let expected = collision.impact_at;
+        assert_eq!(take_impact_fx(&mut collision), Some(expected));
+        assert!(!collision.impact_fx);
+        assert_eq!(collision.impact_at, Vec3::ZERO);
+    }
+
+    #[test]
+    fn impact_spark_is_smaller_than_the_real_explosion_flash() {
+        let spark = ExplosionFlash {
+            timer: 0.0,
+            duration: 0.16,
+            max_scale: 1.8,
+        };
+        let explosion = ExplosionFlash {
+            timer: 0.0,
+            duration: 0.9,
+            max_scale: 8.0,
+        };
+        assert!(spark.scale() < 2.0);
+        assert_eq!(explosion.scale(), 8.0);
+        let halfway = ExplosionFlash {
+            timer: 0.08,
+            ..spark
+        };
+        assert!((halfway.scale() - 1.4).abs() < 1.0e-5);
     }
 
     #[test]
